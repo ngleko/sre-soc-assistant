@@ -14,4 +14,5 @@ All notable changes to this project are documented here. The format follows
 - Ollama client: JSON-Schema-constrained output, Pydantic validation with error-feedback retry,
   explicit context window with truncation detection, token and timing accounting, embeddings.
 - `socassist doctor [--probe]` end-to-end backend check; `scripts/tunnel.sh` SSH tunnel helper.
-- Documentation: architecture, roadmap, five ADRs, audit of the hackathon prototype.
+- Documentation: architecture, roadmap, five ADRs, audit of the hackathon prototype,
+  and a tech-stack guide explaining every tool.

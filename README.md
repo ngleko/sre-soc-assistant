@@ -55,7 +55,7 @@ flowchart LR
 ```
 
 More in [docs/architecture.md](docs/architecture.md): trust boundaries, incident state machine,
-resource budget.
+resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack.md).
 
 ## Status
 
@@ -119,7 +119,7 @@ The rejected first attempt is the point: see below.
 ```text
 src/soc_assistant/   application code (config, LLM client, CLI; grows phase by phase)
 tests/               unit tests, run offline against a mocked LLM
-docs/                architecture, roadmap, ADRs, prototype audit
+docs/                architecture, roadmap, tech stack, ADRs, prototype audit
 scripts/             operational helpers (SSH tunnel, ...)
 ```
 
