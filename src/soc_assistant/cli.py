@@ -2,16 +2,24 @@
 
 from __future__ import annotations
 
+import json
 import time
-from typing import Literal
+from datetime import timedelta
+from pathlib import Path
+from typing import Annotated, Literal
 
 import typer
 from pydantic import BaseModel, Field
 from rich.console import Console
 from rich.table import Table
+from rich.text import Text
+from rich.tree import Tree
 
 from soc_assistant import __version__
-from soc_assistant.config import get_settings
+from soc_assistant.config import Settings, get_settings
+from soc_assistant.correlation import Incident, correlate
+from soc_assistant.detection import build_signals
+from soc_assistant.ingest import EntityKind, Event, IngestError, WazuhIndexer, load_fixtures
 from soc_assistant.llm import ChatMessage, LLMError, OllamaClient
 from soc_assistant.logging import configure_logging
 
@@ -91,3 +99,98 @@ def doctor(
     console.print(table)
     if not ok:
         raise typer.Exit(1)
+
+
+_SEVERITY_STYLE = {"critical": "bold white on red", "high": "bold red", "medium": "yellow"}
+
+
+def _load_events(settings: Settings, fixtures: Path | None, since: str, until: str) -> list[Event]:
+    if fixtures is not None:
+        return load_fixtures(fixtures, settings)
+    with WazuhIndexer(settings) as indexer:
+        return indexer.fetch(since, until)
+
+
+def _incident_tree(incident: Incident) -> Tree:
+    # Log-derived text is attacker-controlled: always rendered as plain Text, never as markup.
+    title = Text.assemble(
+        (f"{incident.id} ", "bold"),
+        (incident.severity.upper(), _SEVERITY_STYLE.get(incident.severity, "")),
+        f"  score {incident.score}  {incident.start:%H:%M:%S}-{incident.end:%H:%M:%S}  ",
+        ", ".join(incident.hosts),
+    )
+    tree = Tree(title)
+    tree.add(Text("Kill chain: " + " > ".join(incident.tactics), style="cyan"))
+    tree.add(Text("Entities: " + ", ".join(str(e) for e in incident.entities)))
+    signals = tree.add(Text(f"Signals ({len(incident.signals)})", style="bold"))
+    for signal in incident.signals:
+        engine = "WAZUH" if signal.engine == "wazuh" else "RULES"
+        signals.add(
+            Text.assemble(
+                f"{signal.first_seen:%H:%M:%S} ",
+                (f"{engine} ", "magenta" if signal.engine == "rules" else "blue"),
+                f"L{signal.level:<2} ",
+                signal.description,
+                (f"  {' '.join(signal.techniques)}" if signal.techniques else "", "dim"),
+            )
+        )
+    links = tree.add(Text("Why these signals were grouped", style="bold"))
+    for reason in incident.links:
+        links.add(Text(reason, style="dim"))
+    return tree
+
+
+@app.command()
+def incidents(
+    fixtures: Annotated[
+        Path | None,
+        typer.Option("--fixtures", "-f", help="Read recorded Wazuh data, not the live indexer."),
+    ] = None,
+    since: Annotated[str, typer.Option(help="Window start (date math or ISO 8601).")] = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+    detail: Annotated[bool, typer.Option("--detail", "-d", help="Show every signal.")] = False,
+    as_json: Annotated[bool, typer.Option("--json", help="Print incidents as JSON.")] = False,
+) -> None:
+    """Group Wazuh alerts and behavioural detections into incidents (no LLM involved)."""
+    settings = get_settings()
+    try:
+        events = _load_events(settings, fixtures, since, until)
+    except IngestError as exc:
+        console.print(Text(f"Cannot read events: {exc}", style="red"))
+        raise typer.Exit(1) from exc
+    signals = build_signals(events, settings.min_alert_level)
+    found = correlate(
+        signals,
+        entity_window=timedelta(hours=settings.entity_window_h),
+        host_gap=timedelta(minutes=settings.host_gap_min),
+    )
+    if as_json:
+        print(json.dumps([i.model_dump(mode="json") for i in found], indent=2))
+        return
+    alerts = sum(e.is_alert for e in events)
+    detections = sum(s.engine == "rules" for s in signals)
+    console.print(
+        f"{len(events)} events ({alerts} Wazuh alerts) -> {len(signals)} signals "
+        f"({detections} from behavioural rules) -> [bold]{len(found)} incident(s)[/]"
+    )
+    table = Table(show_lines=True)
+    for column in ("Incident", "Severity", "Window (UTC)", "Hosts", "Key entities", "Tactics"):
+        table.add_column(column)
+    for incident in found:
+        key = [
+            *incident.entities_of(EntityKind.IP),
+            *incident.entities_of(EntityKind.USER),
+            *incident.entities_of(EntityKind.DOMAIN),
+        ]
+        table.add_row(
+            incident.id,
+            Text(incident.severity, style=_SEVERITY_STYLE.get(incident.severity, "")),
+            f"{incident.start:%m-%d %H:%M}\n{incident.end:%m-%d %H:%M}",
+            Text("\n".join(incident.hosts)),
+            Text("\n".join(key)),
+            f"{len(incident.tactics)}: {', '.join(incident.tactics)}",
+        )
+    console.print(table)
+    if detail:
+        for incident in found:
+            console.print(_incident_tree(incident))

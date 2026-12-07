@@ -1,4 +1,4 @@
-.PHONY: install lint test test-live check tunnel tunnel-wazuh doctor lab-sync
+.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -20,8 +20,15 @@ check: lint test
 tunnel:  ## Forward the VM's Ollama to localhost:11434
 	scripts/tunnel.sh
 
-tunnel-wazuh:  ## Forward the Wazuh dashboard to https://localhost:8443
-	ssh -f -N -o ExitOnForwardFailure=yes -L 8443:localhost:8443 ubuntu@$${SOCA_VM_HOST:-vm-openstack}
+tunnel-wazuh:  ## Forward the Wazuh dashboard (https://localhost:8443) and indexer API (9200)
+	ssh -f -N -o ExitOnForwardFailure=yes -L 8443:localhost:8443 -L 9200:localhost:9200 \
+	  ubuntu@$${SOCA_VM_HOST:-vm-openstack}
+
+wazuh-ca:  ## Fetch the lab's root CA (public) to .lab/ so the indexer's TLS can be verified
+	mkdir -p .lab
+	ssh ubuntu@$${SOCA_VM_HOST:-vm-openstack} \
+	  'sudo cat ~/sre-soc-assistant/lab/wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem' \
+	  > .lab/wazuh-root-ca.pem
 
 lab-sync:  ## Copy lab/ to the VM (secrets, certificates and runtime data are never copied)
 	rsync -a --exclude .env --exclude wazuh_indexer_ssl_certs/ --exclude internal_users.yml \

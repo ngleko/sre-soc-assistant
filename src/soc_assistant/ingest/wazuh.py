@@ -1,0 +1,299 @@
+"""Wazuh ingestion: indexer API or recorded fixtures → normalised :class:`Event` objects.
+
+Wazuh writes every event to ``wazuh-archives-*`` (``logall_json``) and the ones a rule matched,
+again, to ``wazuh-alerts-*``. We read both, normalise them, and de-duplicate on a stable id, so
+an alert and its archived copy become one event that carries the rule.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import ipaddress
+import json
+import re
+from collections.abc import Iterable, Iterator, Sequence
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from soc_assistant.config import Settings
+from soc_assistant.ingest.models import Entity, EntityKind, Event, EventSource, Rule
+
+# Squid native access log: time elapsed client action/status bytes method url ident hier/peer type
+_SQUID = re.compile(
+    r"^(?P<epoch>\d+(?:\.\d+)?)\s+(?P<elapsed>\d+)\s+(?P<client>\S+)\s+"
+    r"(?P<action>[A-Z_]+)/(?P<status>\d{3})\s+(?P<bytes>\d+)\s+(?P<method>\S+)\s+(?P<url>\S+)"
+    r"\s+\S+\s+(?P<hier>[A-Z_]+)/(?P<peer>\S+)"
+)
+_SUDO_COMMAND = re.compile(r"COMMAND=(?P<command>.+)$")
+_CRON_COMMAND = re.compile(r"CMD \((?P<command>.+)\)\s*$")
+_IGNORED_USERS = frozenset({"root", "unknown", "-"})
+
+
+class IngestError(RuntimeError):
+    """Raised when events cannot be fetched or parsed."""
+
+
+class Normaliser:
+    """Turn raw Wazuh documents into :class:`Event` objects."""
+
+    def __init__(self, internal_networks: Sequence[str]) -> None:
+        self._internal = [ipaddress.ip_network(n) for n in internal_networks]
+
+    def is_external(self, value: str | None) -> bool:
+        if not value:
+            return False
+        try:
+            ip = ipaddress.ip_address(value)
+        except ValueError:
+            return False
+        return not any(ip in net for net in self._internal)
+
+    def normalise(self, doc: dict[str, Any]) -> Event:
+        agent = doc.get("agent") or {}
+        host = agent.get("name") or "unknown"
+        data: dict[str, Any] = doc.get("data") or {}
+        syscheck: dict[str, Any] = doc.get("syscheck") or {}
+        location = doc.get("location") or ""
+        decoder = (doc.get("decoder") or {}).get("name", "")
+        message = doc.get("full_log") or ""
+        time = _parse_time(doc["timestamp"])
+        fields: dict[str, Any] = {}
+
+        if syscheck:
+            source = EventSource.FIM
+            message = message or f"{syscheck.get('event', 'changed')}: {syscheck.get('path')}"
+            fields["path"] = syscheck.get("path")
+            fields["sha256"] = syscheck.get("sha256_after")
+        elif decoder.startswith("squid") or "squid" in location:
+            source = EventSource.PROXY
+            fields.update(_parse_squid(message))
+            if "epoch" in fields:  # the real event time, not the ingestion time
+                time = datetime.fromtimestamp(fields.pop("epoch"), UTC)
+        elif decoder == "web-accesslog" or "nginx" in location or "apache" in location:
+            source = EventSource.WEB
+            fields["url"] = data.get("url")
+            fields["status"] = data.get("id")
+        elif location.endswith(("auth.log", "secure")) or doc.get("predecoder"):
+            source = EventSource.AUTH
+        else:
+            source = EventSource.OTHER
+
+        if source in (EventSource.AUTH, EventSource.WEB):
+            fields.setdefault("src_ip", data.get("srcip"))
+        if source is EventSource.AUTH:
+            fields["user"] = _account(doc, data)
+            fields["command"] = data.get("command") or _match(_CRON_COMMAND, message)
+            if fields["command"] is None:
+                fields["command"] = _match(_SUDO_COMMAND, message)
+
+        event_id = _stable_id(host, location, doc["timestamp"], message, syscheck)
+        clean = {k: v for k, v in fields.items() if v not in (None, "")}
+        return Event(
+            id=event_id,
+            time=time,
+            host=host,
+            source=source,
+            message=message,
+            rule=_rule(doc.get("rule")),
+            entities=self._entities(host, clean),
+            **clean,
+        )
+
+    def _entities(self, host: str, fields: dict[str, Any]) -> frozenset[Entity]:
+        found = {Entity(kind=EntityKind.HOST, value=host)}
+        for key in ("src_ip", "dst_ip"):
+            if self.is_external(fields.get(key)):
+                found.add(Entity(kind=EntityKind.IP, value=fields[key]))
+        if fields.get("user"):
+            found.add(Entity(kind=EntityKind.USER, value=fields["user"]))
+        if fields.get("domain"):
+            found.add(Entity(kind=EntityKind.DOMAIN, value=fields["domain"]))
+        if fields.get("path"):
+            found.add(Entity(kind=EntityKind.FILE, value=f"{host}:{fields['path']}"))
+        if fields.get("sha256"):
+            found.add(Entity(kind=EntityKind.HASH, value=fields["sha256"]))
+        return frozenset(found)
+
+
+def merge(events: Iterable[Event]) -> list[Event]:
+    """De-duplicate on id (keeping the copy that carries a rule) and sort by time."""
+    by_id: dict[str, Event] = {}
+    for event in events:
+        known = by_id.get(event.id)
+        if known is None or (known.rule is None and event.rule is not None):
+            by_id[event.id] = event
+    return sorted(by_id.values(), key=lambda e: (e.time, e.id))
+
+
+def read_jsonl(paths: Iterable[Path]) -> Iterator[dict[str, Any]]:
+    for path in paths:
+        for number, line in enumerate(path.read_text().splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                yield json.loads(line)
+            except json.JSONDecodeError as exc:
+                raise IngestError(f"{path}:{number}: invalid JSON ({exc.msg})") from exc
+
+
+def load_fixtures(directory: Path, settings: Settings) -> list[Event]:
+    """Load recorded ``*.alerts.jsonl`` / ``*.events.jsonl`` files (see lab/README.md)."""
+    paths = sorted(directory.glob("*.jsonl"))
+    if not paths:
+        raise IngestError(f"no *.jsonl recordings in {directory}")
+    normaliser = Normaliser(settings.internal_networks)
+    return merge(normaliser.normalise(doc) for doc in read_jsonl(paths) if _relevant(doc))
+
+
+class WazuhIndexer:
+    """Minimal read-only client for the Wazuh indexer (OpenSearch) search API."""
+
+    PAGE = 1000
+
+    def __init__(self, settings: Settings, http: httpx.Client | None = None) -> None:
+        self._settings = settings
+        if http is None:
+            password = settings.wazuh_indexer_password
+            if password is None:
+                raise IngestError("SOCA_WAZUH_INDEXER_PASSWORD is not set")
+            verify: bool | str = (
+                str(settings.wazuh_ca_cert) if settings.wazuh_ca_cert else settings.wazuh_verify_tls
+            )
+            http = httpx.Client(
+                base_url=str(settings.wazuh_indexer_url),
+                auth=(settings.wazuh_indexer_user, password.get_secret_value()),
+                verify=verify,
+                timeout=30.0,
+            )
+        self._http = http
+        name = settings.wazuh_tls_server_name
+        # Verify the certificate against the name it was issued to, not the tunnel's localhost.
+        self._extensions = {"sni_hostname": name} if name else {}
+
+    def __enter__(self) -> WazuhIndexer:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self._http.close()
+
+    def search(self, index: str, since: str, until: str = "now") -> list[dict[str, Any]]:
+        """All documents of ``index`` in the time window, oldest first (paginated)."""
+        query: dict[str, Any] = {
+            "size": self.PAGE,
+            "sort": [{"timestamp": "asc"}, {"_id": "asc"}],
+            "query": {
+                "bool": {
+                    "filter": [{"range": {"timestamp": {"gte": since, "lte": until}}}],
+                    "must_not": [
+                        {"term": {"agent.id": "000"}},  # the manager's own logs
+                        {"terms": {"rule.groups": ["sca"]}},  # compliance scans, not events
+                    ],
+                }
+            },
+        }
+        docs: list[dict[str, Any]] = []
+        while True:
+            try:
+                response = self._http.post(
+                    f"/{index}/_search", json=query, extensions=self._extensions
+                )
+                response.raise_for_status()
+            except httpx.HTTPError as exc:
+                raise IngestError(f"Wazuh indexer query failed: {exc}") from exc
+            hits = response.json()["hits"]["hits"]
+            docs.extend(hit["_source"] for hit in hits)
+            if len(hits) < self.PAGE:
+                return docs
+            query["search_after"] = hits[-1]["sort"]
+
+    def fetch(self, since: str, until: str = "now") -> list[Event]:
+        normaliser = Normaliser(self._settings.internal_networks)
+        docs = self.search("wazuh-archives-*", since, until)
+        docs += self.search("wazuh-alerts-*", since, until)
+        return merge(normaliser.normalise(doc) for doc in docs if _relevant(doc))
+
+
+# --- helpers ---------------------------------------------------------------------------------
+
+
+def _relevant(doc: dict[str, Any]) -> bool:
+    rule = doc.get("rule") or {}
+    if "sca" in rule.get("groups", []) or (doc.get("agent") or {}).get("id") == "000":
+        return False
+    return "timestamp" in doc
+
+
+def _parse_time(raw: str) -> datetime:
+    for fmt in ("%Y-%m-%dT%H:%M:%S.%f%z", "%Y-%m-%dT%H:%M:%S%z"):
+        try:
+            return datetime.strptime(raw, fmt)
+        except ValueError:
+            continue
+    raise IngestError(f"unrecognised timestamp {raw!r}")
+
+
+def _parse_squid(line: str) -> dict[str, Any]:
+    match = _SQUID.match(line)
+    if not match:
+        return {}
+    url = match["url"]
+    host = url.split("://", 1)[-1].split("/", 1)[0].rsplit(":", 1)[0].lower()
+    peer = match["peer"]
+    return {
+        "epoch": float(match["epoch"]),
+        "src_ip": match["client"],
+        "dst_ip": None if peer == "-" else peer,
+        "status": f"{match['action']}/{match['status']}",
+        "bytes": int(match["bytes"]),
+        "url": url,
+        "domain": host or None,
+    }
+
+
+def _account(doc: dict[str, Any], data: dict[str, Any]) -> str | None:
+    """The account acted upon. Usernames tried in failed logins are attacker input: ignored."""
+    groups = (doc.get("rule") or {}).get("groups", [])
+    if "sudo" in groups:
+        candidate = data.get("srcuser")
+    elif "authentication_failed" in groups or "invalid_login" in groups:
+        candidate = data.get("dstuser")  # set only when the account exists
+    else:
+        candidate = data.get("dstuser") or _cron_user(doc.get("full_log", ""))
+    if candidate in _IGNORED_USERS:
+        return None
+    return str(candidate) if candidate else None
+
+
+def _cron_user(line: str) -> str | None:
+    match = re.search(r"(?:CRON|crontab)\[\d+\]: \((?P<user>[\w.-]+)\)", line)
+    return match["user"] if match else None
+
+
+def _match(pattern: re.Pattern[str], text: str) -> str | None:
+    found = pattern.search(text)
+    return found["command"].strip() if found else None
+
+
+def _rule(raw: dict[str, Any] | None) -> Rule | None:
+    if not raw or "id" not in raw:
+        return None
+    mitre = raw.get("mitre") or {}
+    return Rule(
+        id=str(raw["id"]),
+        level=int(raw.get("level", 0)),
+        description=str(raw.get("description", "")),
+        groups=tuple(raw.get("groups", [])),
+        techniques=tuple(mitre.get("id", [])),
+        tactics=tuple(mitre.get("tactic", [])),
+    )
+
+
+def _stable_id(host: str, location: str, timestamp: str, message: str, fim: dict[str, Any]) -> str:
+    """Same raw event → same id, wherever it was read from (alerts or archives index)."""
+    if fim:  # FIM alerts and their archived copies differ in full_log; path+event+hash do not
+        message = f"{fim.get('event')}|{fim.get('path')}|{fim.get('sha256_after')}"
+    digest = hashlib.sha256("\x1f".join((host, location, timestamp, message)).encode())
+    return f"evt-{digest.hexdigest()[:16]}"

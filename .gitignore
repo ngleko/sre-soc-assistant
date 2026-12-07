@@ -37,3 +37,6 @@ lab/runtime/
 lab/captures/
 lab/recordings/
 lab/runtime.archive/
+
+# Local copies of lab material (public CA certificate...)
+.lab/

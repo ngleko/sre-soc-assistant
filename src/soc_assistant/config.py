@@ -3,9 +3,10 @@
 from __future__ import annotations
 
 from functools import lru_cache
+from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, HttpUrl
+from pydantic import Field, HttpUrl, SecretStr
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -33,6 +34,38 @@ class Settings(BaseSettings):
     keep_alive: str = "30m"
     request_timeout_s: float = Field(default=900.0, gt=0, description="CPU inference is slow.")
     structured_max_retries: int = Field(default=1, ge=0, le=3)
+
+    # --- SIEM (Wazuh indexer) ----------------------------------------------------------
+    wazuh_indexer_url: HttpUrl = Field(
+        default=HttpUrl("https://localhost:9200"),
+        description="Wazuh indexer API. Reach the VM through an SSH tunnel (make tunnel-wazuh).",
+    )
+    wazuh_indexer_user: str = "admin"
+    wazuh_indexer_password: SecretStr | None = None
+    wazuh_ca_cert: Path | None = Field(
+        default=None, description="CA bundle of the indexer; takes precedence over verify_tls."
+    )
+    wazuh_verify_tls: bool = True
+    wazuh_tls_server_name: str | None = Field(
+        default=None,
+        description="Name the indexer certificate is issued to, when reached through a tunnel "
+        "(the lab certificate says wazuh.indexer, the tunnel says localhost).",
+    )
+
+    # --- Detection & correlation -------------------------------------------------------
+    internal_networks: list[str] = Field(
+        default=["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128"],
+        description="Addresses inside these networks are ours: never treated as attackers.",
+    )
+    min_alert_level: int = Field(
+        default=3, ge=0, le=15, description="Wazuh alerts below this level are not signals."
+    )
+    entity_window_h: float = Field(
+        default=24.0, gt=0, description="Signals sharing an IP, account, domain or hash link."
+    )
+    host_gap_min: float = Field(
+        default=15.0, ge=0, description="Signals on one host closer than this link (0: never)."
+    )
 
     # --- Logging --------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
