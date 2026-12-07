@@ -88,7 +88,13 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_INTERNAL_NETWORKS` | RFC 1918 + loopback | JSON list of our networks; addresses outside are "external" |
 | `SOCA_MIN_ALERT_LEVEL` | `3` | Wazuh alerts below this level are ignored |
 | `SOCA_ENTITY_WINDOW_H` | `24` | Signals sharing an IP, account, domain or hash within this many hours are linked |
-| `SOCA_HOST_GAP_MIN` | `15` | Signals on one host closer than this are linked (0 = never) |
+| `SOCA_HOST_GAP_MIN` | `15` | Signals on one host closer than this are linked (0 = never), unless they come from different attackers |
+| `SOCA_HONEYTOKEN_USERS` | `["svc-backup"]` | JSON list of decoy accounts (lab default) |
+| `SOCA_HONEYTOKEN_FILES` | `[".backup.env"]` | JSON list of decoy file names (lab default) |
+| `SOCA_INTEL_FEEDS` | `[]` | JSON list of local CSV feeds, e.g. `["lab/intel/lab-feed.csv"]` |
+| `SOCA_VIRUSTOTAL_API_KEY` | *(none)* | Enables VirusTotal lookups of external IPs, domains, hashes |
+| `SOCA_ABUSEIPDB_API_KEY` | *(none)* | Enables AbuseIPDB lookups of external IPs |
+| `SOCA_INTEL_MAX_LOOKUPS` | `20` | Maximum external lookups per run |
 
 One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.
 
@@ -135,6 +141,8 @@ Exit code is `0` when everything is fine, `1` otherwise, so `doctor` can be used
 uv run socassist incidents -f tests/fixtures/wazuh            # offline, recorded lab data
 uv run socassist incidents -f tests/fixtures/wazuh --detail   # + every signal and why grouped
 uv run socassist incidents -f tests/fixtures/wazuh --json     # machine-readable
+uv run socassist incidents -f tests/fixtures/wazuh --feed lab/intel/lab-feed.csv -d  # + intel
+uv run socassist incidents -f tests/fixtures/wazuh --no-intel # skip enrichment
 
 # live, from the lab's Wazuh indexer
 make tunnel-wazuh && make wazuh-ca
@@ -146,6 +154,10 @@ uv run socassist incidents --since now-2h
 `--since` / `--until` accept indexer date math (`now-24h`) or ISO 8601 times. The first line
 of the output shows the funnel (events → signals → incidents). In `--detail`, `WAZUH` marks
 a Wazuh alert, `RULES` one of our behavioural rules, `(xN)` a burst of N identical alerts.
+With threat intelligence on, a last line reports the sources used, the number of external
+lookups, and how many reserved or internal indicators were **withheld** (never sent outside).
+Indicators are shown defanged (`evil[.]example`). An `ATT&CK check:` line means a technique
+id was replaced (revoked) or dropped (unknown or deprecated).
 How it works and how to tune it: [detection-and-correlation.md](detection-and-correlation.md).
 
 ## 7. Testing
@@ -291,13 +303,16 @@ safety net, not working memory.
 | `Cannot read events: … ConnectError` | indexer tunnel not open | `make tunnel-wazuh` |
 | `CERTIFICATE_VERIFY_FAILED` / `hostname mismatch` | CA or server name not set | `make wazuh-ca`, then set `SOCA_WAZUH_CA_CERT` and `SOCA_WAZUH_TLS_SERVER_NAME` |
 | Unrelated alerts merged into one incident | host links too wide on a busy host | lower `SOCA_HOST_GAP_MIN` (0 = entities only) |
+| Edited `local_rules.xml` has no effect | the manager copies mounted config only at container creation | `scripts/reload-rules.sh` on the VM |
+| Archived events stopped after recreating the manager | filebeat's config is reset with the container | re-run `scripts/bootstrap.sh` |
+| `IntelError … 429` in the report | external API quota reached | lower `SOCA_INTEL_MAX_LOOKUPS`; results without it are still valid |
 
 ## 13. Coming with the next phases
 
 | Phase | This guide will gain |
 |---|---|
 | 1 · Lab | ✅ see section 11 |
-| 2 · Detection | 🚧 incidents, tuning: see section 6; still to come: enrichment, honeytokens, custom Wazuh rules |
+| 2 · Detection | ✅ see section 6 and [detection-and-correlation.md](detection-and-correlation.md) |
 | 3 · Triage | building the knowledge index, triaging an incident, reading grounding warnings, `make eval` |
 | 4 · Guardrails | the red-team corpus, `make redteam`, reading the attack success rate |
 | 5 · Agent & HITL | the incident workflow, approval policies, the audit log and how to verify its hash chain |

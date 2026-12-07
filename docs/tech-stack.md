@@ -248,7 +248,7 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   as during a real intrusion. Deterministic and safe (documentation IP range, inert files).
 - **Honeytokens**: fake credentials and canary files; any use is a near-certain signal of an intruder.
 
-### Sigma ⏳ phase 2 (optional)
+### Sigma ⏳ later (optional)
 - **What:** a generic, vendor-neutral format for detection rules (YAML).
 - **Role:** write detections once and convert them to any SIEM; reuse the community rule set.
 
@@ -287,11 +287,19 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 
 ## 10. Security frameworks & standards
 
-### MITRE ATT&CK ⏳ phases 2–3
+### MITRE ATT&CK ✅
 - **What:** a public knowledge base of attacker behaviour, organised as *tactics* (goals, e.g.
   Credential Access) and *techniques* (how, e.g. `T1110` Brute Force).
-- **Role:** the common language of detections, triage and reporting. Technique ids proposed by the
-  LLM are validated against the official dataset.
+- **Role:** the common language of detections, triage and reporting. Every technique id (Wazuh,
+  our rules, later the LLM) is validated against a compact extract of the official STIX dataset
+  (release 20.1, `scripts/update-attack.py`); tactics come from that dataset, not from the
+  source (Wazuh still says "Defense Evasion", split in v20 into Stealth and Defense Impairment).
+
+### Threat intelligence: VirusTotal, AbuseIPDB, local feeds ✅
+- **What:** reputation services (VirusTotal v3: IPs, domains, file hashes; AbuseIPDB v2: IPs)
+  and plain CSV feeds.
+- **Role:** context on an incident's indicators. Optional (keys in the environment), quota-
+  capped, and privacy-first: internal and reserved values are never sent outside.
 
 ### ATT&CK Navigator ⏳ phase 7
 - **What:** MITRE's web tool to colour the ATT&CK matrix from a JSON "layer".

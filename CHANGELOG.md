@@ -14,6 +14,14 @@ All notable changes to this project are documented here. The format follows
 - Lab: egress-proxy (Squid) logs, fixed target addresses, three more scenarios
   (cryptominer, data exfiltration, C2 beaconing) with time-spread events, archiving of every
   event (`wazuh-archives-*`), `reset-targets.sh`, `record-scenario.sh`.
+- ATT&CK validation against MITRE's official dataset (v20.1, shipped as a compact extract,
+  `scripts/update-attack.py`): revoked ids replaced, unknown ids dropped, tactics from the
+  catalogue.
+- Honeytokens (decoy credentials file, decoy account), a sixth scenario `honeytoken-trip`,
+  custom Wazuh rules 100100 / 100110 with `wazuh-logtest` tests and `reload-rules.sh`.
+- Threat-intelligence enrichment: local CSV feeds, VirusTotal and AbuseIPDB when keys exist;
+  reserved and internal values never sent outside; quota cap; defanged display.
+- Correlation never merges two different attackers on host proximity alone.
 - Detection & correlation (no LLM): ingestion of Wazuh alerts and archived events with stable
   ids and entity extraction, seven behavioural rules (beaconing, large transfer, archive
   staging, cryptomining, SSH key / cron / web-shell persistence), entity × time correlation

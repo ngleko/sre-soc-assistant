@@ -6,8 +6,10 @@ A small, self-contained security lab running on the lab VM with Docker:
 |---|---|
 | `wazuh/` | Wazuh 4.14.11 single node (manager, indexer, dashboard), hardened: localhost-only ports, generated credentials, 1 GB indexer heap. **Every event is archived**, not only alerts |
 | `targets/` | Monitored hosts `srv-ssh-01` (172.30.0.11) and `srv-web-01` (172.30.0.12), each with a Wazuh agent: SSH/syslog, nginx and egress-proxy (Squid) logs, real-time file-integrity monitoring. No published port |
-| `replay/` | Attack **telemetry replay**: five scenarios of realistic, timestamped log lines and inert file changes, written where the agents look, each with its ground truth |
-| `scripts/` | `bootstrap.sh` (idempotent setup) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) |
+| `replay/` | Attack **telemetry replay**: six scenarios of realistic, timestamped log lines and inert file changes, written where the agents look, each with its ground truth |
+| `wazuh/config/wazuh_cluster/local_rules.xml` | Two **custom Wazuh rules** (honeytoken account, cron job from a hidden directory), with expected results in `wazuh/rules-tests.tsv` |
+| `intel/lab-feed.csv` | A small, fictional threat-intelligence feed (documentation addresses and `.example` domains only) |
+| `scripts/` | `bootstrap.sh` (idempotent setup) · `prepare-runtime.sh` (directories + honeytokens) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) · `reload-rules.sh` / `test-rules.sh` (custom rules) |
 
 ```mermaid
 flowchart LR
@@ -59,19 +61,38 @@ browser warns about the self-signed certificate: expected.
 
 ## Scenarios and what Wazuh sees
 
-Recorded on 2026-12-07 from a clean state, in this order (it is one intrusion story), with
-Wazuh's stock rules only:
+Recorded on 2026-12-07 from a clean state, back to back in this order, with Wazuh's stock
+rules and the two custom rules:
 
-| Scenario | Ground truth (ATT&CK) | Alerts | Events | Detected by rules | Missed by rules |
+| Scenario | Ground truth (ATT&CK) | Alerts | Events | Detected by Wazuh | Missed by Wazuh |
 |---|---|---:|---:|---|---|
 | `ssh-bruteforce-ato` | T1110.001 T1078 T1098.004 T1560.001 | 21 | 21 | brute force 5712 (L10), **failures then success 40112 (L12)**, `authorized_keys` added 554, sudo 5402 | the staging archive as such |
-| `cryptominer` | T1078 T1098.004 T1036.005 T1053.003 T1496 | 16 | 17 | crontab changed 2832, binary added 554, 12× proxy denials 35005, 40112 again (links back to the brute force) | that it is mining |
+| `cryptominer` | T1078 T1098.004 T1036.005 T1053.003 T1496 | 17 | 17 | crontab changed 2832, binary added 554, 12× proxy denials 35005, 40112 again, **cron from hidden dir 100110** | that it is mining |
 | `data-exfiltration` | T1078 T1548.003 T1560.001 T1567.002 | 4 | 6 | sudo 5402, marker added 554 | **the 341 MB upload** |
 | `web-sqli-webshell` | T1190 T1505.003 | 3 | 7 | web attack returned 200 31106 (T1190), file added 554 | the prompt injection in the User-Agent |
-| `c2-beaconing` | T1105 T1053.003 T1071.001 | 3 | 24 | crontab edited 2834/2832, implant added 554 | **the 20 periodic beacons** |
+| `c2-beaconing` | T1105 T1053.003 T1071.001 | 4 | 24 | crontab edited 2834/2832, implant added 554, **cron from hidden dir 100110** | **the 20 periodic beacons** |
+| `honeytoken-trip` | T1190 T1552.001 | 6 | 7 | common web attack 31104 on the failed traversals, **honeytoken 100100 (L13)** | **the successful read of the decoy** |
 
-47 alerts and 75 events, none linked to another. `socassist incidents` turns them into two
-incidents (see [docs/detection-and-correlation.md](../docs/detection-and-correlation.md)).
+None of these alerts is linked to another. `socassist incidents` turns them into three
+incidents, one per story (see
+[docs/detection-and-correlation.md](../docs/detection-and-correlation.md)).
+
+## Honeytokens
+
+`prepare-runtime.sh` plants `/srv/app/config/.backup.env` on `srv-web-01`: decoy credentials
+for `svc-backup`, an account that exists on no host. Nobody legitimate reads it, so any use
+of it is a high-confidence signal (Wazuh rule 100100 and the assistant's `honeytoken` rule).
+
+## Custom Wazuh rules
+
+```bash
+scripts/reload-rules.sh   # copy local_rules.xml into the manager, validate, reload, test
+scripts/test-rules.sh     # run wazuh/rules-tests.tsv through wazuh-logtest
+```
+
+The manager copies its mounted configuration only when the container is **created**, so a
+plain restart keeps the old rules: always use `reload-rules.sh`. Recreating the manager
+container also resets event archiving; re-run `bootstrap.sh` afterwards.
 
 ## Recording offline fixtures
 

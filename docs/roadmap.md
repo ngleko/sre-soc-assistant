@@ -6,7 +6,7 @@ Each phase ends with something runnable, tested and documented. Status: ✅ done
 |---|---|---|
 | 0 | Foundation | ✅ |
 | 1 | Attack lab & real telemetry | ✅ |
-| 2 | Detection & correlation | 🚧 |
+| 2 | Detection & correlation | ✅ |
 | 3 | Grounded LLM triage | ⏳ |
 | 4 | Guardrails & red teaming | ⏳ |
 | 5 | Agentic pipeline & human-in-the-loop | ⏳ |
@@ -36,21 +36,24 @@ ground truth, non-destructive reset, recordings committed as offline fixtures
   injection planted in a User-Agent**; C2 beaconing.
 - Capture tool ✅: record a scenario's alerts **and archived events** as offline fixtures.
 
-## Phase 2 — Detection & correlation 🚧
+## Phase 2 — Detection & correlation ✅
 
-Delivered so far: `socassist incidents`, 75 events → 27 signals → 2 incidents matching the
-ground truth (see [detection-and-correlation.md](detection-and-correlation.md)).
+Delivered: `socassist incidents`, 81 events → 33 signals → 3 incidents matching the ground
+truth (see [detection-and-correlation.md](detection-and-correlation.md)).
 
-- Wazuh alert **and archived-event** ingestion (indexer API) → normalised events with stable
-  ids; parse what decoders leave out (e.g. bytes transferred in proxy logs) ✅
-- Behavioural detections the stock rules miss: periodic beaconing, unusually large uploads,
-  archive staging, cryptomining, SSH-key / cron / web-shell persistence ✅
-- Honeytokens (fake credentials / canary files) giving high-confidence signals.
-- Correlation into incidents: group by entity (IP, account, host), time windows, kill-chain
-  ordering, explained links ✅; custom Wazuh rules where the defaults miss.
-- Single IoC extractor (real IP parsing, private/public, defanging) + enrichment
-  (reputation feeds; VirusTotal / AbuseIPDB when keys exist).
-- ATT&CK technique validation against the official dataset.
+- Wazuh alert **and archived-event** ingestion (indexer API, verified TLS) → normalised
+  events with stable ids; parse what decoders leave out (bytes, real time, commands) ✅
+- Behavioural detections the stock rules miss: beaconing, large transfers, archive staging,
+  cryptomining, SSH-key / cron / web-shell persistence ✅
+- Honeytokens: decoy credentials file + decoy account, detected by a custom Wazuh rule and
+  by the assistant ✅
+- Correlation into incidents: entity × time, kill-chain ordering, explained links, never
+  merging two different attackers on time proximity alone ✅
+- Custom Wazuh rules where the defaults miss, tested with `wazuh-logtest` ✅
+- IoC handling (real IP parsing, reserved values, defanging) + enrichment: local feeds,
+  VirusTotal / AbuseIPDB when keys exist, privacy-first ✅
+- ATT&CK technique validation against the official dataset (v20.1) ✅
+- Optional, later: Sigma rules.
 
 ## Phase 3 — Grounded LLM triage
 

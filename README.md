@@ -63,7 +63,7 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 |---|:---:|
 | 0 · Foundation: typed config, Ollama client with constrained output, CI | ✅ |
 | 1 · Attack lab & real telemetry (Wazuh) | ✅ |
-| 2 · Detection & correlation | 🚧 |
+| 2 · Detection & correlation | ✅ |
 | 3 · Grounded LLM triage (RAG, case memory, grounding checks) | ⏳ |
 | 4 · Guardrails & red teaming | ⏳ |
 | 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ⏳ |
@@ -85,38 +85,37 @@ Across the five lab scenarios Wazuh raises **47 alerts that it never links toget
 the C2 beaconing and the 341 MB data upload raise **none at all**: they only exist among the
 75 archived events.
 
-## From 47 alerts to 2 incidents
+## From 54 alerts to 3 incidents
 
-Deterministic detection and correlation, no LLM involved: Wazuh alerts plus seven behavioural
-rules over the archived events, grouped by shared entity and time. Three scenarios replayed
-separately are linked back into one intrusion by the attacker's IP and the `deploy` account,
-and every incident says **why** its signals were grouped
+Deterministic detection and correlation, no LLM involved: Wazuh alerts (stock and custom
+rules) plus eight behavioural rules over the archived events, ATT&CK ids validated against
+MITRE's official dataset, grouping by shared entity and time, and threat intelligence that
+never sends a reserved or internal value outside. Scenarios replayed separately are linked
+back into their story, two attackers active at the same time on the same host are kept
+apart, and every incident says **why** its signals were grouped
 ([how it works](docs/detection-and-correlation.md)).
 
-```text
-$ uv run socassist incidents --fixtures tests/fixtures/wazuh --detail
-75 events (47 Wazuh alerts) -> 27 signals (9 from behavioural rules) -> 2 incident(s)
+The honeytoken story below spans two hosts: an attacker reads a decoy credentials file
+through a path traversal (no Wazuh alert for the successful read), then tries the decoy
+account over SSH. Only the source address links the two.
 
-INC-a95c4c24 CRITICAL  score 15  09:23:40-09:26:16  srv-ssh-01
-├── Kill chain: Initial Access > Execution > Persistence > Privilege Escalation > Defense Evasion
-│   > Credential Access > Lateral Movement > Collection > Exfiltration > Impact
-├── Signals (18)
-│   ├── 09:23:40 WAZUH L5  sshd: Attempt to login using a non-existent user (x11)  T1110.001
-│   ├── 09:23:48 WAZUH L12 Multiple authentication failures followed by a success. (x2)  T1078
-│   ├── 09:23:52 RULES L10 SSH authorized_keys modified on srv-ssh-01  T1098.004
-│   ├── 09:23:56 RULES L8  deploy archived data as root: `tar czf /tmp/.cache.tgz /srv/app`
-│   ├── 09:26:01 RULES L10 srv-ssh-01: 13 cryptomining indicator(s)  T1496
-│   ├── 09:26:15 RULES L12 srv-ssh-01 transferred 341 MB through the proxy to
-│   │                      files.share-drop.example: possible exfiltration  T1567.002
-│   └── ...
+```text
+$ uv run socassist incidents --fixtures tests/fixtures/wazuh --feed lab/intel/lab-feed.csv --detail
+81 events (54 Wazuh alerts) -> 33 signals (11 from behavioural rules) -> 3 incident(s)
+...
+INC-0794e275 CRITICAL  score 15  10:31:38-10:32:03  srv-ssh-01, srv-web-01
+├── Kill chain (ATT&CK 20.1): Initial Access > Privilege Escalation > Stealth > Credential Access > Discovery
+├── Signals (4)
+│   ├── 10:31:38 WAZUH L6  Common web attack. (x2)  T1055 T1083 T1190
+│   ├── 10:31:40 RULES L13 Decoy file .backup.env requested over HTTP (status 200) from 192.0.2.66
+│   ├── 10:31:59 WAZUH L13 Honeytoken: login attempt with the decoy account svc-backup (x3)
+│   └── 10:31:59 RULES L13 Decoy account svc-backup used on srv-ssh-01 from 192.0.2.66 (x3)
 └── Why these signals were grouped
-    ├── shared ip:203.0.113.45
-    ├── shared user:deploy
-    └── ...
+    └── shared ip:192.0.2.66
 ```
 
-Checked in CI against each scenario's ground truth: both compromised hosts found, every
-attacker IP, domain and account recovered, ATT&CK technique recall 12/14.
+Checked in CI against each scenario's ground truth: one incident per story, every attacker
+IP, domain and account recovered, ATT&CK technique recall 14/16, no invalid technique id.
 
 ## Quick start
 
@@ -166,7 +165,7 @@ The rejected first attempt is the point: see below.
 ## Project layout
 
 ```text
-src/soc_assistant/   config, LLM client, ingest/ detection/ correlation/, CLI
+src/soc_assistant/   config, LLM client, ingest/ detection/ correlation/ intel/, ATT&CK, CLI
 tests/               offline tests (mocked LLM, recorded Wazuh data in tests/fixtures/)
 docs/                user guide, architecture, roadmap, tech stack, ADRs, prototype audit
 lab/                 Wazuh + monitored targets + telemetry replay (runs on the VM)

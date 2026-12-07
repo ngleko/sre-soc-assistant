@@ -1,18 +1,21 @@
 # Detection & correlation
 
-How 75 raw events become 2 incidents, with no LLM involved (ADR
+How 81 raw events become 3 incidents, with no LLM involved (ADR
 [0003](adr/0003-deterministic-detection-first.md)). The code is in `src/soc_assistant/`
-(`ingest/`, `detection/`, `correlation/`), and the command is `socassist incidents`.
+(`ingest/`, `detection/`, `correlation/`, `intel/`, `attack.py`), and the command is
+`socassist incidents`.
 
 ```mermaid
 flowchart LR
     A[("wazuh-archives-*<br/>every event")] --> N
-    B[("wazuh-alerts-*<br/>rule matches")] --> N
+    B[("wazuh-alerts-*<br/>stock + custom rules")] --> N
     F[["recorded fixtures<br/>tests/fixtures/wazuh"]] -.->|offline| N
     N["Normalise<br/>stable ids · entities<br/>de-duplicate"] --> S1["Wazuh alerts<br/>bursts collapsed"]
-    N --> S2["Behavioural rules<br/>beaconing · large transfer<br/>staging · mining · persistence"]
-    S1 & S2 --> C["Correlate<br/>shared entity ≤ 24 h<br/>same host ≤ 15 min"]
-    C --> I["Incidents<br/>severity · kill chain<br/>why grouped"]
+    N --> S2["Behavioural rules<br/>beaconing · transfer · staging<br/>mining · persistence · honeytokens"]
+    S1 & S2 --> V["ATT&CK check<br/>official v20.1 dataset"]
+    V --> C["Correlate<br/>shared entity ≤ 24 h<br/>same host ≤ 15 min, same actor"]
+    C --> E["Enrich<br/>local feeds · VirusTotal · AbuseIPDB<br/>reserved values never leave"]
+    E --> I["Incidents<br/>severity · kill chain<br/>why grouped · intel"]
 ```
 
 ## 1. Ingestion and normalisation (`ingest/`)
@@ -21,7 +24,7 @@ flowchart LR
   and compliance scans (SCA) are skipped.
 * Every document becomes an `Event` with a **stable id**: a hash of host, log location, timestamp
   and log line. An alert and its archived copy get the same id and merge into one event that
-  carries the rule. With the lab recordings, 122 documents give 75 events, 47 of them alerts.
+  carries the rule. With the lab recordings, 137 documents give 81 events, 54 of them alerts.
 * The normaliser **parses what Wazuh's decoders leave out**. From proxy logs it takes the bytes
   transferred, the destination address and the **real event time**, which is the log's own epoch
   and not the time the event was ingested. From syslog it takes cron and sudo command lines.
@@ -48,9 +51,10 @@ as plain text, never as Rich markup. Phase 4 adds the guardrails for the LLM.
 A signal is a Wazuh alert (`engine: wazuh`) or one of our behavioural rules (`engine: rules`).
 Each signal cites the ids of the events it is built from.
 
-**Wazuh alerts at level ≥ 3** (`SOCA_MIN_ALERT_LEVEL`) become signals. If the same rule fires
-on the same host with the same entities within 5 minutes, those alerts are collapsed into one
-signal. For example, eleven "non-existent user" alerts become one signal marked "(x11)".
+**Wazuh alerts at level ≥ 3** (`SOCA_MIN_ALERT_LEVEL`) become signals. This includes the lab's
+two custom rules (section 5). If the same rule fires on the same host with the same entities
+within 5 minutes, those alerts are collapsed into one signal. For example, eleven
+"non-existent user" alerts become one signal marked "(x11)".
 
 **Behavioural rules** look at the archived events, including those no Wazuh rule matched:
 
@@ -63,66 +67,144 @@ signal. For example, eleven "non-existent user" alerts become one signal marked 
 | `ssh-key-added` | FIM change on `.ssh/authorized_keys` | T1098.004 | 10 | Wazuh FIM alerts carry no ATT&CK id |
 | `web-shell` | server-side script added under a web root | T1505.003 | 12 | idem |
 | `cron-persistence` | crontab replaced | T1053.003 | 7 | idem |
+| `honeytoken` | decoy account in any log line, decoy file in a URL or changed (`SOCA_HONEYTOKEN_*`) | T1552.001 | 13 | the **successful** HTTP read of the decoy raised no Wazuh alert |
 
-## 3. Correlation (`correlation/`)
+**Honeytokens.** A honeytoken is a decoy that exists only to be found by an intruder: there is
+no legitimate use, so there are no false positives. The lab plants
+`/srv/app/config/.backup.env` on the web server. It holds credentials for `svc-backup`, an
+account that exists on no host.
+
+## 3. ATT&CK validation (`attack.py`)
+
+Every technique id is checked against the **official MITRE ATT&CK Enterprise dataset**,
+whatever its source: Wazuh rules, our rules, and later the LLM. The package ships a compact
+extract of release 20.1: 867 techniques, of which 706 are active, about 80 KB. It is rebuilt
+from MITRE's STIX bundle by `scripts/update-attack.py`.
+
+* A **revoked** id is replaced by its successor, and the change is noted.
+* A **deprecated** or **unknown** id is dropped, and the drop is noted. Invented ids from an LLM
+  will hit this check.
+* **Tactics always come from the catalogue**, never from the source, because sources lag
+  behind. Wazuh 4.14 still labels alerts "Defense Evasion", a tactic that ATT&CK v20 replaced
+  with "Stealth" and "Defense Impairment".
+
+## 4. Correlation (`correlation/`)
 
 Two signals are linked when they:
 
 * share a **linking entity** (external IP, account, domain or file hash) and are less than
-  `SOCA_ENTITY_WINDOW_H` hours apart (default 24); or
+  `SOCA_ENTITY_WINDOW_H` hours apart (default 24): this is strong evidence; or
 * happened on the **same host** less than `SOCA_HOST_GAP_MIN` minutes apart (default 15; 0 turns
-  this link off).
+  this link off): this is **weak** evidence. It is refused when both groups have external
+  source addresses and share none, because that means **two different attackers**.
 
-Links are transitive (union-find). The distance between two signals is measured **between their
-time spans** and not between two instants. A beacon series lasting 20 minutes therefore links to
-the cron job that started it, even though the series *ends* much later.
+Only addresses that **connected in** count as actors; addresses that were *contacted* (a C2
+server, an upload destination) do not. Links are transitive (union-find).
+
+The distance between two signals is measured **between their time spans** and not between two
+instants. A beacon series lasting 20 minutes therefore links to the cron job that started it,
+even though the series *ends* much later.
+
+> Why the actor rule exists. When the six scenarios were recorded back to back, the honeytoken
+> attacker was active on `srv-ssh-01` three minutes after the exfiltration. Time proximity
+> alone merged everything into **one** incident. With the actor rule, the result is the three
+> stories of the ground truth.
 
 Each incident carries:
 * its signals in time order;
 * its entities;
-* its ATT&CK techniques;
+* its validated ATT&CK techniques;
 * its tactics in **kill-chain order**;
 * the list of **reasons it was grouped**, so an analyst can check why;
+* its threat-intelligence verdicts;
 * a score and a severity.
 
 The score is the highest signal level, plus up to 3 for the number of kill-chain stages, plus 1
-when a behavioural rule confirms a Wazuh alert. The score maps to a severity: ≥ 13 is critical,
-≥ 10 high, ≥ 6 medium. The ids are hashes of the member signals, so the same events always give
-the same incidents.
+when a behavioural rule confirms a Wazuh alert, plus 1 for a *malicious* intel verdict. The score
+maps to a severity: ≥ 13 is critical, ≥ 10 high, ≥ 6 medium. The ids are hashes of the member
+signals, so the same events always give the same incidents.
 
-## 4. Results on the lab
+## 5. Custom Wazuh rules (`lab/wazuh/config/wazuh_cluster/local_rules.xml`)
+
+| Rule | Level | Fires on | ATT&CK |
+|---|---:|---|---|
+| 100100 | 13 | any SSH attempt with the decoy account `svc-backup` | T1552.001 |
+| 100110 | 10 | a cron job running a program from a hidden directory (`/srv/app/.cache/…`) | T1053.003, T1564.001 |
+
+`lab/wazuh/rules-tests.tsv` lists the expected rule for each sample line, including a legitimate
+root cron job that must **not** fire. `scripts/test-rules.sh` runs them through the real
+decoders and rules with `wazuh-logtest`. A unit test also checks that the XML is well formed and
+that every rule has at least one test line.
+
+Deployment pitfall: the manager copies its mounted configuration only **when the container is
+created**. After editing the rules, run `scripts/reload-rules.sh`. It copies the file in,
+validates the whole ruleset with `wazuh-analysisd -t`, restarts the Wazuh processes and runs the
+tests. Recreating the container would also reset event archiving (re-run `bootstrap.sh`).
+
+## 6. Threat intelligence (`intel/`)
+
+| Source | When | What it is asked |
+|---|---|---|
+| Local CSV feeds | `SOCA_INTEL_FEEDS` or `--feed` | everything, offline |
+| VirusTotal v3 | `SOCA_VIRUSTOTAL_API_KEY` set | external IPs, domains, file hashes |
+| AbuseIPDB v2 | `SOCA_ABUSEIPDB_API_KEY` set | external IPs |
+
+Privacy is enforced in code. External services receive only IPs, domains and file hashes. Never
+sent:
+* hostnames, accounts, log lines;
+* internal addresses;
+* **reserved values**: documentation ranges, `.example`, `.test`, `.local` and other special-use
+  names.
+
+Other safeguards:
+* each indicator is looked up once per run;
+* external calls are capped by `SOCA_INTEL_MAX_LOOKUPS` (free quotas are small);
+* a failing source is reported, never fatal;
+* indicators are **defanged** (`evil[.]example`) when displayed.
+
+The lab feed (`lab/intel/lab-feed.csv`) is fictional, and like a real feed it knows only part of
+the attackers' infrastructure. It flags the brute-force IP and the mining pool as malicious, the
+C2 domain as suspicious, and the file-sharing service as harmless. That last verdict is a
+reminder that a "clean" service can still be used for exfiltration.
+
+## 7. Results on the lab
 
 ```text
-$ uv run socassist incidents --fixtures tests/fixtures/wazuh
-75 events (47 Wazuh alerts) -> 27 signals (9 from behavioural rules) -> 2 incident(s)
+$ uv run socassist incidents --fixtures tests/fixtures/wazuh --feed lab/intel/lab-feed.csv
+81 events (54 Wazuh alerts) -> 33 signals (11 from behavioural rules) -> 3 incident(s)
+Threat intel: feed:lab-feed; 0 external lookup(s); 0 reserved/internal indicator(s) never sent outside; 0 error(s)
 ```
 
-| Incident | Host | Linked by | Entities found | ATT&CK recall |
-|---|---|---|---|---:|
-| critical, 18 signals | srv-ssh-01 | `ip:203.0.113.45`, `user:deploy`, mining domain, same host | both attacker IPs, `deploy`, pool and file-sharing domains | **8 / 9** |
-| critical, 9 signals | srv-web-01 | `ip:203.0.113.77`, `user:www-data`, same host | both attacker IPs, `www-data`, C2 domain | **4 / 5** |
+| Story (scenarios) | Incident | Hosts | Linked by | ATT&CK recall | Intel |
+|---|---|---|---|---:|---|
+| `deploy` takeover (brute force, miner, exfiltration) | critical, 19 signals | srv-ssh-01 | `ip:203.0.113.45`, `user:deploy`, mining domain, same host | **8 / 9** | brute-force IP and pool: malicious |
+| web compromise (SQLi + web shell, C2 implant) | critical, 10 signals | srv-web-01 | `ip:203.0.113.77`, `user:www-data`, same host | **4 / 5** | C2 domain: suspicious |
+| honeytoken trip (path traversal, decoy login) | critical, 4 signals | srv-web-01 **and** srv-ssh-01 | `ip:192.0.2.66` only | **2 / 2** | unknown to the feed |
 
-The first incident covers three scenarios replayed separately: the brute force and account
-takeover, the miner installed later with the planted key, and the exfiltration. The second
-covers the web compromise and the C2 implant it dropped.
-
-The run against the live indexer gives the same two incidents, with the same ids. Two techniques
-are still not found:
-* **T1036.005**, a binary disguised as a kernel thread;
+The run against the live indexer gives the same three incidents, with the same ids. Two
+techniques are still not found:
+* **T1036.005**, a binary named like a kernel thread;
 * **T1105**, a tool downloaded onto the host.
 
 Both need reasoning about names and context, which is the LLM's job in phase 3.
 
-`tests/test_detection_correlation.py` checks these results against each scenario's ground
-truth: entities, accounts, and an ATT&CK recall of at least 0.8 per incident. A change that
-degrades detection therefore breaks the build.
+`tests/test_detection_correlation.py` checks these results against the ground truth:
+* one incident per story;
+* the expected hosts, attacker IPs, domains and accounts;
+* an ATT&CK recall of at least 0.8;
+* no invalid technique.
 
-## 5. Limits (known, on purpose)
+A change that degrades detection therefore breaks the build.
 
-* Linking by host is coarse. On a busy host, unrelated alerts less than 15 minutes apart would
-  merge. Tune `SOCA_HOST_GAP_MIN`, or set it to 0 and rely on entities only.
+## 8. Limits (known, on purpose)
+
+* The actor rule needs a source address. Two attacks that both leave only actor-less traces
+  (FIM changes, cron edits) on the same host within 15 minutes would still merge.
 * The thresholds (8 beacons, 20 % jitter, 100 MB) are lab defaults, not tuned on real traffic.
+* Identical log lines written in the same millisecond cannot be told apart and count as one
+  event (the replay of three identical requests shows as two).
 * Squid's byte count covers both directions of a tunnel, so a large *download* also triggers
   `large-transfer`.
-* No enrichment yet (reputation, ATT&CK dataset validation, honeytokens): these are the next
-  items of phase 2.
+* Some Wazuh mappings are loose. Rule 31104 ("common web attack") maps to T1055 (Process
+  Injection), which brings "Privilege Escalation" and "Stealth" into the honeytoken incident.
+  The catalogue validates ids; it cannot judge whether a mapping is relevant.

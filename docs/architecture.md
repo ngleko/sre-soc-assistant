@@ -22,7 +22,8 @@ flowchart LR
     subgraph CORE["🧠 sre-soc-assistant"]
         ING["Ingest &amp; normalise<br/>alerts + archived events"] --> DET["Detect<br/>Wazuh alerts + behavioural rules"]
         DET --> COR["Correlate<br/>entity × time window → incident"]
-        COR --> GIN["Input guardrails<br/>injection · PII vault · spotlighting"]
+        COR --> ENR["Enrich<br/>ATT&amp;CK check · threat intel"]
+        ENR --> GIN["Input guardrails<br/>injection · PII vault · spotlighting"]
         GIN --> TRI["Grounded triage<br/>qwen2.5:7b + RAG"]
         TRI --> GRD["Output guardrails<br/>grounding · action catalogue"]
         GRD --> POL{"Policy engine"}
