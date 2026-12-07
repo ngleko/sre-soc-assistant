@@ -1,0 +1,13 @@
+# Architecture Decision Records
+
+Short documents that capture *why* the project looks the way it does
+([format](https://adr.github.io/)). A decision is never edited after it is accepted:
+a later ADR supersedes it.
+
+| ADR | Decision | Status |
+|---|---|---|
+| [0001](0001-local-llm-with-ollama.md) | Run a local LLM (qwen2.5:7b on Ollama) | Accepted |
+| [0002](0002-wazuh-as-siem.md) | Wazuh as the SIEM and telemetry backbone | Accepted |
+| [0003](0003-deterministic-detection-first.md) | Deterministic detection first, LLM second | Accepted |
+| [0004](0004-llm-never-executes.md) | The LLM proposes, a policy engine and a human dispose | Accepted |
+| [0005](0005-chatops-war-room.md) | ChatOps war room (Mattermost) as the analyst interface | Accepted |

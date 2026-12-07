@@ -1,0 +1,134 @@
+<div align="center">
+
+# 🛡️ SRE/SOC Assistant
+
+**An incident-response copilot for SOC teams that runs entirely on your own hardware.**
+
+Real telemetry from an attack lab · deterministic detection first · a local LLM that explains and
+plans · guardrails against prompt injection · humans approve every risky action, from chat.
+
+[![CI](https://github.com/ngleko/sre-soc-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/ngleko/sre-soc-assistant/actions/workflows/ci.yml)
+[![Security](https://github.com/ngleko/sre-soc-assistant/actions/workflows/security.yml/badge.svg)](https://github.com/ngleko/sre-soc-assistant/actions/workflows/security.yml)
+![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB?logo=python&logoColor=white)
+![LLM](https://img.shields.io/badge/LLM-qwen2.5%3A7b%20on%20Ollama-000000?logo=ollama&logoColor=white)
+![SIEM](https://img.shields.io/badge/SIEM-Wazuh-3595F9)
+[![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+</div>
+
+---
+
+## Why
+
+SOC analysts drown in alerts, work under time pressure, and every containment decision can break
+production. LLMs can help (summarise, correlate, recall the right runbook), but an assistant that
+reads attacker-controlled logs is itself an attack surface, and one that acts on its own is a
+liability.
+
+This project explores how to build that assistant **properly**:
+
+| Principle | In practice |
+|---|---|
+| 🏠 **Local by default** | qwen2.5:7b and bge-m3 served by Ollama on a CPU-only VM. No log leaves the lab. ([ADR 0001](docs/adr/0001-local-llm-with-ollama.md)) |
+| 📡 **Real telemetry** | A Docker attack lab monitored by **Wazuh**; scripted, replayable attacks. ([ADR 0002](docs/adr/0002-wazuh-as-siem.md)) |
+| ⚙️ **Rules first, LLM second** | Detection and correlation are deterministic; the LLM only sees curated incidents. ([ADR 0003](docs/adr/0003-deterministic-detection-first.md)) |
+| 🔒 **The LLM never executes** | It proposes from a closed action catalogue; a policy engine and a human decide. ([ADR 0004](docs/adr/0004-llm-never-executes.md)) |
+| 💬 **Decisions where the team talks** | A Mattermost war room with approve / reject / modify / investigate buttons. ([ADR 0005](docs/adr/0005-chatops-war-room.md)) |
+| 📏 **Measured, not claimed** | Grounding checks, red-team attack success rate, ATT&CK coverage, tokens and latency per incident. |
+
+## Architecture
+
+```mermaid
+flowchart LR
+    LAB["🧪 Attack lab<br/>targets + Wazuh agents"] --> WZ["🛡️ Wazuh<br/>rules · ATT&CK"]
+    WZ --> COR["Correlate<br/>→ incidents"]
+    COR --> GIN["Input<br/>guardrails"]
+    GIN --> TRI["Grounded triage<br/>qwen2.5:7b + RAG"]
+    TRI --> GOUT["Output<br/>guardrails"]
+    GOUT --> POL{"Policy<br/>engine"}
+    POL -->|risky| CHAT["💬 War room<br/>human approval"]
+    POL -->|safe| EXE["Executor<br/>dry-run → lab"]
+    CHAT -->|approved| EXE
+    EXE --> AUD[("🔗 Audit log")]
+    EXE -->|Active Response| LAB
+```
+
+More in [docs/architecture.md](docs/architecture.md): trust boundaries, incident state machine,
+resource budget.
+
+## Status
+
+| Phase | Status |
+|---|:---:|
+| 0 · Foundation: typed config, Ollama client with constrained output, CI | ✅ |
+| 1 · Attack lab & real telemetry (Wazuh) | ⏳ |
+| 2 · Detection & correlation | ⏳ |
+| 3 · Grounded LLM triage (RAG, case memory, grounding checks) | ⏳ |
+| 4 · Guardrails & red teaming | ⏳ |
+| 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ⏳ |
+| 6 · ChatOps war room & reporting (NIS2 / GDPR clocks) | ⏳ |
+| 7 · Purple-team evaluation (ATT&CK Navigator coverage) | ⏳ |
+
+Details in the [roadmap](docs/roadmap.md).
+
+## Quick start
+
+Requirements: [uv](https://docs.astral.sh/uv/) and an Ollama server with `qwen2.5:7b` and
+`bge-m3` (this project uses a lab VM reached over SSH).
+
+```bash
+git clone git@github.com:ngleko/sre-soc-assistant.git && cd sre-soc-assistant
+make install                 # uv sync + pre-commit hooks
+cp .env.example .env         # adjust if needed
+make tunnel                  # forward the VM's Ollama to localhost:11434
+make doctor                  # end-to-end check, including one structured LLM call
+make check                   # lint + type-check + tests (no LLM needed)
+```
+
+Real output on the lab VM (4 vCPU, no GPU):
+
+```text
+[01:25:28] INFO     Structured output rejected (1 error(s)), retrying
+                             socassist doctor
+┏━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
+┃ Check                    ┃ Result                                       ┃
+┡━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
+│ Ollama reachable         │ yes (http://localhost:11434/)                │
+│ Model qwen2.5:7b         │ pulled                                       │
+│ Model bge-m3             │ pulled                                       │
+│ Context window (num_ctx) │ 8192                                         │
+│ Structured probe         │ {'verdict': 'malicious', 'confidence': 0.95} │
+│ Probe cost               │ 216 in / 39 out tokens, 4.5 s, 2 attempt(s)  │
+└──────────────────────────┴──────────────────────────────────────────────┘
+```
+
+The rejected first attempt is the point: see below.
+
+## Lessons already learned
+
+- **Constrained decoding is not validation.** Given a JSON Schema, Ollama enforced the *shape* of
+  the answer but still returned `"confidence": 80` for a field bounded to `0..1`. Every answer is
+  validated with Pydantic, and the validation errors are fed back to the model for one retry.
+- **Silent truncation is the default.** Ollama drops the *start* of prompts longer than the
+  context window, which is exactly where the rules live. The client sets the window explicitly and
+  flags any call that fills it.
+
+## Project layout
+
+```text
+src/soc_assistant/   application code (config, LLM client, CLI; grows phase by phase)
+tests/               unit tests, run offline against a mocked LLM
+docs/                architecture, roadmap, ADRs, prototype audit
+scripts/             operational helpers (SSH tunnel, ...)
+```
+
+## Origin
+
+This project restarts from scratch a prototype built in 2.5 days by a team of three at an
+OVHcloud cybersecurity hackathon (2026). The [prototype audit](docs/prototype-audit.md) explains
+what was kept and why the rest was rewritten.
+
+## License
+
+[MIT](LICENSE)

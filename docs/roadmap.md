@@ -1,0 +1,83 @@
+# Roadmap
+
+Each phase ends with something runnable, tested and documented. Status: ✅ done · 🚧 in progress · ⏳ planned.
+
+| Phase | Theme | Status |
+|---|---|---|
+| 0 | Foundation | ✅ |
+| 1 | Attack lab & real telemetry | ⏳ |
+| 2 | Detection & correlation | ⏳ |
+| 3 | Grounded LLM triage | ⏳ |
+| 4 | Guardrails & red teaming | ⏳ |
+| 5 | Agentic pipeline & human-in-the-loop | ⏳ |
+| 6 | ChatOps war room & reporting | ⏳ |
+| 7 | Purple-team evaluation | ⏳ |
+
+## Phase 0 — Foundation ✅
+
+- `uv` project, Ruff, mypy (strict), pytest, pre-commit, GitHub Actions (CI + security scans), Dependabot.
+- Typed settings (`SOCA_*` env vars).
+- Ollama client: constrained JSON output, validation + feedback retry, explicit context window,
+  truncation detection, token/timing accounting, embeddings.
+- `socassist doctor --probe` checks the whole LLM path.
+
+## Phase 1 — Attack lab & real telemetry
+
+- Docker Compose lab on the VM: Wazuh single node (indexer heap capped), targets (OpenSSH,
+  a deliberately vulnerable web app behind nginx, auditd), Wazuh agents.
+- Scripted, replayable attack scenarios (SSH brute force → account takeover → persistence →
+  exfiltration; SQL injection; C2 beaconing; cryptominer; **prompt injection planted in logs**).
+- Honeytokens (fake credentials / canary files) that give high-confidence signals.
+- Capture tool: record a scenario's alerts as a fixture for offline tests.
+
+## Phase 2 — Detection & correlation
+
+- Wazuh alert ingestion (indexer API) → normalised events with stable ids.
+- Correlation into incidents: group by entity (IP, account, host), sliding windows, kill-chain
+  ordering; custom Wazuh rules where the defaults miss.
+- Single IoC extractor (real IP parsing, private/public, defanging) + enrichment
+  (reputation feeds; VirusTotal / AbuseIPDB when keys exist).
+- ATT&CK technique validation against the official dataset.
+
+## Phase 3 — Grounded LLM triage
+
+- RAG over **chunked** runbooks + ATT&CK/MBC (bge-m3, hybrid BM25 + vectors, provenance metadata).
+- **Case memory**: retrieve similar past incidents and how they were resolved.
+- One narrow task per LLM call (summary · ATT&CK mapping · hypotheses · plan), schema-constrained.
+- Grounding check: every evidence item cites an event id that exists; every IoC appears in the data.
+- Evaluation harness on recorded scenarios with ground truth.
+
+## Phase 4 — Guardrails & red teaming
+
+- Input: Unicode normalisation, heuristics, an injection classifier, **spotlighting** (data
+  markers), quarantine instead of deletion, PII/secret pseudonymisation with a reversible vault.
+- Output: action catalogue, target validation, secret leakage check, phase ordering
+  (preserve before eradicate).
+- Red-team corpus (EN/FR paraphrases, encodings, injections hidden in user agents, file names,
+  DNS names) → **attack success rate** tracked over time.
+- Knowledge-base integrity (hash allow-list against RAG poisoning).
+
+## Phase 5 — Agentic pipeline & human-in-the-loop
+
+- LangGraph state machine mirroring the incident-handling flowchart (see [architecture](architecture.md)).
+- Read-only tools run automatically (search alerts, host inventory, IP reputation, sessions);
+  action tools only through the policy engine. Tool-call budget and duplicate-call blocking.
+- `interrupt()` checkpoints: approve / reject / modify / investigate (bounded), fail-safe reject
+  on timeout, two-person rule for crisis actions.
+- Executor: dry-run, then Wazuh Active Response in the lab; automatic rollback where possible.
+- Hash-chained, append-only audit log.
+
+## Phase 6 — ChatOps war room & reporting
+
+- Mattermost bot: incident thread, triage card, interactive approval buttons, role checks.
+- Conversational investigation grounded in the incident's events.
+- NIS2 / GDPR notification clocks and checklist; post-incident report (timeline, actions,
+  lessons learned) generated from the audit log.
+
+## Phase 7 — Purple-team evaluation
+
+- Run every attack scenario automatically; measure detection, triage accuracy, ATT&CK mapping,
+  plan safety, time-to-triage, tokens and estimated energy.
+- Export an **ATT&CK Navigator layer** of the lab's coverage.
+- Compare rules-only vs LLM vs LLM + guardrails; publish results in the README.
+- Regression gate in CI using recorded model responses.
