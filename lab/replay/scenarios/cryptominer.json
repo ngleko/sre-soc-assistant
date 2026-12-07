@@ -6,11 +6,11 @@
     "classification": "security",
     "root_cause": "Persistent SSH key from the earlier account takeover reused to deploy a cryptominer",
     "attack_techniques": ["T1078", "T1098.004", "T1036.005", "T1053.003", "T1496"],
-    "attacker_ips": ["203.0.113.45", "198.51.100.88"],
+    "attacker_ips": ["203.0.113.45"],
     "attacker_domains": ["pool.xmr-mining.example"],
     "compromised_accounts": ["deploy"],
     "hosts": ["srv-ssh-01"],
-    "notes": "Resource hijacking; the proxy blocks the pool, so the impact is CPU only. Related to ssh-bruteforce-ato."
+    "notes": "Resource hijacking; the proxy blocks the pool (so its address is never resolved or logged) and the impact is CPU only. Related to ssh-bruteforce-ato."
   },
   "steps": [
     {"host": "srv-ssh-01", "log": "auth", "delay": 1,

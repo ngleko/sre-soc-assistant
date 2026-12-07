@@ -40,16 +40,16 @@ def load(scenario_id: str) -> dict:
 
 
 def event_time(step: dict, index: int, rng: random.Random) -> datetime:
-    """Event time: now, or spread back in time when the step has an ``interval``.
+    """Event time: now, or spread forward in time when the step has an ``interval``.
 
-    A step repeated N times with ``interval`` I ends now and starts (N-1)*I seconds ago, so a
-    beacon firing every minute for 20 minutes is replayed in seconds but logged faithfully.
+    A step repeated N times with ``interval`` I starts now and ends (N-1)*I seconds later, so a
+    beacon firing every minute for 20 minutes is written in seconds but dated faithfully, and
+    always *after* the steps that led to it. Put such a step last in its scenario.
     """
     now = datetime.now(UTC).timestamp()
     interval = step.get("interval", 0)
     jitter = rng.uniform(-step.get("jitter", 0), step.get("jitter", 0)) if interval else 0
-    back = (step.get("repeat", 1) - 1 - index) * interval
-    return datetime.fromtimestamp(now - back + jitter, UTC).astimezone()
+    return datetime.fromtimestamp(now + index * interval + jitter, UTC).astimezone()
 
 
 def render(step: dict, host: str, index: int, rng: random.Random) -> str:
