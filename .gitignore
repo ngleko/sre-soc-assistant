@@ -26,3 +26,10 @@ lab/**/secrets/
 .vscode/
 .idea/
 .DS_Store
+
+# Lab: rendered files that contain secrets or private keys
+lab/.env
+lab/wazuh/config/wazuh_indexer_ssl_certs/
+lab/wazuh/config/.certs-generated
+lab/wazuh/config/wazuh_indexer/internal_users.yml
+lab/wazuh/config/wazuh_dashboard/wazuh.yml
