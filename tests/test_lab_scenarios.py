@@ -1,0 +1,87 @@
+"""Offline checks of the lab scenarios and of the Wazuh recordings made from them."""
+
+from __future__ import annotations
+
+import ipaddress
+import json
+import re
+from pathlib import Path
+from typing import Any
+
+import pytest
+
+ROOT = Path(__file__).resolve().parent.parent
+SCENARIOS = sorted((ROOT / "lab" / "replay" / "scenarios").glob("*.json"))
+FIXTURES = ROOT / "tests" / "fixtures" / "wazuh"
+LAB_NETWORK = ipaddress.ip_network("172.30.0.0/24")
+# Documentation ranges only (RFC 5737): replayed telemetry must never name a real host.
+DOC_NETWORKS = [
+    ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
+]
+TECHNIQUE = re.compile(r"^T\d{4}(\.\d{3})?$")
+IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
+DOMAIN = re.compile(r"\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.example\b")
+
+
+def _load(path: Path) -> dict[str, Any]:
+    data: dict[str, Any] = json.loads(path.read_text())
+    return data
+
+
+def _jsonl(path: Path) -> list[dict[str, Any]]:
+    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()]
+
+
+def test_there_are_scenarios() -> None:
+    assert len(SCENARIOS) >= 5
+
+
+@pytest.mark.parametrize("path", SCENARIOS, ids=lambda p: p.stem)
+def test_scenario_is_well_formed(path: Path) -> None:
+    scenario = _load(path)
+    assert scenario["id"] == path.stem
+    truth = scenario["ground_truth"]
+    assert truth["classification"] in {"security", "reliability"}
+    assert truth["attack_techniques"]
+    assert all(TECHNIQUE.match(t) for t in truth["attack_techniques"])
+    assert set(truth["hosts"]) <= {"srv-ssh-01", "srv-web-01"}
+    for step in scenario["steps"]:
+        assert step["host"] in truth["hosts"]
+        assert ("log" in step) != ("file" in step)
+        if "log" in step:
+            assert step["log"] in {"auth", "nginx", "squid"}
+
+
+@pytest.mark.parametrize("path", SCENARIOS, ids=lambda p: p.stem)
+def test_scenario_only_uses_documentation_addresses(path: Path) -> None:
+    text = path.read_text()
+    for raw in IPV4.findall(text):
+        ip = ipaddress.ip_address(raw)
+        assert ip in LAB_NETWORK or any(ip in net for net in DOC_NETWORKS), raw
+    for ip in _load(path)["ground_truth"].get("attacker_ips", []):
+        assert any(ipaddress.ip_address(ip) in net for net in DOC_NETWORKS), ip
+    for domain in _load(path)["ground_truth"].get("attacker_domains", []):
+        assert domain.endswith(".example"), domain
+        assert DOMAIN.search(text)
+
+
+@pytest.mark.parametrize("path", SCENARIOS, ids=lambda p: p.stem)
+def test_recordings_exist_and_match_the_scenario(path: Path) -> None:
+    scenario = _load(path)
+    alerts = _jsonl(FIXTURES / f"{path.stem}.alerts.jsonl")
+    events = _jsonl(FIXTURES / f"{path.stem}.events.jsonl")
+    assert alerts, "a scenario must raise at least one Wazuh alert"
+    assert len(events) >= len(alerts) - 2  # FIM alerts are not always archived as events
+    hosts = set(scenario["ground_truth"]["hosts"])
+    for doc in alerts + events:
+        assert doc["agent"]["name"] in hosts
+        assert "full_log" in doc or "syscheck" in doc
+
+
+def test_recordings_expose_what_rules_miss() -> None:
+    """Beaconing raises no alert but every beacon is in the archived events."""
+    alerts = _jsonl(FIXTURES / "c2-beaconing.alerts.jsonl")
+    events = _jsonl(FIXTURES / "c2-beaconing.events.jsonl")
+    beacon = [e for e in events if "telemetry.cdn-sync.example" in e.get("full_log", "")]
+    assert len(beacon) == 20
+    assert not any("telemetry.cdn-sync.example" in a.get("full_log", "") for a in alerts)
