@@ -84,7 +84,10 @@ cp .env.example .env         # adjust if needed
 make tunnel                  # forward the VM's Ollama to localhost:11434
 make doctor                  # end-to-end check, including one structured LLM call
 make check                   # lint + type-check + tests (no LLM needed)
+make test-live               # tests against the real model
 ```
+
+Full instructions, configuration reference and troubleshooting: [docs/user-guide.md](docs/user-guide.md).
 
 Real output on the lab VM (4 vCPU, no GPU):
 
@@ -119,7 +122,7 @@ The rejected first attempt is the point: see below.
 ```text
 src/soc_assistant/   application code (config, LLM client, CLI; grows phase by phase)
 tests/               unit tests, run offline against a mocked LLM
-docs/                architecture, roadmap, tech stack, ADRs, prototype audit
+docs/                user guide, architecture, roadmap, tech stack, ADRs, prototype audit
 scripts/             operational helpers (SSH tunnel, ...)
 ```
 

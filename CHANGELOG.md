@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- User & operator guide (installation, configuration reference, testing, CI, troubleshooting).
+- Live test suite against the real model (`make test-live`), skipped when Ollama is unreachable.
 - Project foundation: `uv` packaging, Ruff, strict mypy, pytest, pre-commit.
 - GitHub Actions: CI (lint, types, tests on Python 3.12/3.13) and security scans
   (gitleaks, pip-audit, Bandit rules); Dependabot.

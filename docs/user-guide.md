@@ -1,0 +1,228 @@
+# User & operator guide
+
+How to install, configure, run, test and troubleshoot the assistant. This guide grows with each
+roadmap phase: sections marked ⏳ describe what will be added and are filled in when the
+feature lands.
+
+- [1. Concepts in two minutes](#1-concepts-in-two-minutes)
+- [2. Prerequisites](#2-prerequisites)
+- [3. Installation](#3-installation)
+- [4. Configuration reference](#4-configuration-reference)
+- [5. Connecting to the model (tunnel)](#5-connecting-to-the-model-tunnel)
+- [6. Using the CLI](#6-using-the-cli)
+- [7. Testing](#7-testing)
+- [8. Quality gates & CI](#8-quality-gates--ci)
+- [9. Day-to-day development workflow](#9-day-to-day-development-workflow)
+- [10. Operating the lab VM](#10-operating-the-lab-vm)
+- [11. Troubleshooting](#11-troubleshooting)
+- [12. Coming with the next phases](#12-coming-with-the-next-phases)
+
+---
+
+## 1. Concepts in two minutes
+
+```text
+ your laptop                                   lab VM (OpenStack, via Tailscale)
+┌───────────────────────────┐   SSH tunnel    ┌──────────────────────────────────┐
+│ socassist (this project)  │ ──────────────▶ │ Ollama :11434                    │
+│  → http://localhost:11434 │   port 11434    │   qwen2.5:7b  (reasoning)        │
+└───────────────────────────┘                 │   bge-m3      (embeddings)       │
+                                              │ (later: Wazuh, lab, Mattermost)  │
+                                              └──────────────────────────────────┘
+```
+
+- The **code** runs on your laptop (or the VM); the **models** always run on the VM.
+- Ollama listens only on the VM's `localhost`. The SSH tunnel makes it appear on your laptop's
+  `localhost:11434`. Nothing is exposed to the Internet.
+- Every LLM answer is constrained to a JSON Schema **and** validated by Pydantic; an invalid answer
+  is sent back to the model with the list of errors, once.
+
+## 2. Prerequisites
+
+| Need | Why | Check |
+|---|---|---|
+| Linux or macOS, `git`, `make` | build & helpers | `git --version` |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python & dependencies | `uv --version` |
+| SSH access to the lab VM (`ubuntu@vm-openstack`, via Tailscale) | reach Ollama | `ssh ubuntu@vm-openstack true` |
+| On the VM: Ollama with `qwen2.5:7b` and `bge-m3` | the models | `ssh ubuntu@vm-openstack ollama list` |
+
+uv installs the right Python (3.12) by itself; no system Python setup is needed.
+
+## 3. Installation
+
+```bash
+git clone git@github.com:ngleko/sre-soc-assistant.git
+cd sre-soc-assistant
+make install          # = uv sync (creates .venv, installs locked deps) + pre-commit install
+cp .env.example .env  # optional: local settings
+```
+
+`uv run socassist version` should print the version. You never need to activate `.venv`:
+prefix commands with `uv run`.
+
+## 4. Configuration reference
+
+Settings come from, in order of priority: environment variables → `.env` file → defaults.
+All variables use the `SOCA_` prefix. They are defined and validated in
+`src/soc_assistant/config.py`; invalid values stop the program at startup with a clear error.
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL (through the tunnel) |
+| `SOCA_LLM_MODEL` | `qwen2.5:7b` | Reasoning model |
+| `SOCA_EMBED_MODEL` | `bge-m3` | Embedding model |
+| `SOCA_NUM_CTX` | `8192` | Context window in tokens (min 2048). Larger = more RAM and slower |
+| `SOCA_TEMPERATURE` | `0.0` | Sampling temperature; 0 = deterministic |
+| `SOCA_SEED` | `42` | Random seed, for reproducible answers |
+| `SOCA_KEEP_ALIVE` | `30m` | How long Ollama keeps the model in RAM after a call |
+| `SOCA_REQUEST_TIMEOUT_S` | `900` | HTTP timeout; CPU inference is slow |
+| `SOCA_STRUCTURED_MAX_RETRIES` | `1` | Retries when an answer fails validation (0–3) |
+| `SOCA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+
+One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.
+
+> Never put secrets in `.env.example` or in the code. `.env` is git-ignored, and gitleaks scans
+> every push.
+
+## 5. Connecting to the model (tunnel)
+
+```bash
+make tunnel   # runs: ssh -f -N -L 11434:localhost:11434 ubuntu@vm-openstack
+```
+
+- The script does nothing if port 11434 is already listening locally.
+- Equivalent manual, foreground form (stops with Ctrl+C):
+  `ssh -L 11434:localhost:11434 ubuntu@vm-openstack`
+- **Tailscale SSH** may ask you to re-authenticate: `ssh` prints a URL and waits. Open it, approve,
+  and the connection continues.
+- Close a background tunnel: `pkill -f "11434:localhost:11434"` (or find it with
+  `pgrep -af 11434`).
+
+## 6. Using the CLI
+
+```bash
+uv run socassist --help
+uv run socassist version
+uv run socassist doctor            # backend reachable? models pulled? context size?
+uv run socassist doctor --probe    # + one real structured call, with its cost
+```
+
+Reading the `doctor --probe` output:
+
+| Line | Meaning |
+|---|---|
+| `Ollama reachable` | the tunnel and the server work |
+| `Model … pulled / missing` | a missing model must be pulled on the VM (`ollama pull <name>`) |
+| `Structured probe` | the validated answer to a small triage question |
+| `Probe cost` | prompt / output tokens, wall time, attempts. **2 attempts** means the first answer failed validation and was repaired: expected now and then with a 7B model |
+
+Exit code is `0` when everything is fine, `1` otherwise, so `doctor` can be used in scripts.
+
+## 7. Testing
+
+### Test pyramid
+
+| Level | What it proves | Needs the model? | Command | Where |
+|---|---|---|---|---|
+| **Unit** | each piece behaves, including on bad model output (invalid JSON, out-of-range values, truncated context, server down) | No: Ollama is mocked with `respx` | `make test` | `tests/test_*.py` |
+| **Live** | the real model + server honour our contract (models pulled, valid structured output, multilingual embeddings) | Yes (tunnel) | `make test-live` | `tests/test_live_*.py` |
+| **Scenario / evaluation** ⏳ phases 1–3 | full pipeline on recorded attack scenarios vs. ground truth | recorded or live | `make eval` | `evals/` |
+| **Red team** ⏳ phase 4 | prompt-injection attack success rate | live | `make redteam` | `evals/redteam/` |
+
+Live tests are marked `@pytest.mark.live` and **skip themselves** when Ollama is unreachable, so
+they never break CI. Expect ~15–20 s for the current live suite on the VM.
+
+### Useful pytest commands
+
+```bash
+uv run pytest -m "not live"                    # what CI runs
+uv run pytest tests/test_ollama.py -v          # one file, verbose
+uv run pytest -k truncation                    # tests whose name matches
+uv run pytest -x --pdb                         # stop at first failure, open the debugger
+uv run pytest --cov-report=html                # coverage report in htmlcov/index.html
+```
+
+### Writing a test
+
+- Mock HTTP with `respx`; **never** call the real model in a unit test.
+- Test the unhappy paths first: what the model gets wrong is where the safety lives.
+- Example (from `tests/test_ollama.py`): the first answer has `confidence: 7`, the second is valid;
+  the test asserts 2 attempts and that the retry message quoted the validation error.
+- Anything that lets model output lead to an action needs a test proving the policy blocks it.
+
+## 8. Quality gates & CI
+
+```bash
+make lint     # ruff check + ruff format --check + mypy (strict)
+make check    # lint + unit tests: run before every commit
+```
+
+Pre-commit hooks run automatically on `git commit` (whitespace, YAML/TOML, large files,
+private keys, Ruff). Run them on everything with `uv run pre-commit run --all-files`.
+
+On GitHub (`.github/workflows/`):
+
+| Workflow | When | Jobs |
+|---|---|---|
+| **CI** | every push to `main`, every pull request | lint & types; tests on Python 3.12 and 3.13 |
+| **Security** | same + every Monday | gitleaks (whole history), pip-audit (CVEs), Bandit rules |
+
+Check runs with `gh run list`, inspect one with `gh run view <id> --log-failed`.
+**Dependabot** opens weekly update PRs; the update is applied in a maintainer commit and the PR is
+closed, keeping the history authored by the maintainer.
+
+## 9. Day-to-day development workflow
+
+1. `make tunnel` then `make doctor` (is the backend up?).
+2. Change code + tests.
+3. `make check` (and `make test-live` if the change touches the LLM path).
+4. Commit with a [Conventional Commit](https://www.conventionalcommits.org/) message
+   (`feat:`, `fix:`, `docs:`, `test:`, `ci:`, `build:`, `chore:`, `refactor:`).
+5. Update `CHANGELOG.md` (section *Unreleased*) for notable changes; write an ADR for design
+   decisions.
+6. Push; check CI is green.
+
+Adding a dependency: `uv add <package>` (or `uv add --group dev <package>`); commit both
+`pyproject.toml` and `uv.lock`.
+
+## 10. Operating the lab VM
+
+```bash
+ssh ubuntu@vm-openstack
+ollama list                 # installed models
+ollama ps                   # models currently in RAM, and their context size
+ollama stop qwen2.5:7b      # free the RAM now
+ollama pull <model>         # install a model
+free -h                     # memory: Ollama ~5–6 GB with an 8k context
+systemctl status ollama     # service state; journalctl -u ollama -f for logs
+```
+
+The VM has 15 GB RAM and **no swap**: loading two large models at once can trigger the
+out-of-memory killer. Keep one LLM loaded at a time.
+
+## 11. Troubleshooting
+
+| Symptom | Likely cause | Fix |
+|---|---|---|
+| `Ollama unreachable at http://localhost:11434` | tunnel not open | `make tunnel` |
+| `make tunnel` hangs | Tailscale SSH waits for re-authentication | open the printed URL and approve |
+| `bind: Address already in use` | another tunnel or a local Ollama uses 11434 | `pgrep -af 11434`; reuse it or stop it |
+| `Model … missing` | model not pulled on the VM | `ssh ubuntu@vm-openstack ollama pull <model>` |
+| Warning `Prompt used N/N context tokens … truncated` | prompt longer than `num_ctx`: Ollama dropped its **beginning** (the rules) | shorten the context or raise `SOCA_NUM_CTX` (costs RAM and time) |
+| `StructuredOutputError: No valid … after N attempt(s)` | the model kept producing invalid output | `SOCA_LOG_LEVEL=DEBUG`, inspect `err.attempts`; simplify the schema or the prompt |
+| First call takes much longer | model loading into RAM | normal; `keep_alive` keeps it loaded afterwards |
+| Very slow answers | CPU inference: ~60 tok/s reading, ~14 tok/s writing | smaller prompts; fewer LLM calls (rules first) |
+| `ReadTimeout` | very long generation | raise `SOCA_REQUEST_TIMEOUT_S` |
+| CI fails on `uv sync --locked` | `pyproject.toml` changed without `uv.lock` | `uv lock` and commit the lock file |
+
+## 12. Coming with the next phases
+
+| Phase | This guide will gain |
+|---|---|
+| 1 · Lab | starting/resetting the lab (`docker compose`), Wazuh dashboard access, running attack scenarios, recording a scenario as a fixture |
+| 2 · Detection | listing alerts and incidents, tuning correlation windows, adding a custom Wazuh rule |
+| 3 · Triage | building the knowledge index, triaging an incident, reading grounding warnings, `make eval` |
+| 4 · Guardrails | the red-team corpus, `make redteam`, reading the attack success rate |
+| 5 · Agent & HITL | the incident workflow, approval policies, the audit log and how to verify its hash chain |
+| 6 · War room | Mattermost setup, the bot, approving / modifying / investigating from chat, notification clocks, reports |
+| 7 · Evaluation | the purple-team run, the ATT&CK Navigator layer, interpreting the metrics |
