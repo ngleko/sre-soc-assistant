@@ -17,10 +17,11 @@ flowchart LR
     end
 
     TGT -->|events| MGR
-    IDX -->|alerts| ING
+    IDX -->|alerts · events| ING
 
     subgraph CORE["🧠 sre-soc-assistant"]
-        ING["Ingest &amp; normalise<br/>(ECS-like events)"] --> COR["Correlate<br/>entity × time window → incident"]
+        ING["Ingest &amp; normalise<br/>alerts + archived events"] --> DET["Detect<br/>Wazuh alerts + behavioural rules"]
+        DET --> COR["Correlate<br/>entity × time window → incident"]
         COR --> GIN["Input guardrails<br/>injection · PII vault · spotlighting"]
         GIN --> TRI["Grounded triage<br/>qwen2.5:7b + RAG"]
         TRI --> GRD["Output guardrails<br/>grounding · action catalogue"]

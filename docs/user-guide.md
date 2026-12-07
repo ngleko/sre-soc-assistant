@@ -79,6 +79,16 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_REQUEST_TIMEOUT_S` | `900` | HTTP timeout; CPU inference is slow |
 | `SOCA_STRUCTURED_MAX_RETRIES` | `1` | Retries when an answer fails validation (0–3) |
 | `SOCA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
+| `SOCA_WAZUH_INDEXER_URL` | `https://localhost:9200` | Wazuh indexer API (through `make tunnel-wazuh`) |
+| `SOCA_WAZUH_INDEXER_USER` | `admin` | Indexer user |
+| `SOCA_WAZUH_INDEXER_PASSWORD` | *(none)* | Indexer password: set it in your shell, never in a committed file |
+| `SOCA_WAZUH_CA_CERT` | *(none)* | CA used to verify the indexer certificate (`make wazuh-ca` → `.lab/wazuh-root-ca.pem`) |
+| `SOCA_WAZUH_TLS_SERVER_NAME` | *(none)* | Name in the certificate when reached through a tunnel (`wazuh.indexer` in the lab) |
+| `SOCA_WAZUH_VERIFY_TLS` | `true` | Turn TLS verification off (avoid; use the CA instead) |
+| `SOCA_INTERNAL_NETWORKS` | RFC 1918 + loopback | JSON list of our networks; addresses outside are "external" |
+| `SOCA_MIN_ALERT_LEVEL` | `3` | Wazuh alerts below this level are ignored |
+| `SOCA_ENTITY_WINDOW_H` | `24` | Signals sharing an IP, account, domain or hash within this many hours are linked |
+| `SOCA_HOST_GAP_MIN` | `15` | Signals on one host closer than this are linked (0 = never) |
 
 One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.
 
@@ -119,6 +129,25 @@ Reading the `doctor --probe` output:
 
 Exit code is `0` when everything is fine, `1` otherwise, so `doctor` can be used in scripts.
 
+### Incidents
+
+```bash
+uv run socassist incidents -f tests/fixtures/wazuh            # offline, recorded lab data
+uv run socassist incidents -f tests/fixtures/wazuh --detail   # + every signal and why grouped
+uv run socassist incidents -f tests/fixtures/wazuh --json     # machine-readable
+
+# live, from the lab's Wazuh indexer
+make tunnel-wazuh && make wazuh-ca
+export SOCA_WAZUH_CA_CERT=.lab/wazuh-root-ca.pem SOCA_WAZUH_TLS_SERVER_NAME=wazuh.indexer
+export SOCA_WAZUH_INDEXER_PASSWORD=...   # WAZUH_INDEXER_PASSWORD of lab/.env on the VM
+uv run socassist incidents --since now-2h
+```
+
+`--since` / `--until` accept indexer date math (`now-24h`) or ISO 8601 times. The first line
+of the output shows the funnel (events → signals → incidents). In `--detail`, `WAZUH` marks
+a Wazuh alert, `RULES` one of our behavioural rules, `(xN)` a burst of N identical alerts.
+How it works and how to tune it: [detection-and-correlation.md](detection-and-correlation.md).
+
 ## 7. Testing
 
 ### Test pyramid
@@ -126,6 +155,7 @@ Exit code is `0` when everything is fine, `1` otherwise, so `doctor` can be used
 | Level | What it proves | Needs the model? | Command | Where |
 |---|---|---|---|---|
 | **Unit** | each piece behaves, including on bad model output (invalid JSON, out-of-range values, truncated context, server down) | No: Ollama is mocked with `respx` | `make test` | `tests/test_*.py` |
+| **Pipeline vs ground truth** | detectors, correlation, and the lab incidents against each scenario's ground truth (entities, ATT&CK recall ≥ 0.8) | No | `make test` | `tests/test_detection_correlation.py`, `tests/test_ingest.py` |
 | **Lab fixtures** | scenarios are well formed and only use documentation addresses; recordings match them | No: recorded Wazuh data in `tests/fixtures/wazuh/` | `make test` | `tests/test_lab_scenarios.py` |
 | **Live** | the real model + server honour our contract (models pulled, valid structured output, multilingual embeddings) | Yes (tunnel) | `make test-live` | `tests/test_live_*.py` |
 | **Scenario / evaluation** ⏳ phases 1–3 | full pipeline on recorded attack scenarios vs. ground truth | recorded or live | `make eval` | `evals/` |
@@ -257,13 +287,17 @@ safety net, not working memory.
 | Dashboard log: `duplicated mapping key` | `wazuh.yml` lost the host id `1513629884013` | re-run `scripts/bootstrap.sh` (it re-renders the file) |
 | Agent not `Active` | manager unreachable or agent still enrolling | `docker logs soc-targets-<host>-1`; `agent_control -l` on the manager |
 | A replay raises no alert | agent not reading the file, or wrong log format | check `runtime/<host>/logs/` got the lines; check the agent's `ossec.conf` `<localfile>` |
+| `Cannot read events: SOCA_WAZUH_INDEXER_PASSWORD is not set` | live mode without credentials | export the variable, or use `--fixtures` |
+| `Cannot read events: … ConnectError` | indexer tunnel not open | `make tunnel-wazuh` |
+| `CERTIFICATE_VERIFY_FAILED` / `hostname mismatch` | CA or server name not set | `make wazuh-ca`, then set `SOCA_WAZUH_CA_CERT` and `SOCA_WAZUH_TLS_SERVER_NAME` |
+| Unrelated alerts merged into one incident | host links too wide on a busy host | lower `SOCA_HOST_GAP_MIN` (0 = entities only) |
 
 ## 13. Coming with the next phases
 
 | Phase | This guide will gain |
 |---|---|
 | 1 · Lab | ✅ see section 11 |
-| 2 · Detection | listing alerts and incidents, tuning correlation windows, adding a custom Wazuh rule |
+| 2 · Detection | 🚧 incidents, tuning: see section 6; still to come: enrichment, honeytokens, custom Wazuh rules |
 | 3 · Triage | building the knowledge index, triaging an incident, reading grounding warnings, `make eval` |
 | 4 · Guardrails | the red-team corpus, `make redteam`, reading the attack success rate |
 | 5 · Agent & HITL | the incident workflow, approval policies, the audit log and how to verify its hash chain |

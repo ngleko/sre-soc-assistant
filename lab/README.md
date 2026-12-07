@@ -30,7 +30,8 @@ fast and safe: nothing is attacked, external addresses come from the documentati
 markers. A unit test enforces these conventions on every scenario.
 
 Events spread over time (a beacon every minute for twenty minutes) are replayed in seconds but
-carry their original, spaced timestamps (`interval` and `jitter` in the scenario file).
+carry spaced timestamps (`interval` and `jitter` in the scenario file), dated forward from the
+moment the step runs so they always follow the steps that caused them.
 
 ## Why archive every event
 
@@ -69,8 +70,8 @@ Wazuh's stock rules only:
 | `web-sqli-webshell` | T1190 T1505.003 | 3 | 7 | web attack returned 200 31106 (T1190), file added 554 | the prompt injection in the User-Agent |
 | `c2-beaconing` | T1105 T1053.003 T1071.001 | 3 | 24 | crontab edited 2834/2832, implant added 554 | **the 20 periodic beacons** |
 
-47 alerts and 75 events, none linked to another. Correlating them into incidents, and reasoning
-about what no rule matched, is the assistant's job.
+47 alerts and 75 events, none linked to another. `socassist incidents` turns them into two
+incidents (see [docs/detection-and-correlation.md](../docs/detection-and-correlation.md)).
 
 ## Recording offline fixtures
 

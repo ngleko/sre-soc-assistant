@@ -63,7 +63,7 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 |---|:---:|
 | 0 · Foundation: typed config, Ollama client with constrained output, CI | ✅ |
 | 1 · Attack lab & real telemetry (Wazuh) | ✅ |
-| 2 · Detection & correlation | ⏳ |
+| 2 · Detection & correlation | 🚧 |
 | 3 · Grounded LLM triage (RAG, case memory, grounding checks) | ⏳ |
 | 4 · Guardrails & red teaming | ⏳ |
 | 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ⏳ |
@@ -83,8 +83,40 @@ Replayed intrusions, detected by Wazuh's stock rules and mapped to MITRE ATT&CK
 
 Across the five lab scenarios Wazuh raises **47 alerts that it never links together**, and
 the C2 beaconing and the 341 MB data upload raise **none at all**: they only exist among the
-75 archived events. Turning that into explained incidents with a safe plan is the
-assistant's job.
+75 archived events.
+
+## From 47 alerts to 2 incidents
+
+Deterministic detection and correlation, no LLM involved: Wazuh alerts plus seven behavioural
+rules over the archived events, grouped by shared entity and time. Three scenarios replayed
+separately are linked back into one intrusion by the attacker's IP and the `deploy` account,
+and every incident says **why** its signals were grouped
+([how it works](docs/detection-and-correlation.md)).
+
+```text
+$ uv run socassist incidents --fixtures tests/fixtures/wazuh --detail
+75 events (47 Wazuh alerts) -> 27 signals (9 from behavioural rules) -> 2 incident(s)
+
+INC-a95c4c24 CRITICAL  score 15  09:23:40-09:26:16  srv-ssh-01
+├── Kill chain: Initial Access > Execution > Persistence > Privilege Escalation > Defense Evasion
+│   > Credential Access > Lateral Movement > Collection > Exfiltration > Impact
+├── Signals (18)
+│   ├── 09:23:40 WAZUH L5  sshd: Attempt to login using a non-existent user (x11)  T1110.001
+│   ├── 09:23:48 WAZUH L12 Multiple authentication failures followed by a success. (x2)  T1078
+│   ├── 09:23:52 RULES L10 SSH authorized_keys modified on srv-ssh-01  T1098.004
+│   ├── 09:23:56 RULES L8  deploy archived data as root: `tar czf /tmp/.cache.tgz /srv/app`
+│   ├── 09:26:01 RULES L10 srv-ssh-01: 13 cryptomining indicator(s)  T1496
+│   ├── 09:26:15 RULES L12 srv-ssh-01 transferred 341 MB through the proxy to
+│   │                      files.share-drop.example: possible exfiltration  T1567.002
+│   └── ...
+└── Why these signals were grouped
+    ├── shared ip:203.0.113.45
+    ├── shared user:deploy
+    └── ...
+```
+
+Checked in CI against each scenario's ground truth: both compromised hosts found, every
+attacker IP, domain and account recovered, ATT&CK technique recall 12/14.
 
 ## Quick start
 
@@ -134,8 +166,8 @@ The rejected first attempt is the point: see below.
 ## Project layout
 
 ```text
-src/soc_assistant/   application code (config, LLM client, CLI; grows phase by phase)
-tests/               unit tests, run offline against a mocked LLM
+src/soc_assistant/   config, LLM client, ingest/ detection/ correlation/, CLI
+tests/               offline tests (mocked LLM, recorded Wazuh data in tests/fixtures/)
 docs/                user guide, architecture, roadmap, tech stack, ADRs, prototype audit
 lab/                 Wazuh + monitored targets + telemetry replay (runs on the VM)
 scripts/             operational helpers (SSH tunnel, ...)

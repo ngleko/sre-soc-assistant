@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
 - Lab: egress-proxy (Squid) logs, fixed target addresses, three more scenarios
   (cryptominer, data exfiltration, C2 beaconing) with time-spread events, archiving of every
   event (`wazuh-archives-*`), `reset-targets.sh`, `record-scenario.sh`.
+- Detection & correlation (no LLM): ingestion of Wazuh alerts and archived events with stable
+  ids and entity extraction, seven behavioural rules (beaconing, large transfer, archive
+  staging, cryptomining, SSH key / cron / web-shell persistence), entity × time correlation
+  with explained links, `socassist incidents` (fixtures or live indexer, verified TLS).
+- Lab: series with an `interval` are dated forward, after the steps that caused them;
+  recordings refreshed; cryptominer ground truth no longer lists an address never observable.
 - Offline fixtures: alerts and archived events of the five scenarios in
   `tests/fixtures/wazuh/`, with tests enforcing documentation-only addresses and domains.
 - User & operator guide (installation, configuration reference, testing, CI, troubleshooting).
