@@ -14,8 +14,9 @@ feature lands.
 - [8. Quality gates & CI](#8-quality-gates--ci)
 - [9. Day-to-day development workflow](#9-day-to-day-development-workflow)
 - [10. Operating the lab VM](#10-operating-the-lab-vm)
-- [11. Troubleshooting](#11-troubleshooting)
-- [12. Coming with the next phases](#12-coming-with-the-next-phases)
+- [11. The SOC lab (Wazuh)](#11-the-soc-lab-wazuh)
+- [12. Troubleshooting](#12-troubleshooting)
+- [13. Coming with the next phases](#13-coming-with-the-next-phases)
 
 ---
 
@@ -200,7 +201,40 @@ systemctl status ollama     # service state; journalctl -u ollama -f for logs
 The VM has 15 GB RAM and **no swap**: loading two large models at once can trigger the
 out-of-memory killer. Keep one LLM loaded at a time.
 
-## 11. Troubleshooting
+## 11. The SOC lab (Wazuh)
+
+The lab runs on the VM; its files live in `lab/` (full reference: [lab/README.md](../lab/README.md)).
+
+```bash
+# on the laptop
+make lab-sync          # copy lab/ to ~/sre-soc-assistant/lab on the VM (never copies secrets)
+make tunnel-wazuh      # dashboard on https://localhost:8443
+
+# on the VM (ssh ubuntu@vm-openstack, then cd ~/sre-soc-assistant/lab)
+scripts/bootstrap.sh                       # create or update everything (idempotent)
+docker ps --format '{{.Names}}  {{.Status}}'
+replay/replay.py --list                    # available scenarios
+replay/replay.py ssh-bruteforce-ato        # replay one (add --dry-run to only print)
+scripts/recent-alerts.py --minutes 10      # what Wazuh raised (add --json for raw alerts)
+```
+
+Signing in to the dashboard: user `admin`, password from `grep INDEXER lab/.env` on the VM.
+Useful pages: **Threat Hunting → Events** (every alert), **MITRE ATT&CK** (techniques and
+tactics), **Endpoints** (agents and their status).
+
+Testing the detection chain end to end:
+
+1. `scripts/recent-alerts.py --minutes 5` shows nothing (or only old noise);
+2. replay a scenario;
+3. wait ~30 s (agent → manager → indexer), run `recent-alerts.py` again;
+4. compare with the expected alerts listed in `lab/README.md`. A missing alert means a broken
+   agent, decoder or rule: check `docker logs soc-targets-<host>-1` and the manager's
+   `docker exec soc-wazuh-wazuh.manager-1 /var/ossec/bin/agent_control -l`.
+
+Memory: Wazuh adds ~3–4 GB to Ollama's 5–6 GB. Check with `free -h`; the 4 GB swap file is a
+safety net, not working memory.
+
+## 12. Troubleshooting
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
@@ -214,12 +248,17 @@ out-of-memory killer. Keep one LLM loaded at a time.
 | Very slow answers | CPU inference: ~60 tok/s reading, ~14 tok/s writing | smaller prompts; fewer LLM calls (rules first) |
 | `ReadTimeout` | very long generation | raise `SOCA_REQUEST_TIMEOUT_S` |
 | CI fails on `uv sync --locked` | `pyproject.toml` changed without `uv.lock` | `uv lock` and commit the lock file |
+| Dashboard answers 503 | still starting (1–3 min after a start) | wait; `docker logs soc-wazuh-wazuh.dashboard-1` |
+| Dashboard log: `unable to verify the first certificate` | services use different TLS certificates | restart the whole stack: `docker compose --env-file .env -f wazuh/docker-compose.yml restart` |
+| Dashboard log: `duplicated mapping key` | `wazuh.yml` lost the host id `1513629884013` | re-run `scripts/bootstrap.sh` (it re-renders the file) |
+| Agent not `Active` | manager unreachable or agent still enrolling | `docker logs soc-targets-<host>-1`; `agent_control -l` on the manager |
+| A replay raises no alert | agent not reading the file, or wrong log format | check `runtime/<host>/logs/` got the lines; check the agent's `ossec.conf` `<localfile>` |
 
-## 12. Coming with the next phases
+## 13. Coming with the next phases
 
 | Phase | This guide will gain |
 |---|---|
-| 1 · Lab | starting/resetting the lab (`docker compose`), Wazuh dashboard access, running attack scenarios, recording a scenario as a fixture |
+| 1 · Lab | ✅ see section 11; still to come: more scenarios, recording a scenario as an offline fixture |
 | 2 · Detection | listing alerts and incidents, tuning correlation windows, adding a custom Wazuh rule |
 | 3 · Triage | building the knowledge index, triaging an incident, reading grounding warnings, `make eval` |
 | 4 · Guardrails | the red-team corpus, `make redteam`, reading the attack success rate |

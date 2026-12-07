@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Lab (phase 1): hardened Wazuh 4.14.11 single node with an idempotent bootstrap
+  (generated credentials, localhost-only ports), two monitored targets with real-time
+  file-integrity monitoring, attack-telemetry replay with two scenarios and ground truth,
+  `recent-alerts.py`, `make lab-sync` and `make tunnel-wazuh`.
 - User & operator guide (installation, configuration reference, testing, CI, troubleshooting).
 - Live test suite against the real model (`make test-live`), skipped when Ollama is unreachable.
 - Project foundation: `uv` packaging, Ruff, strict mypy, pytest, pre-commit.

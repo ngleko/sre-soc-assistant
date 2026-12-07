@@ -8,7 +8,7 @@
 ```mermaid
 flowchart LR
     subgraph LAB["🧪 Attack lab (VM, Docker)"]
-        ATK["Attacker<br/>(scripted, replayable)"] -->|ssh brute force · sqli · beacon …| TGT["Targets<br/>sshd · web app · auditd<br/>+ Wazuh agents"]
+        ATK["Telemetry replay<br/>(scenario files)"] -->|log lines · file changes| TGT["Targets<br/>sshd · web app · auditd<br/>+ Wazuh agents"]
     end
 
     subgraph SIEM["🛡️ Wazuh"]

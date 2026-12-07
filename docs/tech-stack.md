@@ -211,7 +211,7 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 
 ## 7. Security telemetry: the lab & the SIEM
 
-### Docker & Docker Compose ⏳ phase 1
+### Docker & Docker Compose ✅
 - **What:** Docker runs applications in isolated *containers*; Compose describes a set of
   containers, networks and volumes in one YAML file.
 - **Role:** the whole lab (targets, attacker, Wazuh, Mattermost) starts with one command and can
@@ -220,7 +220,7 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   instance; containers on the same Compose network reach each other by name.
 - **How we use it:** `docker compose up -d` on the VM.
 
-### Wazuh ⏳ phase 1
+### Wazuh ✅
 - **What:** an open-source **SIEM/XDR** (Security Information and Event Management / Extended
   Detection and Response).
 - **Role:** collects the lab's security events, detects attacks and provides a response channel.
@@ -236,12 +236,14 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   block an IP): this is how human-approved actions will be executed in the lab.
 - **Why Wazuh:** see [ADR 0002](adr/0002-wazuh-as-siem.md).
 
-### Lab targets & attack tooling ⏳ phase 1
-- **OpenSSH server**: target for brute force and account takeover.
-- **A deliberately vulnerable web application behind nginx**: target for SQL injection.
-- **auditd**: Linux kernel auditing (who ran which command, who touched which file).
-- **Attack scripts** (e.g. Hydra for brute force, sqlmap for SQL injection, a simulated C2
-  beacon): replayable, so every scenario produces comparable telemetry.
+### Lab targets & telemetry replay ✅
+- **Targets** `srv-ssh-01` and `srv-web-01`: monitored hosts whose SSH and web-server logs
+  and application files are observed by Wazuh.
+- **Wazuh agent containers** (`wazuh/wazuh-agent`): one per target; collect the lab logs and
+  watch `/srv/app` and `~/.ssh` with real-time file-integrity monitoring.
+- **Telemetry replay** (`lab/replay`): scenario files describing realistic log lines and inert
+  file changes, with their ground truth; replayed live so Wazuh's correlation windows behave
+  as during a real intrusion. Deterministic and safe (documentation IP range, inert files).
 - **Honeytokens**: fake credentials and canary files; any use is a near-certain signal of an intruder.
 
 ### Sigma ⏳ phase 2 (optional)
