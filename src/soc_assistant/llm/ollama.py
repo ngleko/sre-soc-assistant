@@ -1,0 +1,244 @@
+"""Thin, typed client for the Ollama native API.
+
+Why the native API (``/api/chat``) rather than the OpenAI-compatible one:
+
+* ``format`` accepts a full JSON Schema, so generation is *constrained* to the schema
+  (a 7B model cannot "forget" a field or invent an enum value);
+* ``options.num_ctx`` can be set per request. Ollama's default window is small and longer
+  prompts are **silently truncated from the start** -- exactly where the system rules live;
+* the response reports real token counts and timings, which feed the cost/energy metrics.
+"""
+
+from __future__ import annotations
+
+import logging
+from typing import Any, Generic, Literal, TypeVar
+
+import httpx
+from pydantic import BaseModel, Field, ValidationError
+
+from soc_assistant.config import Settings, get_settings
+
+logger = logging.getLogger(__name__)
+
+T = TypeVar("T", bound=BaseModel)
+
+_NS_PER_S = 1_000_000_000
+# Above this share of num_ctx we assume Ollama had to drop part of the prompt.
+_TRUNCATION_RATIO = 0.98
+
+
+class LLMError(RuntimeError):
+    """The LLM server could not be reached or returned an error."""
+
+
+class StructuredOutputError(LLMError):
+    """The model never produced output matching the requested schema."""
+
+    def __init__(self, message: str, attempts: list[str]) -> None:
+        super().__init__(message)
+        self.attempts = attempts
+
+
+class ChatMessage(BaseModel):
+    role: Literal["system", "user", "assistant"]
+    content: str
+
+
+class LLMUsage(BaseModel):
+    """Token and timing accounting for one call, as reported by Ollama."""
+
+    prompt_tokens: int = 0
+    completion_tokens: int = 0
+    total_s: float = 0.0
+    load_s: float = 0.0
+    prompt_eval_s: float = 0.0
+    eval_s: float = 0.0
+    context_truncated: bool = False
+
+    def __add__(self, other: LLMUsage) -> LLMUsage:
+        return LLMUsage(
+            prompt_tokens=self.prompt_tokens + other.prompt_tokens,
+            completion_tokens=self.completion_tokens + other.completion_tokens,
+            total_s=self.total_s + other.total_s,
+            load_s=self.load_s + other.load_s,
+            prompt_eval_s=self.prompt_eval_s + other.prompt_eval_s,
+            eval_s=self.eval_s + other.eval_s,
+            context_truncated=self.context_truncated or other.context_truncated,
+        )
+
+
+class LLMResponse(BaseModel):
+    model: str
+    content: str
+    usage: LLMUsage
+
+
+class StructuredResult(BaseModel, Generic[T]):
+    """A schema-validated answer plus how much it cost to obtain it."""
+
+    value: T
+    attempts: int = Field(ge=1)
+    usage: LLMUsage
+    model: str
+
+
+class OllamaClient:
+    """Synchronous Ollama client. Inject ``http`` in tests (e.g. with ``respx``)."""
+
+    def __init__(self, settings: Settings | None = None, http: httpx.Client | None = None):
+        self.settings = settings or get_settings()
+        self._http = http or httpx.Client(
+            base_url=str(self.settings.ollama_host).rstrip("/"),
+            timeout=self.settings.request_timeout_s,
+        )
+
+    # ------------------------------------------------------------------ plumbing
+    def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
+        try:
+            response = self._http.post(path, json=payload)
+            response.raise_for_status()
+        except httpx.HTTPStatusError as exc:
+            raise LLMError(
+                f"Ollama {path} -> HTTP {exc.response.status_code}: {exc.response.text[:300]}"
+            ) from exc
+        except httpx.HTTPError as exc:
+            raise LLMError(f"Ollama unreachable at {self.settings.ollama_host}: {exc}") from exc
+        data: dict[str, Any] = response.json()
+        return data
+
+    def _usage(self, data: dict[str, Any], num_ctx: int) -> LLMUsage:
+        prompt_tokens = int(data.get("prompt_eval_count") or 0)
+        truncated = prompt_tokens >= int(num_ctx * _TRUNCATION_RATIO)
+        if truncated:
+            logger.warning(
+                "Prompt used %d/%d context tokens: Ollama probably truncated it. "
+                "Raise SOCA_NUM_CTX or shrink the prompt.",
+                prompt_tokens,
+                num_ctx,
+            )
+        return LLMUsage(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=int(data.get("eval_count") or 0),
+            total_s=(data.get("total_duration") or 0) / _NS_PER_S,
+            load_s=(data.get("load_duration") or 0) / _NS_PER_S,
+            prompt_eval_s=(data.get("prompt_eval_duration") or 0) / _NS_PER_S,
+            eval_s=(data.get("eval_duration") or 0) / _NS_PER_S,
+            context_truncated=truncated,
+        )
+
+    # ------------------------------------------------------------------ public API
+    def list_models(self) -> list[str]:
+        """Names of the models available on the server."""
+        try:
+            response = self._http.get("/api/tags")
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise LLMError(f"Ollama unreachable at {self.settings.ollama_host}: {exc}") from exc
+        return [m["name"] for m in response.json().get("models", [])]
+
+    def chat(
+        self,
+        messages: list[ChatMessage],
+        *,
+        json_schema: dict[str, Any] | None = None,
+        num_ctx: int | None = None,
+        model: str | None = None,
+    ) -> LLMResponse:
+        """One non-streaming chat turn. ``json_schema`` constrains the output."""
+        ctx = num_ctx or self.settings.num_ctx
+        payload: dict[str, Any] = {
+            "model": model or self.settings.llm_model,
+            "messages": [m.model_dump() for m in messages],
+            "stream": False,
+            "keep_alive": self.settings.keep_alive,
+            "options": {
+                "num_ctx": ctx,
+                "temperature": self.settings.temperature,
+                "seed": self.settings.seed,
+            },
+        }
+        if json_schema is not None:
+            payload["format"] = json_schema
+        data = self._post("/api/chat", payload)
+        return LLMResponse(
+            model=data.get("model", payload["model"]),
+            content=(data.get("message") or {}).get("content", ""),
+            usage=self._usage(data, ctx),
+        )
+
+    def structured(
+        self,
+        messages: list[ChatMessage],
+        schema: type[T],
+        *,
+        max_retries: int | None = None,
+        num_ctx: int | None = None,
+    ) -> StructuredResult[T]:
+        """Ask for an answer matching ``schema``; on failure, feed the error back and retry.
+
+        Constrained decoding guarantees the JSON *shape*; Pydantic still enforces what a
+        schema cannot express to Ollama (custom validators, cross-field rules).
+        """
+        retries = self.settings.structured_max_retries if max_retries is None else max_retries
+        history = list(messages)
+        raw_attempts: list[str] = []
+        usage = LLMUsage()
+        model_name = self.settings.llm_model
+        for _attempt in range(retries + 1):
+            response = self.chat(history, json_schema=schema.model_json_schema(), num_ctx=num_ctx)
+            usage = usage + response.usage
+            model_name = response.model
+            raw_attempts.append(response.content)
+            try:
+                value = schema.model_validate_json(response.content)
+            except ValidationError as exc:
+                logger.info("Structured output rejected (%d error(s)), retrying", exc.error_count())
+                history += [
+                    ChatMessage(role="assistant", content=response.content),
+                    ChatMessage(role="user", content=_repair_prompt(exc)),
+                ]
+                continue
+            return StructuredResult(
+                value=value, attempts=len(raw_attempts), usage=usage, model=model_name
+            )
+        raise StructuredOutputError(
+            f"No valid {schema.__name__} after {len(raw_attempts)} attempt(s)", raw_attempts
+        )
+
+    def embed(self, texts: list[str], *, model: str | None = None) -> list[list[float]]:
+        """Embed a batch of texts (``/api/embed``)."""
+        data = self._post(
+            "/api/embed",
+            {
+                "model": model or self.settings.embed_model,
+                "input": texts,
+                "keep_alive": self.settings.keep_alive,
+            },
+        )
+        embeddings: list[list[float]] = data.get("embeddings", [])
+        if len(embeddings) != len(texts):
+            raise LLMError(f"Expected {len(texts)} embeddings, got {len(embeddings)}")
+        return embeddings
+
+    def close(self) -> None:
+        self._http.close()
+
+    def __enter__(self) -> OllamaClient:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+
+def _repair_prompt(error: ValidationError) -> str:
+    """Turn a validation error into a short, actionable correction request."""
+    problems = [
+        f"- {'.'.join(str(p) for p in err['loc']) or '<root>'}: {err['msg']}"
+        for err in error.errors()[:10]
+    ]
+    return (
+        "Your previous answer was rejected by the validator:\n"
+        + "\n".join(problems)
+        + "\nReturn the corrected JSON object only, with every other field unchanged."
+    )
