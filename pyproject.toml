@@ -1,0 +1,72 @@
+[project]
+name = "sre-soc-assistant"
+version = "0.1.0"
+description = "An AI-assisted incident-response copilot for SOC teams: local LLM, grounded triage, guardrails and human-in-the-loop remediation."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Leonce Koman" }]
+requires-python = ">=3.12"
+keywords = ["soc", "incident-response", "llm", "wazuh", "guardrails", "human-in-the-loop", "ollama"]
+classifiers = [
+    "Development Status :: 2 - Pre-Alpha",
+    "Intended Audience :: Information Technology",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Security",
+]
+dependencies = [
+    "httpx>=0.27",
+    "pydantic>=2.8",
+    "pydantic-settings>=2.4",
+    "rich>=13.7",
+    "typer>=0.12",
+]
+
+[project.scripts]
+socassist = "soc_assistant.cli:app"
+
+[project.urls]
+Repository = "https://github.com/ngleko/sre-soc-assistant"
+
+[dependency-groups]
+dev = [
+    "mypy>=1.11",
+    "pre-commit>=3.8",
+    "pytest>=8.3",
+    "pytest-cov>=5.0",
+    "respx>=0.21",
+    "ruff>=0.6",
+]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/soc_assistant"]
+
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "S", "RUF", "PT"]
+ignore = [
+    "S101",   # assert is fine in tests
+    "UP046",  # keep Generic[T] for Pydantic generic models (explicit and well supported)
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S"]
+
+[tool.mypy]
+python_version = "3.12"
+strict = true
+plugins = ["pydantic.mypy"]
+mypy_path = "src"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra --strict-markers --cov=soc_assistant --cov-report=term-missing"
+markers = ["live: needs a reachable Ollama server (deselect with -m 'not live')"]
