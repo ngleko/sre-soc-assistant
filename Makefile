@@ -1,4 +1,4 @@
-.PHONY: install lint test check tunnel doctor
+.PHONY: install lint test test-live check tunnel doctor
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -11,6 +11,9 @@ lint:  ## Static checks
 
 test:  ## Unit tests (no LLM needed)
 	uv run pytest -m "not live"
+
+test-live:  ## Tests against the real model (needs the tunnel; slow on CPU)
+	uv run pytest -m live --no-cov -v
 
 check: lint test
 
