@@ -19,19 +19,15 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from soc_assistant.ingest.models import LINKING_KINDS, Entity, Event, EventSource, Rule
-
-# ATT&CK tactics of the techniques our detectors emit (Wazuh alerts carry their own).
-_TACTICS = {
-    "T1071.001": ("Command and Control",),
-    "T1567.002": ("Exfiltration",),
-    "T1048": ("Exfiltration",),
-    "T1560.001": ("Collection",),
-    "T1496": ("Impact",),
-    "T1098.004": ("Persistence", "Privilege Escalation"),
-    "T1053.003": ("Execution", "Persistence", "Privilege Escalation"),
-    "T1505.003": ("Persistence",),
-}
+from soc_assistant.attack import catalogue
+from soc_assistant.ingest.models import (
+    LINKING_KINDS,
+    Entity,
+    EntityKind,
+    Event,
+    EventSource,
+    Rule,
+)
 
 
 class Signal(BaseModel):
@@ -49,7 +45,14 @@ class Signal(BaseModel):
     host: str
     techniques: tuple[str, ...] = ()
     tactics: tuple[str, ...] = ()
+    attack_notes: tuple[str, ...] = Field(
+        default=(), description="Technique ids changed or dropped by ATT&CK validation"
+    )
     entities: frozenset[Entity] = frozenset()
+    source_ips: frozenset[str] = Field(
+        default=frozenset(),
+        description="External addresses that *connected in* (actors), not destinations contacted",
+    )
     event_ids: tuple[str, ...]
     count: int = Field(default=1, ge=1, description="Events aggregated into this signal")
 
@@ -66,13 +69,13 @@ def _signal(
     events: Sequence[Event],
     techniques: tuple[str, ...],
     engine: Literal["wazuh", "rules"] = "rules",
-    tactics: tuple[str, ...] | None = None,
     count: int = 1,
 ) -> Signal:
     ids = tuple(e.id for e in events)
     digest = hashlib.sha256(f"{name}|{'|'.join(ids)}".encode()).hexdigest()[:12]
-    if tactics is None:
-        tactics = tuple(dict.fromkeys(t for tech in techniques for t in _TACTICS.get(tech, ())))
+    # Ids are validated and tactics derived from the official catalogue, whatever the source says.
+    attack = catalogue()
+    techniques, notes = attack.normalise(techniques)
     return Signal(
         id=f"sig-{digest}",
         engine=engine,
@@ -83,8 +86,14 @@ def _signal(
         last_seen=max(e.time for e in events),
         host=events[0].host,
         techniques=techniques,
-        tactics=tactics,
+        tactics=attack.tactics_of(techniques),
+        attack_notes=tuple(notes),
         entities=frozenset().union(*(e.entities for e in events)),
+        source_ips=frozenset(
+            e.src_ip
+            for e in events
+            if e.src_ip and Entity(kind=EntityKind.IP, value=e.src_ip) in e.entities
+        ),
         event_ids=ids,
         count=count,
     )
@@ -127,7 +136,6 @@ def alert_signals(
                 events=burst,
                 techniques=rule.techniques,
                 engine="wazuh",
-                tactics=rule.tactics,
                 count=len(burst),
             )
         )
@@ -274,6 +282,45 @@ def detect_persistence(events: Sequence[Event]) -> list[Signal]:
     return signals
 
 
+def detect_honeytokens(
+    events: Sequence[Event], users: Sequence[str], files: Sequence[str]
+) -> list[Signal]:
+    """Any trace of a decoy account or decoy file. They exist only to be found by an intruder,
+    so there is no legitimate use and no false positive: level 13."""
+    user_patterns = [re.compile(rf"(?<![\w.-]){re.escape(u)}(?![\w.-])") for u in users]
+    hits: dict[str, list[Event]] = defaultdict(list)  # same finding -> one signal, counted
+    for event in events:
+        decoy_file = next(
+            (f for f in files if f in (event.url or "") or (event.path or "").endswith(f)), None
+        )
+        decoy_user = next(
+            (u for u, p in zip(users, user_patterns, strict=True) if p.search(event.message)),
+            None,
+        )
+        if decoy_file and event.source is EventSource.WEB:
+            text = f"Decoy file {decoy_file} requested over HTTP (status {event.status})"
+        elif decoy_file:
+            text = f"Decoy file {decoy_file} changed on {event.host}"
+        elif decoy_user:
+            text = f"Decoy account {decoy_user} used on {event.host}"
+        else:
+            continue
+        if event.src_ip:
+            text += f" from {event.src_ip}"
+        hits[text].append(event)
+    return [
+        _signal(
+            "rules:honeytoken",
+            text + (f" (x{len(found)})" if len(found) > 1 else ""),
+            13,
+            found,
+            ("T1552.001",),
+            count=len(found),
+        )
+        for text, found in hits.items()
+    ]
+
+
 DETECTORS: tuple[Detector, ...] = (
     detect_beaconing,
     detect_large_upload,
@@ -283,9 +330,16 @@ DETECTORS: tuple[Detector, ...] = (
 )
 
 
-def build_signals(events: Sequence[Event], min_alert_level: int) -> list[Signal]:
+def build_signals(
+    events: Sequence[Event],
+    min_alert_level: int,
+    honeytoken_users: Sequence[str] = (),
+    honeytoken_files: Sequence[str] = (),
+) -> list[Signal]:
     """Wazuh alerts + every behavioural detector, ordered by the time each became true."""
     signals = alert_signals(events, min_alert_level)
     for detector in DETECTORS:
         signals.extend(detector(events))
+    if honeytoken_users or honeytoken_files:
+        signals.extend(detect_honeytokens(events, honeytoken_users, honeytoken_files))
     return sorted(signals, key=lambda s: (s.time, s.id))

@@ -20,6 +20,8 @@ from soc_assistant.config import Settings, get_settings
 from soc_assistant.correlation import Incident, correlate
 from soc_assistant.detection import build_signals
 from soc_assistant.ingest import EntityKind, Event, IngestError, WazuhIndexer, load_fixtures
+from soc_assistant.intel import defang
+from soc_assistant.intel.enrich import EnrichmentReport, enrich, providers_from_settings
 from soc_assistant.llm import ChatMessage, LLMError, OllamaClient
 from soc_assistant.logging import configure_logging
 
@@ -102,6 +104,7 @@ def doctor(
 
 
 _SEVERITY_STYLE = {"critical": "bold white on red", "high": "bold red", "medium": "yellow"}
+_VERDICT_STYLE = {"malicious": "bold red", "suspicious": "yellow", "harmless": "green"}
 
 
 def _load_events(settings: Settings, fixtures: Path | None, since: str, until: str) -> list[Event]:
@@ -120,7 +123,14 @@ def _incident_tree(incident: Incident) -> Tree:
         ", ".join(incident.hosts),
     )
     tree = Tree(title)
-    tree.add(Text("Kill chain: " + " > ".join(incident.tactics), style="cyan"))
+    tree.add(
+        Text(
+            f"Kill chain (ATT&CK {incident.attack_version}): " + " > ".join(incident.tactics),
+            style="cyan",
+        )
+    )
+    for note in incident.attack_notes:
+        tree.add(Text(f"ATT&CK check: {note}", style="yellow"))
     tree.add(Text("Entities: " + ", ".join(str(e) for e in incident.entities)))
     signals = tree.add(Text(f"Signals ({len(incident.signals)})", style="bold"))
     for signal in incident.signals:
@@ -134,6 +144,16 @@ def _incident_tree(incident: Incident) -> Tree:
                 (f"  {' '.join(signal.techniques)}" if signal.techniques else "", "dim"),
             )
         )
+    if incident.intel:
+        intel = tree.add(Text("Threat intelligence", style="bold"))
+        for hit in incident.intel:
+            intel.add(
+                Text.assemble(
+                    (f"{hit.verdict.value:<10} ", _VERDICT_STYLE.get(hit.verdict.value, "")),
+                    f"{hit.indicator.kind.value}:{defang(hit.indicator.value)}  ",
+                    (f"{hit.source}: {hit.detail}", "dim"),
+                )
+            )
     links = tree.add(Text("Why these signals were grouped", style="bold"))
     for reason in incident.links:
         links.add(Text(reason, style="dim"))
@@ -150,6 +170,13 @@ def incidents(
     until: Annotated[str, typer.Option(help="Window end.")] = "now",
     detail: Annotated[bool, typer.Option("--detail", "-d", help="Show every signal.")] = False,
     as_json: Annotated[bool, typer.Option("--json", help="Print incidents as JSON.")] = False,
+    feed: Annotated[
+        list[Path] | None,
+        typer.Option("--feed", help="Extra local threat-intel CSV feed (repeatable)."),
+    ] = None,
+    intel: Annotated[
+        bool, typer.Option("--intel/--no-intel", help="Enrich with threat intelligence.")
+    ] = True,
 ) -> None:
     """Group Wazuh alerts and behavioural detections into incidents (no LLM involved)."""
     settings = get_settings()
@@ -158,12 +185,24 @@ def incidents(
     except IngestError as exc:
         console.print(Text(f"Cannot read events: {exc}", style="red"))
         raise typer.Exit(1) from exc
-    signals = build_signals(events, settings.min_alert_level)
+    signals = build_signals(
+        events,
+        settings.min_alert_level,
+        honeytoken_users=settings.honeytoken_users,
+        honeytoken_files=settings.honeytoken_files,
+    )
     found = correlate(
         signals,
         entity_window=timedelta(hours=settings.entity_window_h),
         host_gap=timedelta(minutes=settings.host_gap_min),
     )
+    report: EnrichmentReport | None = None
+    if intel:
+        if feed:
+            settings = settings.model_copy(update={"intel_feeds": [*settings.intel_feeds, *feed]})
+        providers = providers_from_settings(settings)
+        if providers:
+            found, report = enrich(found, providers, max_external=settings.intel_max_lookups)
     if as_json:
         print(json.dumps([i.model_dump(mode="json") for i in found], indent=2))
         return
@@ -191,6 +230,15 @@ def incidents(
             f"{len(incident.tactics)}: {', '.join(incident.tactics)}",
         )
     console.print(table)
+    if report is not None:
+        console.print(
+            Text(
+                f"Threat intel: {', '.join(report.sources)}; {report.external_lookups} external "
+                f"lookup(s); {len(report.withheld_reserved)} reserved/internal indicator(s) never "
+                f"sent outside; {len(report.errors)} error(s)",
+                style="dim",
+            )
+        )
     if detail:
         for incident in found:
             console.print(_incident_tree(incident))

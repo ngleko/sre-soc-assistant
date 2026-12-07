@@ -67,6 +67,25 @@ class Settings(BaseSettings):
         default=15.0, ge=0, description="Signals on one host closer than this link (0: never)."
     )
 
+    honeytoken_users: list[str] = Field(
+        default=["svc-backup"],
+        description="Decoy accounts that exist nowhere: any use is a high-confidence signal.",
+    )
+    honeytoken_files: list[str] = Field(
+        default=[".backup.env"],
+        description="Decoy file names: reading or changing one is a high-confidence signal.",
+    )
+
+    # --- Threat intelligence -----------------------------------------------------------
+    intel_feeds: list[Path] = Field(
+        default=[], description="Local CSV feeds (indicator,kind,verdict,source,description)."
+    )
+    virustotal_api_key: SecretStr | None = None
+    abuseipdb_api_key: SecretStr | None = None
+    intel_max_lookups: int = Field(
+        default=20, ge=0, description="External lookups per run (free API quotas are small)."
+    )
+
     # --- Logging --------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

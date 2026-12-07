@@ -1,0 +1,25 @@
+{
+  "id": "honeytoken-trip",
+  "title": "Decoy credentials stolen through path traversal, then tried over SSH",
+  "description": "A new attacker reads the web application's decoy backup credentials with a path traversal request, then tries the decoy account on the SSH server. The account exists nowhere: the attempt itself is the evidence.",
+  "ground_truth": {
+    "classification": "security",
+    "root_cause": "Path traversal in the web application's download endpoint exposed a configuration file",
+    "attack_techniques": ["T1190", "T1552.001"],
+    "attacker_ips": ["192.0.2.66"],
+    "attacker_domains": [],
+    "compromised_accounts": [],
+    "hosts": ["srv-web-01", "srv-ssh-01"],
+    "notes": "Two hosts, one attacker: only the source address links the web read to the SSH attempts. No account was compromised (svc-backup is a honeytoken)."
+  },
+  "steps": [
+    {"repeat": 3, "host": "srv-web-01", "log": "nginx", "delay": 0.5,
+     "line": "192.0.2.66 - - [{clf_time}] \"GET /download?file=../../../etc/passwd HTTP/1.1\" 404 153 \"-\" \"Mozilla/5.0 (X11; Linux x86_64)\""},
+    {"host": "srv-web-01", "log": "nginx", "delay": 1,
+     "line": "192.0.2.66 - - [{clf_time}] \"GET /download?file=../config/.backup.env HTTP/1.1\" 200 178 \"-\" \"Mozilla/5.0 (X11; Linux x86_64)\""},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 20,
+     "line": "sshd[{pid}]: Invalid user svc-backup from 192.0.2.66 port {port}"},
+    {"repeat": 2, "host": "srv-ssh-01", "log": "auth", "delay": 2,
+     "line": "sshd[{pid}]: Failed password for invalid user svc-backup from 192.0.2.66 port {port} ssh2"}
+  ]
+}

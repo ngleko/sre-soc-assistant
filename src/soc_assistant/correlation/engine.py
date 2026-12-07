@@ -21,26 +21,10 @@ from typing import Literal, TypeVar
 
 from pydantic import BaseModel, ConfigDict
 
+from soc_assistant.attack import catalogue
 from soc_assistant.detection.signals import Signal
 from soc_assistant.ingest.models import LINKING_KINDS, Entity, EntityKind
-
-# ATT&CK Enterprise tactics in kill-chain order.
-TACTIC_ORDER = (
-    "Reconnaissance",
-    "Resource Development",
-    "Initial Access",
-    "Execution",
-    "Persistence",
-    "Privilege Escalation",
-    "Defense Evasion",
-    "Credential Access",
-    "Discovery",
-    "Lateral Movement",
-    "Collection",
-    "Command and Control",
-    "Exfiltration",
-    "Impact",
-)
+from soc_assistant.intel.models import IntelHit
 
 _K = TypeVar("_K", Entity, str)
 
@@ -60,6 +44,9 @@ class Incident(BaseModel):
     hosts: tuple[str, ...]
     techniques: tuple[str, ...]
     tactics: tuple[str, ...]
+    attack_version: str
+    attack_notes: tuple[str, ...]
+    intel: tuple[IntelHit, ...] = ()
     entities: tuple[Entity, ...]
     signals: tuple[Signal, ...]
     links: tuple[str, ...]
@@ -73,8 +60,11 @@ class Incident(BaseModel):
 
 
 class _UnionFind:
-    def __init__(self, size: int) -> None:
-        self.parent = list(range(size))
+    """Union-find that also tracks, per group, the external addresses that connected in."""
+
+    def __init__(self, sources: Sequence[frozenset[str]]) -> None:
+        self.parent = list(range(len(sources)))
+        self.sources = [set(s) for s in sources]
 
     def find(self, i: int) -> int:
         while self.parent[i] != i:
@@ -83,7 +73,14 @@ class _UnionFind:
         return i
 
     def union(self, a: int, b: int) -> None:
-        self.parent[self.find(a)] = self.find(b)
+        root_a, root_b = self.find(a), self.find(b)
+        self.parent[root_a] = root_b
+        self.sources[root_b] |= self.sources[root_a]
+
+    def different_actors(self, a: int, b: int) -> bool:
+        """Both groups have known external sources and share none: two different attackers."""
+        left, right = self.sources[self.find(a)], self.sources[self.find(b)]
+        return bool(left) and bool(right) and not left & right
 
 
 def correlate(
@@ -95,14 +92,21 @@ def correlate(
     # Process by start time; remember, per key, the signal that ends last. Comparing the new
     # signal's *start* with that *end* handles long signals (a 20-minute beacon series).
     ordered = sorted(signals, key=lambda s: (s.first_seen, s.id))
-    groups = _UnionFind(len(ordered))
+    groups = _UnionFind([s.source_ips for s in ordered])
     reasons: dict[tuple[int, int], str] = {}
     latest_by_entity: dict[Entity, int] = {}
     latest_by_host: dict[str, int] = {}
 
-    def visit(latest: dict[_K, int], key: _K, i: int, window: timedelta, why: str) -> None:
+    def visit(
+        latest: dict[_K, int], key: _K, i: int, window: timedelta, why: str, weak: bool
+    ) -> None:
         j = latest.get(key)
-        if j is not None and ordered[i].first_seen - ordered[j].last_seen <= window:
+        # Time proximity on a host is weak evidence: it never merges two different attackers.
+        if (
+            j is not None
+            and ordered[i].first_seen - ordered[j].last_seen <= window
+            and not (weak and groups.different_actors(i, j))
+        ):
             _link(groups, reasons, j, i, why)
         if j is None or ordered[i].last_seen >= ordered[j].last_seen:
             latest[key] = i
@@ -110,10 +114,9 @@ def correlate(
     for i, signal in enumerate(ordered):
         for entity in sorted(signal.entities, key=str):
             if entity.kind in LINKING_KINDS:
-                visit(latest_by_entity, entity, i, entity_window, f"shared {entity}")
-        visit(
-            latest_by_host, signal.host, i, host_gap, f"same host {signal.host} within {host_gap}"
-        )
+                visit(latest_by_entity, entity, i, entity_window, f"shared {entity}", weak=False)
+        near = f"same host {signal.host} within {host_gap}"
+        visit(latest_by_host, signal.host, i, host_gap, near, weak=True)
 
     members: dict[int, list[int]] = defaultdict(list)
     for i in range(len(ordered)):
@@ -139,10 +142,7 @@ def _link(
 
 def _incident(group: list[Signal], links: list[str]) -> Incident:
     techniques = sorted({t for s in group for t in s.techniques})
-    tactics = sorted(
-        {t for s in group for t in s.tactics},
-        key=lambda t: TACTIC_ORDER.index(t) if t in TACTIC_ORDER else len(TACTIC_ORDER),
-    )
+    tactics = list(catalogue().tactics_of(techniques))
     score = _score(group, tactics)
     entities = sorted(
         {e for s in group for e in s.entities if e.kind is not EntityKind.FILE},
@@ -151,13 +151,15 @@ def _incident(group: list[Signal], links: list[str]) -> Incident:
     digest = hashlib.sha256("|".join(sorted(s.id for s in group)).encode()).hexdigest()[:8]
     return Incident(
         id=f"INC-{digest}",
-        severity=_severity(score),
+        severity=severity_for(score),
         score=score,
         start=min(s.first_seen for s in group),
         end=max(s.last_seen for s in group),
         hosts=tuple(sorted({s.host for s in group})),
         techniques=tuple(techniques),
         tactics=tuple(tactics),
+        attack_version=catalogue().version,
+        attack_notes=tuple(sorted({n for s in group for n in s.attack_notes})),
         entities=tuple(entities),
         signals=tuple(sorted(group, key=lambda s: (s.first_seen, s.id))),
         links=tuple(links),
@@ -173,7 +175,7 @@ def _score(group: list[Signal], tactics: list[str]) -> int:
     return min(score, 15)
 
 
-def _severity(score: int) -> Severity:
+def severity_for(score: int) -> Severity:
     if score >= 13:
         return "critical"
     if score >= 10:

@@ -1,0 +1,8 @@
+# Fictional threat-intelligence feed for the SOC lab. Every indicator is a documentation address
+# (RFC 5737) or a reserved .example domain: none of them is real. Like a real feed, it knows some
+# of the attackers' infrastructure and not the rest.
+indicator,kind,verdict,source,description
+203.0.113.45,ip,malicious,lab-honeynet,SSH brute-force source seen against several honeypots this month
+pool.xmr-mining.example,domain,malicious,lab-miningpools,Monero mining pool (stratum on 3333)
+telemetry.cdn-sync.example,domain,suspicious,lab-passive-dns,Newly registered domain imitating a CDN
+files.share-drop.example,domain,harmless,lab-allowlist-review,Public file-sharing service (legitimate but used for exfiltration)

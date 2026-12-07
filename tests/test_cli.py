@@ -46,7 +46,7 @@ def test_incidents_from_fixtures() -> None:
     result = runner.invoke(app, ["incidents", "--fixtures", "tests/fixtures/wazuh", "--detail"])
     assert result.exit_code == 0, result.output
     text = " ".join(result.output.split())  # Rich wraps lines at the test terminal's width
-    assert "-> 2 incident(s)" in text
+    assert "-> 3 incident(s)" in text
     assert "Why these signals were grouped" in text
 
 

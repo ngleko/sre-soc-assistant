@@ -85,3 +85,19 @@ def test_recordings_expose_what_rules_miss() -> None:
     beacon = [e for e in events if "telemetry.cdn-sync.example" in e.get("full_log", "")]
     assert len(beacon) == 20
     assert not any("telemetry.cdn-sync.example" in a.get("full_log", "") for a in alerts)
+
+
+def test_custom_wazuh_rules_are_well_formed_and_tested() -> None:
+    """local_rules.xml must be valid XML (no "--" inside comments...) and every custom rule must
+    have at least one line in rules-tests.tsv (run on the VM by scripts/test-rules.sh)."""
+    import xml.etree.ElementTree as ET
+
+    wazuh = ROOT / "lab" / "wazuh"
+    rules = (wazuh / "config" / "wazuh_cluster" / "local_rules.xml").read_text()
+    tree = ET.fromstring(f"<root>{rules}</root>")
+    ids = {rule.get("id") for rule in tree.iter("rule")}
+    assert ids
+    assert all(i is not None and 100000 <= int(i) <= 120000 for i in ids)
+    lines = (wazuh / "rules-tests.tsv").read_text().splitlines()
+    tested = {line.split("\t", 1)[0] for line in lines if line and not line.startswith("#")}
+    assert ids <= tested

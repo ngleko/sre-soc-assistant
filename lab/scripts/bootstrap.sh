@@ -97,11 +97,7 @@ if docker exec "${MANAGER}" grep -A1 "archives:" /etc/filebeat/filebeat.yml | gr
 fi
 
 # --- 5. Lab targets (monitored hosts with Wazuh agents) ----------------------------------------
-for host in srv-ssh-01 srv-web-01; do
-  mkdir -p "${LAB_DIR}/runtime/${host}"/{logs/nginx,logs/squid,app,ssh}
-  touch "${LAB_DIR}/runtime/${host}/logs/auth.log" "${LAB_DIR}/runtime/${host}/logs/nginx/access.log" \
-        "${LAB_DIR}/runtime/${host}/logs/squid/access.log"
-done
+"${LAB_DIR}/scripts/prepare-runtime.sh"   # directories + honeytokens
 log "Starting lab targets"
 docker compose -f "${LAB_DIR}/targets/docker-compose.yml" up -d
 log "Done. Dashboard: ssh -L 8443:localhost:8443 ubuntu@<vm>, then https://localhost:8443 (user: admin)"

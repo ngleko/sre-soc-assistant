@@ -17,6 +17,7 @@ from soc_assistant.detection.signals import (
     detect_archive_staging,
     detect_beaconing,
     detect_cryptomining,
+    detect_honeytokens,
     detect_large_upload,
     detect_persistence,
 )
@@ -131,6 +132,36 @@ def test_persistence_detections() -> None:
     }
 
 
+def test_honeytokens_from_logins_web_reads_and_file_changes() -> None:
+    events = [
+        Event(
+            id="evt-ht-1",
+            time=T0,
+            host="srv-ssh-01",
+            source=EventSource.AUTH,
+            message="sshd[1]: Invalid user svc-backup from 192.0.2.66 port 2",
+            src_ip="192.0.2.66",
+        ),
+        ev(source=EventSource.WEB, url="/download?file=../config/.backup.env", status="200"),
+        ev(source=EventSource.FIM, path="/srv/app/config/.backup.env"),
+        Event(
+            id="evt-ht-2",
+            time=T0,
+            host="srv-ssh-01",
+            source=EventSource.AUTH,
+            message="sshd[1]: Invalid user svc-backup2 from 192.0.2.66 port 2",  # not a match
+        ),
+    ]
+    found = detect_honeytokens(events, ["svc-backup"], [".backup.env"])
+    assert [s.description for s in found] == [
+        "Decoy account svc-backup used on srv-ssh-01 from 192.0.2.66",
+        "Decoy file .backup.env requested over HTTP (status 200)",
+        "Decoy file .backup.env changed on srv-ssh-01",
+    ]
+    assert {s.level for s in found} == {13}
+    assert detect_honeytokens(events, [], []) == []
+
+
 def test_repeated_alerts_collapse_into_bursts() -> None:
     noisy = [ev(10 * i, rule=rule(), entities=(IP,)) for i in range(11)]
     later = ev(3600, rule=rule(), entities=(IP,))
@@ -169,6 +200,33 @@ def test_entity_window_and_host_gap_bound_the_links() -> None:
     assert len(no_host_links) == 2
 
 
+def test_host_proximity_never_merges_two_different_attackers() -> None:
+    other = Entity(kind=EntityKind.IP, value="192.0.2.66")
+    first = ev(0, rule=rule("5712", 10), entities=(IP,), src_ip=IP.value)
+    orphan = ev(60, source=EventSource.FIM, path="/srv/app/x", rule=rule("554"))
+    second = ev(120, rule=rule("100100", 13), entities=(other,), src_ip=other.value)
+    incidents = correlate(signals_of(first, orphan, second))
+    assert len(incidents) == 2
+    # the orphan FIM change (no actor) joined the first attacker, the second stays apart
+    assert sorted(len(i.signals) for i in incidents) == [1, 2]
+
+
+def test_destination_addresses_are_not_actors() -> None:
+    attacker = ev(0, rule=rule("5712", 10), entities=(IP,), src_ip=IP.value)
+    c2 = Entity(kind=EntityKind.IP, value="198.51.100.23")
+    upload = ev(
+        60,
+        source=EventSource.PROXY,
+        domain="x.example",
+        bytes=500_000_000,
+        url="x.example:443",
+        entities=(c2,),
+        dst_ip=c2.value,
+    )
+    [incident] = correlate(signals_of(attacker, upload))
+    assert len(incident.signals) == 2
+
+
 def test_long_signals_link_by_overlap_not_by_end_time() -> None:
     beacons = [proxy(60 * i) for i in range(20)]  # 19 minutes of beaconing
     cron = ev(30, rule=rule("2832"), user="www-data")
@@ -195,7 +253,13 @@ def test_incidents_are_deterministic_and_ordered_by_kill_chain() -> None:
 def lab_incidents() -> list[Incident]:
     settings = Settings()
     events = load_fixtures(ROOT / "tests" / "fixtures" / "wazuh", settings)
-    return correlate(build_signals(events, settings.min_alert_level))
+    signals = build_signals(
+        events,
+        settings.min_alert_level,
+        honeytoken_users=settings.honeytoken_users,
+        honeytoken_files=settings.honeytoken_files,
+    )
+    return correlate(signals)
 
 
 def ground_truth() -> dict[str, dict[str, Any]]:
@@ -203,18 +267,35 @@ def ground_truth() -> dict[str, dict[str, Any]]:
     return {p.stem: json.loads(p.read_text())["ground_truth"] for p in scenarios}
 
 
-def test_lab_story_becomes_one_incident_per_compromised_host() -> None:
+# The lab tells three stories: scenarios replayed separately must be linked back together.
+STORIES = {
+    "deploy account takeover": ["ssh-bruteforce-ato", "cryptominer", "data-exfiltration"],
+    "web compromise and C2": ["web-sqli-webshell", "c2-beaconing"],
+    "honeytoken trip": ["honeytoken-trip"],
+}
+
+
+def incident_for(story: str, incidents: list[Incident]) -> Incident:
+    """The incident holding the story's attacker IPs (each IP must land in exactly one)."""
+    truths = [ground_truth()[s] for s in STORIES[story]]
+    ips = {ip for t in truths for ip in t["attacker_ips"]}
+    owners = {i.id for i in incidents for ip in ips if ip in i.entities_of(EntityKind.IP)}
+    assert len(owners) == 1, f"{story}: attacker IPs spread over {owners}"
+    return next(i for i in incidents if i.id in owners)
+
+
+def test_lab_has_one_incident_per_story() -> None:
     incidents = lab_incidents()
-    assert [i.hosts for i in incidents] == [("srv-ssh-01",), ("srv-web-01",)] or [
-        i.hosts for i in incidents
-    ] == [("srv-web-01",), ("srv-ssh-01",)]
+    assert len(incidents) == len(STORIES)
+    assert len({incident_for(story, incidents).id for story in STORIES}) == len(STORIES)
     assert all(i.severity == "critical" for i in incidents)
 
 
-@pytest.mark.parametrize("host", ["srv-ssh-01", "srv-web-01"])
-def test_lab_incidents_match_ground_truth(host: str) -> None:
-    [incident] = [i for i in lab_incidents() if i.hosts == (host,)]
-    truth = [t for t in ground_truth().values() if host in t["hosts"]]
+@pytest.mark.parametrize("story", list(STORIES))
+def test_lab_incidents_match_ground_truth(story: str) -> None:
+    incident = incident_for(story, lab_incidents())
+    truth = [ground_truth()[s] for s in STORIES[story]]
+    assert set(incident.hosts) == {h for t in truth for h in t["hosts"]}
     for kind, key in ((EntityKind.IP, "attacker_ips"), (EntityKind.DOMAIN, "attacker_domains")):
         expected = {v for t in truth for v in t.get(key, [])}
         assert expected <= set(incident.entities_of(kind)), key
@@ -223,5 +304,14 @@ def test_lab_incidents_match_ground_truth(host: str) -> None:
     techniques = {tech for t in truth for tech in t["attack_techniques"]}
     recall = len(techniques & set(incident.techniques)) / len(techniques)
     assert recall >= 0.8, sorted(techniques - set(incident.techniques))
-    # every signal cites real events
+    # every signal cites real events, and every technique is valid in the shipped ATT&CK release
     assert all(s.event_ids for s in incident.signals)
+    assert not incident.attack_notes
+
+
+def test_honeytoken_incident_spans_both_hosts_through_the_attacker_ip() -> None:
+    incident = incident_for("honeytoken trip", lab_incidents())
+    assert incident.hosts == ("srv-ssh-01", "srv-web-01")
+    assert "shared ip:192.0.2.66" in incident.links
+    names = {s.name for s in incident.signals}
+    assert {"rules:honeytoken", "wazuh:100100"} <= names

@@ -1,0 +1,48 @@
+<!--
+  SOC lab custom rules (ids 100100-100199). Mounted into the manager through
+  /wazuh-config-mount/etc/rules/local_rules.xml (see wazuh/docker-compose.yml).
+  Test a line on the VM:  docker exec -it soc-wazuh-wazuh.manager-1 /var/ossec/bin/wazuh-logtest
+-->
+
+<group name="local,soc_lab,honeytoken,">
+
+  <!--
+  Honeytoken account. 'svc-backup' does not exist on any host: its credentials are only written in
+  decoy files planted on the targets (.backup.env). Any login attempt with it means someone read a
+  decoy: no false positive is possible, so the level is high. Matches both lines below
+  (rule 5710 covers every "invalid user" line):
+    Dec  7 11:02:01 srv-ssh-01 sshd[4242]: Invalid user svc-backup from 192.0.2.66 port 50022
+    Dec  7 11:02:03 srv-ssh-01 sshd[4243]: Failed password for invalid user svc-backup from ...
+  -->
+  <rule id="100100" level="13">
+    <if_sid>5710</if_sid>
+    <match>user svc-backup </match>
+    <description>Honeytoken: login attempt with the decoy account svc-backup from $(srcip).</description>
+    <!-- Not T1078 (Valid Accounts): the account does not exist, nothing valid was used. -->
+    <mitre>
+      <id>T1552.001</id>
+    </mitre>
+    <group>honeytoken,authentication_failed,</group>
+  </rule>
+
+</group>
+
+<group name="local,soc_lab,cron,">
+
+  <!--
+  A cron job running a program from a hidden directory: a classic persistence trick that Wazuh's
+  stock rules do not flag (the CRON CMD line matches no rule at all).
+    Dec  7 03:22:44 srv-web-01 CRON[4321]: (www-data) CMD (/srv/app/.cache/updater -q)
+  -->
+  <rule id="100110" level="10">
+    <program_name>^CRON$</program_name>
+    <regex type="pcre2">CMD \(\S*/\.[^/\s]+/\S+</regex>
+    <description>Cron job runs a program from a hidden directory.</description>
+    <mitre>
+      <id>T1053.003</id>
+      <id>T1564.001</id>
+    </mitre>
+    <group>persistence,</group>
+  </rule>
+
+</group>

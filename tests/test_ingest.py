@@ -155,8 +155,8 @@ def test_bad_timestamp_is_an_ingest_error() -> None:
 
 def test_fixtures_load_and_deduplicate() -> None:
     events = load_fixtures(FIXTURES, Settings())
-    assert len(events) == len({e.id for e in events}) == 75
-    assert sum(e.is_alert for e in events) == 47
+    assert len(events) == len({e.id for e in events}) == 81
+    assert sum(e.is_alert for e in events) == 54
     assert events == sorted(events, key=lambda e: (e.time, e.id))
 
 

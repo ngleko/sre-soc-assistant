@@ -14,11 +14,7 @@ if [ -d "${LAB_DIR}/runtime" ]; then
   mv "${LAB_DIR}/runtime" "${ARCHIVE}"
   echo "Previous runtime archived to ${ARCHIVE#"${LAB_DIR}"/}"
 fi
-for host in srv-ssh-01 srv-web-01; do
-  mkdir -p "${LAB_DIR}/runtime/${host}"/{logs/nginx,logs/squid,app,ssh}
-  touch "${LAB_DIR}/runtime/${host}/logs/auth.log" "${LAB_DIR}/runtime/${host}/logs/nginx/access.log" \
-        "${LAB_DIR}/runtime/${host}/logs/squid/access.log"
-done
+"${LAB_DIR}/scripts/prepare-runtime.sh"   # fresh directories + honeytokens
 # Bind mounts are resolved at start time, so the restarted containers see the new directories.
 "${COMPOSE[@]}" start
 echo "Targets restarted on a clean state. Wait ~90 s for file-integrity baselines before replaying."

@@ -1,0 +1,7 @@
+# expected rule id (or "none")	log line — checked by scripts/test-rules.sh with wazuh-logtest
+100100	Dec  7 11:02:01 srv-ssh-01 sshd[4242]: Invalid user svc-backup from 192.0.2.66 port 50022
+100100	Dec  7 11:02:03 srv-ssh-01 sshd[4243]: Failed password for invalid user svc-backup from 192.0.2.66 port 50023 ssh2
+5710	Dec  7 11:02:05 srv-ssh-01 sshd[4244]: Invalid user admin from 192.0.2.66 port 50024
+100110	Dec  7 03:22:44 srv-web-01 CRON[4321]: (www-data) CMD (/srv/app/.cache/updater --quiet >/dev/null 2>&1)
+100110	Dec  7 03:19:20 srv-ssh-01 CRON[4322]: (deploy) CMD (/srv/app/.cache/kworkerd -B --donate-level 0)
+none	Dec  7 03:30:01 srv-web-01 CRON[4323]: (root) CMD (/usr/lib/php/sessionclean)
