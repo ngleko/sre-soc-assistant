@@ -1,0 +1,28 @@
+{
+  "id": "c2-beaconing",
+  "title": "Implant persisted with cron and beaconing to a command-and-control domain",
+  "description": "An executable appears in a hidden directory of the web application, the web server account installs a cron job that runs it, and the egress proxy then shows small HTTPS tunnels to the same domain every minute for twenty minutes.",
+  "ground_truth": {
+    "classification": "security",
+    "root_cause": "Implant dropped through the web application and persisted with a cron job, beaconing over HTTPS",
+    "attack_techniques": ["T1105", "T1053.003", "T1071.001"],
+    "attacker_ips": ["198.51.100.23"],
+    "attacker_domains": ["telemetry.cdn-sync.example"],
+    "compromised_accounts": ["www-data"],
+    "hosts": ["srv-web-01"],
+    "notes": "Beaconing is visible only as regular timing and constant small sizes; no single proxy line is malicious on its own."
+  },
+  "steps": [
+    {"host": "srv-web-01", "file": "app/.cache/updater", "delay": 1,
+     "write": "LAB-MARKER: inert placeholder standing for a dropped implant. Contains no code."},
+    {"host": "srv-web-01", "log": "auth", "delay": 2,
+     "line": "crontab[{pid}]: (www-data) BEGIN EDIT (www-data)"},
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "crontab[{pid}]: (www-data) REPLACE (www-data)"},
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "CRON[{pid}]: (www-data) CMD (/srv/app/.cache/updater --quiet >/dev/null 2>&1)"},
+    {"repeat": 20, "interval": 60, "jitter": 2, "host": "srv-web-01", "log": "squid", "delay": 0.2,
+     "bytes": [3900, 4300],
+     "line": "{epoch}    {elapsed} 172.30.0.12 TCP_TUNNEL/200 {bytes} CONNECT telemetry.cdn-sync.example:443 - HIER_DIRECT/198.51.100.23 -"}
+  ]
+}

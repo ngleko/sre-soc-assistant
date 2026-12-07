@@ -2,6 +2,7 @@
 # No port is published; they only live on the `soclab` network.
 # Their logs, application files and SSH keys are bind-mounted from lab/runtime/<host>/ so that
 # lab/replay can write realistic telemetry and make observable changes.
+# Fixed addresses keep replayed logs (e.g. proxy client IPs) consistent with reality.
 name: soc-targets
 
 x-agent: &agent
@@ -20,6 +21,9 @@ services:
     environment:
       <<: *agent-env
       WAZUH_AGENT_NAME: srv-ssh-01
+    networks:
+      soclab:
+        ipv4_address: 172.30.0.11
     volumes:
       - ./agent/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
       - ../runtime/srv-ssh-01/logs:/var/log/lab
@@ -32,6 +36,9 @@ services:
     environment:
       <<: *agent-env
       WAZUH_AGENT_NAME: srv-web-01
+    networks:
+      soclab:
+        ipv4_address: 172.30.0.12
     volumes:
       - ./agent/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
       - ../runtime/srv-web-01/logs:/var/log/lab

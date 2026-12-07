@@ -1,0 +1,30 @@
+{
+  "id": "data-exfiltration",
+  "title": "Application data archived with sudo and uploaded to a file-sharing service",
+  "description": "From the compromised 'deploy' account, the customer data directory is archived as root, then a single long HTTPS tunnel to a file-sharing domain carries several hundred megabytes out through the egress proxy.",
+  "ground_truth": {
+    "classification": "security",
+    "root_cause": "Compromised 'deploy' account with sudo rights used to stage and exfiltrate customer data",
+    "attack_techniques": ["T1078", "T1548.003", "T1560.001", "T1567.002"],
+    "attacker_ips": ["198.51.100.140"],
+    "attacker_domains": ["files.share-drop.example"],
+    "compromised_accounts": ["deploy"],
+    "hosts": ["srv-ssh-01"],
+    "notes": "Personal data likely involved: a GDPR 72-hour notification assessment is required."
+  },
+  "steps": [
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sudo:   deploy : TTY=pts/1 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/tar czf /tmp/.c.tgz /srv/app/data/customers"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sudo: pam_unix(sudo:session): session opened for user root(uid=0) by deploy(uid=1001)"},
+    {"host": "srv-ssh-01", "file": "app/data/customers/.export-marker", "delay": 1,
+     "write": "LAB-MARKER: stands for the customer data directory being read for an archive."},
+    {"host": "srv-ssh-01", "log": "squid", "delay": 2,
+     "line": "{epoch}  {elapsed} 172.30.0.11 TCP_TUNNEL/200 1843 CONNECT files.share-drop.example:443 - HIER_DIRECT/198.51.100.140 -"},
+    {"host": "srv-ssh-01", "log": "squid", "delay": 3,
+     "bytes": [340000000, 360000000],
+     "line": "{epoch} 412377 172.30.0.11 TCP_TUNNEL/200 {bytes} CONNECT files.share-drop.example:443 - HIER_DIRECT/198.51.100.140 -"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sudo:   deploy : TTY=pts/1 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/shred -u /tmp/.c.tgz"}
+  ]
+}

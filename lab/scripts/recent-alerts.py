@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
-"""List recent Wazuh alerts raised on the lab targets (SCA compliance noise excluded).
+"""List recent Wazuh alerts (or all archived events) of the lab targets, SCA noise excluded.
 
-Usage (on the VM, from lab/):  scripts/recent-alerts.py [--minutes 15] [--json]
+Usage (on the VM, from lab/):
+    scripts/recent-alerts.py [--minutes 15] [--json]
+    scripts/recent-alerts.py --since 2026-12-07T03:00:00Z [--until ...] --json   # a time window
+    scripts/recent-alerts.py --events ...   # every archived event, alert or not
 """
 
 from __future__ import annotations
@@ -14,7 +17,7 @@ import urllib.request
 from pathlib import Path
 
 LAB_DIR = Path(__file__).resolve().parent.parent
-INDEXER = "https://localhost:9200/wazuh-alerts-*/_search?size=500&sort=timestamp:asc"
+INDEXER = "https://localhost:9200/{index}/_search?size=1000&sort=timestamp:asc"
 
 
 def indexer_password() -> str:
@@ -24,21 +27,21 @@ def indexer_password() -> str:
     raise SystemExit("WAZUH_INDEXER_PASSWORD missing from lab/.env (run scripts/bootstrap.sh)")
 
 
-def fetch(minutes: int) -> list[dict]:
+def fetch(since: str, until: str = "now", *, events: bool = False) -> list[dict]:
     query = {
         "query": {
             "bool": {
                 "filter": [
                     {"prefix": {"agent.name": "srv-"}},
-                    {"range": {"timestamp": {"gte": f"now-{minutes}m"}}},
+                    {"range": {"timestamp": {"gte": since, "lte": until}}},
                 ],
                 "must_not": [{"terms": {"rule.groups": ["sca"]}}, {"term": {"rule.id": "501"}}],
             }
         }
     }
     token = base64.b64encode(f"admin:{indexer_password()}".encode()).decode()
-    request = urllib.request.Request(
-        INDEXER,
+    request = urllib.request.Request(  # noqa: S310 - fixed https URL on localhost
+        INDEXER.format(index="wazuh-archives-*" if events else "wazuh-alerts-*"),
         data=json.dumps(query).encode(),
         method="POST",
         headers={"Content-Type": "application/json", "Authorization": f"Basic {token}"},
@@ -51,19 +54,27 @@ def fetch(minutes: int) -> list[dict]:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--minutes", type=int, default=15)
-    parser.add_argument("--json", action="store_true", help="print raw alerts as JSON lines")
+    parser.add_argument("--minutes", type=int, default=15, help="look back N minutes")
+    parser.add_argument("--since", help="window start (ISO 8601); overrides --minutes")
+    parser.add_argument("--until", default="now", help="window end (ISO 8601)")
+    parser.add_argument("--json", action="store_true", help="print raw documents as JSON lines")
+    parser.add_argument(
+        "--events", action="store_true", help="all archived events, not only alerts"
+    )
     args = parser.parse_args()
-    alerts = fetch(args.minutes)
+    since = args.since or f"now-{args.minutes}m"
+    alerts = fetch(since, args.until, events=args.events)
     if args.json:
         for alert in alerts:
             print(json.dumps(alert, ensure_ascii=False))
         return
-    print(f"{len(alerts)} alert(s) in the last {args.minutes} min\n")
+    kind = "event" if args.events else "alert"
+    print(f"{len(alerts)} {kind}(s) since {since}\n")
     header = f"{'time':<9}{'host':<12}{'rule':<7}{'lvl':<4}{'ATT&CK':<20}{'source / path':<36}"
     print(header + "description")
     for alert in alerts:
-        rule = alert["rule"]
+        fallback = {"id": "-", "level": "-", "description": alert.get("full_log", "")}
+        rule = alert.get("rule", fallback)
         where = alert.get("data", {}).get("srcip") or alert.get("syscheck", {}).get("path", "")
         mitre = ",".join(rule.get("mitre", {}).get("id", []))
         print(

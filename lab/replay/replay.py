@@ -1,10 +1,11 @@
 #!/usr/bin/env python3
 """Replay a recorded attack scenario as realistic telemetry on the lab targets.
 
-The script does not attack anything: it appends log lines (syslog / nginx combined) to the
+The script does not attack anything: it appends log lines (syslog, nginx combined, squid) to the
 files watched by the Wazuh agents, and makes inert file changes watched by file-integrity
 monitoring. Timestamps are generated live so Wazuh's correlation windows behave as in reality.
-Attacker addresses come from the documentation range 203.0.113.0/24 (RFC 5737).
+Attacker addresses come from the documentation ranges (RFC 5737) and domains use the
+reserved .example TLD (RFC 2606).
 
 Usage (on the VM, from lab/):
     replay/replay.py --list
@@ -24,7 +25,11 @@ from pathlib import Path
 LAB_DIR = Path(__file__).resolve().parent.parent
 SCENARIOS_DIR = Path(__file__).resolve().parent / "scenarios"
 RUNTIME_DIR = LAB_DIR / "runtime"
-LOG_FILES = {"auth": "logs/auth.log", "nginx": "logs/nginx/access.log"}
+LOG_FILES = {
+    "auth": "logs/auth.log",
+    "nginx": "logs/nginx/access.log",
+    "squid": "logs/squid/access.log",
+}
 
 
 def load(scenario_id: str) -> dict:
@@ -34,17 +39,34 @@ def load(scenario_id: str) -> dict:
     return json.loads(path.read_text())
 
 
+def event_time(step: dict, index: int, rng: random.Random) -> datetime:
+    """Event time: now, or spread back in time when the step has an ``interval``.
+
+    A step repeated N times with ``interval`` I ends now and starts (N-1)*I seconds ago, so a
+    beacon firing every minute for 20 minutes is replayed in seconds but logged faithfully.
+    """
+    now = datetime.now(UTC).timestamp()
+    interval = step.get("interval", 0)
+    jitter = rng.uniform(-step.get("jitter", 0), step.get("jitter", 0)) if interval else 0
+    back = (step.get("repeat", 1) - 1 - index) * interval
+    return datetime.fromtimestamp(now - back + jitter, UTC).astimezone()
+
+
 def render(step: dict, host: str, index: int, rng: random.Random) -> str:
-    now = datetime.now(UTC).astimezone()
+    when = event_time(step, index, rng)
     users = step.get("users") or ["unknown"]
+    low, high = step.get("bytes", [100, 5000])
     body = step["line"].format(
         pid=rng.randint(2000, 65000),
         port=rng.randint(32768, 60999),
         user=users[index % len(users)],
-        clf_time=now.strftime("%d/%b/%Y:%H:%M:%S %z"),
+        bytes=rng.randint(low, high),
+        elapsed=rng.randint(40, 900),
+        epoch=f"{when.timestamp():.3f}",
+        clf_time=when.strftime("%d/%b/%Y:%H:%M:%S %z"),
     )
     if step["log"] == "auth":  # classic syslog header: "Dec  7 02:10:01 host prog[pid]: msg"
-        return f"{now.strftime('%b %e %H:%M:%S')} {host} {body}"
+        return f"{when.strftime('%b %e %H:%M:%S')} {host} {body}"
     return body
 
 

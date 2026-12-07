@@ -25,7 +25,7 @@ tunnel-wazuh:  ## Forward the Wazuh dashboard to https://localhost:8443
 
 lab-sync:  ## Copy lab/ to the VM (secrets, certificates and runtime data are never copied)
 	rsync -a --exclude .env --exclude wazuh_indexer_ssl_certs/ --exclude internal_users.yml \
-	  --exclude config/wazuh_dashboard/wazuh.yml --exclude runtime/ --exclude captures/ \
+	  --exclude config/wazuh_dashboard/wazuh.yml --exclude runtime/ --exclude captures/ --exclude recordings/ --exclude runtime.archive/ \
 	  lab/ ubuntu@$${SOCA_VM_HOST:-vm-openstack}:~/sre-soc-assistant/lab/
 
 doctor:  ## Check the LLM backend end to end

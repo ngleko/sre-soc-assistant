@@ -1,0 +1,30 @@
+{
+  "id": "cryptominer",
+  "title": "Persisted SSH key reused to install a cryptominer blocked by the egress proxy",
+  "description": "The attacker comes back with the SSH key planted earlier, drops a binary disguised as a kernel worker, schedules it with cron, and the egress proxy denies its repeated connections to a mining-pool port.",
+  "ground_truth": {
+    "classification": "security",
+    "root_cause": "Persistent SSH key from the earlier account takeover reused to deploy a cryptominer",
+    "attack_techniques": ["T1078", "T1098.004", "T1036.005", "T1053.003", "T1496"],
+    "attacker_ips": ["203.0.113.45", "198.51.100.88"],
+    "attacker_domains": ["pool.xmr-mining.example"],
+    "compromised_accounts": ["deploy"],
+    "hosts": ["srv-ssh-01"],
+    "notes": "Resource hijacking; the proxy blocks the pool, so the impact is CPU only. Related to ssh-bruteforce-ato."
+  },
+  "steps": [
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sshd[{pid}]: Accepted publickey for deploy from 203.0.113.45 port {port} ssh2: ED25519 SHA256:LABMARKERxINERTxKEYxNOTxREAL0000000000000"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sshd[{pid}]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by (uid=0)"},
+    {"host": "srv-ssh-01", "file": "app/.cache/kworkerd", "delay": 2,
+     "write": "LAB-MARKER: inert placeholder standing for a cryptominer binary. Contains no code."},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 2,
+     "line": "crontab[{pid}]: (deploy) REPLACE (deploy)"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "CRON[{pid}]: (deploy) CMD (/srv/app/.cache/kworkerd -B --donate-level 0 -o pool.xmr-mining.example:3333)"},
+    {"repeat": 12, "interval": 5, "host": "srv-ssh-01", "log": "squid", "delay": 0.3,
+     "bytes": [3800, 3900],
+     "line": "{epoch}      0 172.30.0.11 TCP_DENIED/403 {bytes} CONNECT pool.xmr-mining.example:3333 - HIER_NONE/- text/html"}
+  ]
+}
