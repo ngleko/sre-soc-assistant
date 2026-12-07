@@ -19,7 +19,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from soc_assistant.ingest.models import LINKING_KINDS, Entity, Event, EventSource
+from soc_assistant.ingest.models import LINKING_KINDS, Entity, Event, EventSource, Rule
 
 # ATT&CK tactics of the techniques our detectors emit (Wazuh alerts carry their own).
 _TACTICS = {
@@ -102,7 +102,7 @@ def alert_signals(
     previous one, form a burst: eleven "non-existent user" alerts from one IP are one signal
     seen eleven times, not eleven signals.
     """
-    bursts: list[list[Event]] = []
+    bursts: list[tuple[Rule, list[Event]]] = []
     open_bursts: dict[tuple[str, str, frozenset[Entity]], list[Event]] = {}
     for event in sorted(events, key=lambda e: (e.time, e.id)):
         rule = event.rule
@@ -114,12 +114,10 @@ def alert_signals(
             burst.append(event)
             continue
         open_bursts[key] = [event]
-        bursts.append(open_bursts[key])
+        bursts.append((rule, open_bursts[key]))
 
     signals = []
-    for burst in bursts:
-        rule = burst[0].rule
-        assert rule is not None
+    for rule, burst in bursts:
         times = f" (x{len(burst)})" if len(burst) > 1 else ""
         signals.append(
             _signal(
@@ -183,13 +181,13 @@ def detect_large_upload(events: Sequence[Event], min_bytes: int = 100_000_000) -
     """A single proxied connection moving at least ``min_bytes``: possible exfiltration."""
     signals = []
     for event in events:
-        if event.source is EventSource.PROXY and (event.bytes or 0) >= min_bytes:
-            assert event.bytes is not None
+        size = event.bytes or 0
+        if event.source is EventSource.PROXY and size >= min_bytes:
             signals.append(
                 _signal(
                     name="rules:large-transfer",
                     description=(
-                        f"{event.host} transferred {event.bytes / 1e6:.0f} MB through the proxy "
+                        f"{event.host} transferred {size / 1e6:.0f} MB through the proxy "
                         f"to {event.domain}: possible exfiltration to a web service"
                     ),
                     level=12,
