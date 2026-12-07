@@ -85,4 +85,11 @@ docker network inspect soclab >/dev/null 2>&1 || {
 }
 log "Starting Wazuh ${WAZUH_VERSION} (first start takes a few minutes)"
 docker compose --env-file "${ENV_FILE}" -f "${WAZUH_DIR}/docker-compose.yml" up -d
+# --- 5. Lab targets (monitored hosts with Wazuh agents) ----------------------------------------
+for host in srv-ssh-01 srv-web-01; do
+  mkdir -p "${LAB_DIR}/runtime/${host}"/{logs/nginx,app,ssh}
+  touch "${LAB_DIR}/runtime/${host}/logs/auth.log" "${LAB_DIR}/runtime/${host}/logs/nginx/access.log"
+done
+log "Starting lab targets"
+docker compose -f "${LAB_DIR}/targets/docker-compose.yml" up -d
 log "Done. Dashboard: ssh -L 8443:localhost:8443 ubuntu@<vm>, then https://localhost:8443 (user: admin)"

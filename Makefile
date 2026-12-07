@@ -1,4 +1,4 @@
-.PHONY: install lint test test-live check tunnel doctor
+.PHONY: install lint test test-live check tunnel tunnel-wazuh doctor lab-sync
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -19,6 +19,14 @@ check: lint test
 
 tunnel:  ## Forward the VM's Ollama to localhost:11434
 	scripts/tunnel.sh
+
+tunnel-wazuh:  ## Forward the Wazuh dashboard to https://localhost:8443
+	ssh -f -N -o ExitOnForwardFailure=yes -L 8443:localhost:8443 ubuntu@$${SOCA_VM_HOST:-vm-openstack}
+
+lab-sync:  ## Copy lab/ to the VM (secrets, certificates and runtime data are never copied)
+	rsync -a --exclude .env --exclude wazuh_indexer_ssl_certs/ --exclude internal_users.yml \
+	  --exclude config/wazuh_dashboard/wazuh.yml --exclude runtime/ --exclude captures/ \
+	  lab/ ubuntu@$${SOCA_VM_HOST:-vm-openstack}:~/sre-soc-assistant/lab/
 
 doctor:  ## Check the LLM backend end to end
 	uv run socassist doctor --probe

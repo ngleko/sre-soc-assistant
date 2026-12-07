@@ -1,0 +1,44 @@
+# Lab targets: monitored hosts, each running a Wazuh agent.
+# No port is published; they only live on the `soclab` network.
+# Their logs, application files and SSH keys are bind-mounted from lab/runtime/<host>/ so that
+# lab/replay can write realistic telemetry and make observable changes.
+name: soc-targets
+
+x-agent: &agent
+  image: wazuh/wazuh-agent:4.14.11
+  restart: unless-stopped
+  mem_limit: 256m
+  environment: &agent-env
+    WAZUH_MANAGER_SERVER: wazuh.manager
+    WAZUH_AGENT_GROUP: default
+  networks: [soclab]
+
+services:
+  srv-ssh-01:
+    <<: *agent
+    hostname: srv-ssh-01
+    environment:
+      <<: *agent-env
+      WAZUH_AGENT_NAME: srv-ssh-01
+    volumes:
+      - ./agent/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
+      - ../runtime/srv-ssh-01/logs:/var/log/lab
+      - ../runtime/srv-ssh-01/app:/srv/app
+      - ../runtime/srv-ssh-01/ssh:/home/deploy/.ssh
+
+  srv-web-01:
+    <<: *agent
+    hostname: srv-web-01
+    environment:
+      <<: *agent-env
+      WAZUH_AGENT_NAME: srv-web-01
+    volumes:
+      - ./agent/ossec.conf:/wazuh-config-mount/etc/ossec.conf:ro
+      - ../runtime/srv-web-01/logs:/var/log/lab
+      - ../runtime/srv-web-01/app:/srv/app
+      - ../runtime/srv-web-01/ssh:/home/deploy/.ssh
+
+networks:
+  soclab:
+    name: soclab
+    external: true

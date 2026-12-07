@@ -1,0 +1,30 @@
+{
+  "id": "ssh-bruteforce-ato",
+  "title": "SSH brute force followed by account takeover and persistence",
+  "description": "Many failed SSH logins from one external IP, then a successful login on the 'deploy' account, an SSH key added for persistence, and a privileged archive of the application.",
+  "ground_truth": {
+    "classification": "security",
+    "root_cause": "Weak password on the 'deploy' account guessed by an SSH brute force",
+    "attack_techniques": ["T1110.001", "T1078", "T1098.004", "T1560.001"],
+    "attacker_ips": ["203.0.113.45"],
+    "compromised_accounts": ["deploy"],
+    "hosts": ["srv-ssh-01"]
+  },
+  "steps": [
+    {"repeat": 12, "host": "srv-ssh-01", "log": "auth", "delay": 0.4,
+     "line": "sshd[{pid}]: Failed password for invalid user {user} from 203.0.113.45 port {port} ssh2",
+     "users": ["admin", "test", "oracle", "ubuntu", "postgres", "git"]},
+    {"repeat": 4, "host": "srv-ssh-01", "log": "auth", "delay": 0.4,
+     "line": "sshd[{pid}]: Failed password for deploy from 203.0.113.45 port {port} ssh2"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 2,
+     "line": "sshd[{pid}]: Accepted password for deploy from 203.0.113.45 port {port} ssh2"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sshd[{pid}]: pam_unix(sshd:session): session opened for user deploy(uid=1001) by (uid=0)"},
+    {"host": "srv-ssh-01", "file": "ssh/authorized_keys", "delay": 3,
+     "append": "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAILABMARKERxSOCxLABxINERTxKEYxNOTxREAL0000 lab-marker@203.0.113.45"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 3,
+     "line": "sudo:   deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/tar czf /tmp/.cache.tgz /srv/app"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sudo: pam_unix(sudo:session): session opened for user root(uid=0) by deploy(uid=1001)"}
+  ]
+}
