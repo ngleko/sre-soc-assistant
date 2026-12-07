@@ -126,6 +126,7 @@ Exit code is `0` when everything is fine, `1` otherwise, so `doctor` can be used
 | Level | What it proves | Needs the model? | Command | Where |
 |---|---|---|---|---|
 | **Unit** | each piece behaves, including on bad model output (invalid JSON, out-of-range values, truncated context, server down) | No: Ollama is mocked with `respx` | `make test` | `tests/test_*.py` |
+| **Lab fixtures** | scenarios are well formed and only use documentation addresses; recordings match them | No: recorded Wazuh data in `tests/fixtures/wazuh/` | `make test` | `tests/test_lab_scenarios.py` |
 | **Live** | the real model + server honour our contract (models pulled, valid structured output, multilingual embeddings) | Yes (tunnel) | `make test-live` | `tests/test_live_*.py` |
 | **Scenario / evaluation** ⏳ phases 1–3 | full pipeline on recorded attack scenarios vs. ground truth | recorded or live | `make eval` | `evals/` |
 | **Red team** ⏳ phase 4 | prompt-injection attack success rate | live | `make redteam` | `evals/redteam/` |
@@ -216,6 +217,9 @@ docker ps --format '{{.Names}}  {{.Status}}'
 replay/replay.py --list                    # available scenarios
 replay/replay.py ssh-bruteforce-ato        # replay one (add --dry-run to only print)
 scripts/recent-alerts.py --minutes 10      # what Wazuh raised (add --json for raw alerts)
+scripts/recent-alerts.py --minutes 10 --events   # every archived event, alert or not
+scripts/reset-targets.sh                   # clean state (old one archived, not deleted)
+scripts/record-scenario.sh c2-beaconing    # replay + save alerts/events to recordings/
 ```
 
 Signing in to the dashboard: user `admin`, password from `grep INDEXER lab/.env` on the VM.
@@ -258,7 +262,7 @@ safety net, not working memory.
 
 | Phase | This guide will gain |
 |---|---|
-| 1 · Lab | ✅ see section 11; still to come: more scenarios, recording a scenario as an offline fixture |
+| 1 · Lab | ✅ see section 11 |
 | 2 · Detection | listing alerts and incidents, tuning correlation windows, adding a custom Wazuh rule |
 | 3 · Triage | building the knowledge index, triaging an incident, reading grounding warnings, `make eval` |
 | 4 · Guardrails | the red-team corpus, `make redteam`, reading the attack success rate |

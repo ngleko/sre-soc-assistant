@@ -5,7 +5,7 @@ Each phase ends with something runnable, tested and documented. Status: ✅ done
 | Phase | Theme | Status |
 |---|---|---|
 | 0 | Foundation | ✅ |
-| 1 | Attack lab & real telemetry | 🚧 |
+| 1 | Attack lab & real telemetry | ✅ |
 | 2 | Detection & correlation | ⏳ |
 | 3 | Grounded LLM triage | ⏳ |
 | 4 | Guardrails & red teaming | ⏳ |
@@ -21,24 +21,27 @@ Each phase ends with something runnable, tested and documented. Status: ✅ done
   truncation detection, token/timing accounting, embeddings.
 - `socassist doctor --probe` checks the whole LLM path.
 
-## Phase 1 — Attack lab & real telemetry 🚧
+## Phase 1 — Attack lab & real telemetry ✅
 
-Done: hardened Wazuh single node, two monitored targets with agents and real-time FIM,
-telemetry replay with two scenarios, alert listing script, verified detections
-(see [lab/README.md](../lab/README.md)).
+Delivered: hardened Wazuh single node archiving every event, two monitored targets
+(SSH/syslog, nginx, egress proxy, real-time FIM), telemetry replay with five scenarios and
+ground truth, non-destructive reset, recordings committed as offline fixtures
+(see [lab/README.md](../lab/README.md)). Honeytokens are deferred to phase 2.
 
 
 - Docker Compose lab on the VM: Wazuh single node (indexer heap capped), targets (OpenSSH,
   a deliberately vulnerable web app behind nginx, auditd), Wazuh agents.
-- Replayable attack **telemetry** scenarios: SSH brute force → account takeover →
-  persistence → staging ✅; SQL injection → web shell with a **prompt injection planted in a
-  User-Agent** ✅; C2 beaconing; cryptominer; data exfiltration.
-- Honeytokens (fake credentials / canary files) that give high-confidence signals.
-- Capture tool: record a scenario's alerts as a fixture for offline tests.
+- Replayable attack **telemetry** scenarios ✅: SSH brute force → account takeover →
+  persistence; cryptominer; data exfiltration; SQL injection → web shell with a **prompt
+  injection planted in a User-Agent**; C2 beaconing.
+- Capture tool ✅: record a scenario's alerts **and archived events** as offline fixtures.
 
 ## Phase 2 — Detection & correlation
 
-- Wazuh alert ingestion (indexer API) → normalised events with stable ids.
+- Wazuh alert **and archived-event** ingestion (indexer API) → normalised events with stable
+  ids; parse what decoders leave out (e.g. bytes transferred in proxy logs).
+- Behavioural detections the stock rules miss: periodic beaconing, unusually large uploads.
+- Honeytokens (fake credentials / canary files) giving high-confidence signals.
 - Correlation into incidents: group by entity (IP, account, host), sliding windows, kill-chain
   ordering; custom Wazuh rules where the defaults miss.
 - Single IoC extractor (real IP parsing, private/public, defanging) + enrichment

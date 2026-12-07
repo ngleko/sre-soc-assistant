@@ -11,6 +11,11 @@ All notable changes to this project are documented here. The format follows
   (generated credentials, localhost-only ports), two monitored targets with real-time
   file-integrity monitoring, attack-telemetry replay with two scenarios and ground truth,
   `recent-alerts.py`, `make lab-sync` and `make tunnel-wazuh`.
+- Lab: egress-proxy (Squid) logs, fixed target addresses, three more scenarios
+  (cryptominer, data exfiltration, C2 beaconing) with time-spread events, archiving of every
+  event (`wazuh-archives-*`), `reset-targets.sh`, `record-scenario.sh`.
+- Offline fixtures: alerts and archived events of the five scenarios in
+  `tests/fixtures/wazuh/`, with tests enforcing documentation-only addresses and domains.
 - User & operator guide (installation, configuration reference, testing, CI, troubleshooting).
 - Live test suite against the real model (`make test-live`), skipped when Ollama is unreachable.
 - Project foundation: `uv` packaging, Ruff, strict mypy, pytest, pre-commit.

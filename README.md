@@ -62,7 +62,7 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 | Phase | Status |
 |---|:---:|
 | 0 · Foundation: typed config, Ollama client with constrained output, CI | ✅ |
-| 1 · Attack lab & real telemetry (Wazuh) | 🚧 |
+| 1 · Attack lab & real telemetry (Wazuh) | ✅ |
 | 2 · Detection & correlation | ⏳ |
 | 3 · Grounded LLM triage (RAG, case memory, grounding checks) | ⏳ |
 | 4 · Guardrails & red teaming | ⏳ |
@@ -74,15 +74,17 @@ Details in the [roadmap](docs/roadmap.md).
 
 ## The lab in action
 
-Two replayed intrusions, detected by Wazuh's stock rules and mapped to MITRE ATT&CK
+Replayed intrusions, detected by Wazuh's stock rules and mapped to MITRE ATT&CK
 (details in [lab/README.md](lab/README.md)):
 
 | Alerts timeline | ATT&CK view |
 |---|---|
 | ![Wazuh events](docs/images/wazuh-events.png) | ![Wazuh MITRE ATT&CK](docs/images/wazuh-mitre-attack.png) |
 
-Wazuh raises **24 separate alerts** for these two intrusions and links none of them together.
-Turning that noise into two explained incidents with a safe plan is the assistant's job.
+Across the five lab scenarios Wazuh raises **47 alerts that it never links together**, and
+the C2 beaconing and the 341 MB data upload raise **none at all**: they only exist among the
+75 archived events. Turning that into explained incidents with a safe plan is the
+assistant's job.
 
 ## Quick start
 

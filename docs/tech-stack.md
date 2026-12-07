@@ -232,6 +232,8 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
     (0–15) and ATT&CK technique ids;
   - **Indexer** (OpenSearch-based): stores and searches alerts — our ingestion reads from it;
   - **Dashboard**: web UI to explore alerts.
+  In this lab the manager also **archives every event** (`logall_json`), alert or not, into a
+  `wazuh-archives-*` index, because some attacks (beaconing, large uploads) match no rule.
   **Active Response** lets the manager run predefined scripts on agents (e.g. `firewall-drop` to
   block an IP): this is how human-approved actions will be executed in the lab.
 - **Why Wazuh:** see [ADR 0002](adr/0002-wazuh-as-siem.md).
