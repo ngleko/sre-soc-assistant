@@ -7,7 +7,7 @@ Each phase ends with something runnable, tested and documented. Status: ✅ done
 | 0 | Foundation | ✅ |
 | 1 | Attack lab & real telemetry | ✅ |
 | 2 | Detection & correlation | ✅ |
-| 3 | Grounded LLM triage | ⏳ |
+| 3 | Grounded LLM triage | 🚧 |
 | 4 | Guardrails & red teaming | ⏳ |
 | 5 | Agentic pipeline & human-in-the-loop | ⏳ |
 | 6 | ChatOps war room & reporting | ⏳ |
@@ -55,13 +55,24 @@ truth (see [detection-and-correlation.md](detection-and-correlation.md)).
 - ATT&CK technique validation against the official dataset (v20.1) ✅
 - Optional, later: Sigma rules.
 
-## Phase 3 — Grounded LLM triage
+## Phase 3 — Grounded LLM triage 🚧
 
-- RAG over **chunked** runbooks + ATT&CK/MBC (bge-m3, hybrid BM25 + vectors, provenance metadata).
+Delivered: `socassist triage` and `socassist eval` (see [llm-triage.md](llm-triage.md)).
+
+- RAG over **chunked** runbooks + ATT&CK (bge-m3, hybrid BM25 + vectors fused with RRF,
+  provenance on every chunk) ✅
+- One narrow task per LLM call (analysis · ATT&CK mapping · verification · plan),
+  schema-constrained with per-incident closed lists ✅
+- Query rewriting: the model's "Adversaries may…" behaviours are the retrieval queries ✅
+- Grounding check in code: citations must exist; every IP, domain, file and hash must appear in
+  the data ✅
+- Evaluation harness on recorded scenarios with ground truth (`make eval`) ✅
 - **Case memory**: retrieve similar past incidents and how they were resolved.
-- One narrow task per LLM call (summary · ATT&CK mapping · hypotheses · plan), schema-constrained.
-- Grounding check: every evidence item cites an event id that exists; every IoC appears in the data.
-- Evaluation harness on recorded scenarios with ground truth.
+- ATT&CK additions by the 7B model: the missing techniques are now retrieved and chosen, but
+  the verifier rejects them along with the wrong ones (see the evaluation). Next: few-shot
+  verification, Linux examples in the knowledge base, or a larger verifier model.
+- MBC (malware behaviour catalogue) as a second knowledge source, if malware samples enter the
+  lab.
 
 ## Phase 4 — Guardrails & red teaming
 

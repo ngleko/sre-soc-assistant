@@ -11,3 +11,4 @@ a later ADR supersedes it.
 | [0003](0003-deterministic-detection-first.md) | Deterministic detection first, LLM second | Accepted |
 | [0004](0004-llm-never-executes.md) | The LLM proposes, a policy engine and a human dispose | Accepted |
 | [0005](0005-chatops-war-room.md) | ChatOps war room (Mattermost) as the analyst interface | Accepted |
+| [0006](0006-grounded-triage.md) | Grounded triage: narrow calls, closed choices, code-checked claims | Accepted |

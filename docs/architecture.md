@@ -47,7 +47,7 @@ flowchart LR
 |---|---|---|---|
 | Telemetry | **Untrusted** — attacker-influenced | log messages, HTTP paths, user agents, file names, hostnames | Guarded, quarantined (never deleted), passed to the LLM only inside data markers |
 | Chat | **Untrusted** — authenticated but free text | analyst questions | Guarded; only role-checked users can make decisions |
-| Knowledge base | **Trusted, verified** | runbooks, ATT&CK | Allow-listed files with recorded hashes; provenance on each chunk |
+| Knowledge base | **Trusted, verified** | runbooks, ATT&CK | Reviewed files in the repository; provenance (file and lines, or dataset version) on each chunk |
 | Model output | **Untrusted until validated** | triage, plan | Schema validation, grounding check, action catalogue, policy engine |
 
 ## Incident lifecycle

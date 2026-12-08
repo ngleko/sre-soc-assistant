@@ -64,7 +64,7 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 | 0 · Foundation: typed config, Ollama client with constrained output, CI | ✅ |
 | 1 · Attack lab & real telemetry (Wazuh) | ✅ |
 | 2 · Detection & correlation | ✅ |
-| 3 · Grounded LLM triage (RAG, case memory, grounding checks) | ⏳ |
+| 3 · Grounded LLM triage (RAG, grounding checks, evaluation ✅; case memory next) | 🚧 |
 | 4 · Guardrails & red teaming | ⏳ |
 | 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ⏳ |
 | 6 · ChatOps war room & reporting (NIS2 / GDPR clocks) | ⏳ |
@@ -117,6 +117,40 @@ INC-0794e275 CRITICAL  score 15  10:31:38-10:32:03  srv-ssh-01, srv-web-01
 Checked in CI against each scenario's ground truth: one incident per story, every attacker
 IP, domain and account recovered, ATT&CK technique recall 14/16, no invalid technique id.
 
+## Grounded triage with a local 7B model
+
+The LLM explains each incident in three narrow, schema-constrained calls: what happened, which
+extra ATT&CK techniques the lines show, and a response plan whose every step cites a runbook
+section. Code then checks every claim: cited log lines must exist, every address, domain, file
+and hash must appear in the data, and every technique the model adds must survive an independent
+verification call ([how it works](docs/llm-triage.md)).
+
+```text
+$ uv run socassist triage -f tests/fixtures/wazuh -i INC-9fab5e7b
+INC-9fab5e7b CRITICAL  true_positive  qwen2.5:7b, 167 s
+├── The incident began with a SQL injection attempt that resulted in a 500 error, followed by a
+│   successful SQL injection that returned a 200 status code. A web shell was then uploaded ...
+├── Hypotheses
+│   ├── [medium] The attacker used a SQL injection to initially compromise the server and then
+│   │   deployed a web shell.  (E1 E2)
+│   └── ...
+├── Proposed response (nothing is executed)
+│   ├── 2. containment Block the IP address 203.0.113.77 at the web application firewall.
+│   │   risk medium · knowledge/runbooks/web-application-compromise.md:27-35
+│   ├── 4. eradication Move the web shell file '/srv/app/uploads/thumb.php' out of the web root
+│   │   directory.  risk low · knowledge/runbooks/web-application-compromise.md:27-35
+│   └── ...
+├── Grounding: kept 13/14 item(s)
+│   └── dropped technique T1105: rejected by the verification call
+└── Cost: 8140 prompt + 1028 completion tokens
+```
+
+Measured with `make eval` against the ground truth: 3/3 incidents classified correctly, no
+invented value in any kept claim, concrete cited plans, 3 to 5 minutes per incident on CPU. The
+honest part: retrieval now offers both techniques the rules miss, and the model picks them, but
+the 7B verifier rejects them too, together with the 6 wrong ones it proposed. Nothing wrong
+reaches the analyst; nothing new either, yet.
+
 ## Quick start
 
 Requirements: [uv](https://docs.astral.sh/uv/) and an Ollama server with `qwen2.5:7b` and
@@ -158,6 +192,11 @@ The rejected first attempt is the point: see below.
 - **Constrained decoding is not validation.** Given a JSON Schema, Ollama enforced the *shape* of
   the answer but still returned `"confidence": 80` for a field bounded to `0..1`. Every answer is
   validated with Pydantic, and the validation errors are fed back to the model for one retry.
+- **Ask a small model for behaviours, not for ids.** Retrieval from raw log lines found none
+  of the missing ATT&CK techniques; retrieval from the model's own "Adversaries may…"
+  sentences found both.
+- **A verifier buys precision with recall.** Every wrong technique was stopped, and so were
+  the right ones: the 7B model quoted the matching sentence and still answered *no*.
 - **Silent truncation is the default.** Ollama drops the *start* of prompts longer than the
   context window, which is exactly where the rules live. The client sets the window explicitly and
   flags any call that fills it.
@@ -165,9 +204,10 @@ The rejected first attempt is the point: see below.
 ## Project layout
 
 ```text
-src/soc_assistant/   config, LLM client, ingest/ detection/ correlation/ intel/, ATT&CK, CLI
+src/soc_assistant/   config, LLM client, ingest/ detection/ correlation/ intel/ knowledge/ triage/, CLI
+knowledge/runbooks/  incident-response runbooks: the RAG corpus (one chunk per section)
 tests/               offline tests (mocked LLM, recorded Wazuh data in tests/fixtures/)
-docs/                user guide, architecture, roadmap, tech stack, ADRs, prototype audit
+docs/                user guide, detection, LLM triage, architecture, roadmap, tech stack, ADRs
 lab/                 Wazuh + monitored targets + telemetry replay (runs on the VM)
 scripts/             operational helpers (SSH tunnel, ...)
 ```

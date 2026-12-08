@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Grounded LLM triage (phase 3, part 1): knowledge base of 8 runbooks (sectioned, with line
+  provenance) and 706 ATT&CK technique descriptions; hybrid retrieval (BM25 + bge-m3 vectors,
+  Reciprocal Rank Fusion, cached embeddings); triage in narrow schema-constrained calls
+  (analysis with ATT&CK-style behaviours used as retrieval queries, mapping among retrieved
+  candidates, independent verification call, plan citing runbook sections); grounding checks in
+  code; `socassist kb build|search`, `socassist triage`, `socassist eval` scored against the
+  scenarios' ground truth; ADR 0006.
+- Logs and warnings go to stderr, so `--json` output can always be piped.
 - Lab (phase 1): hardened Wazuh 4.14.11 single node with an idempotent bootstrap
   (generated credentials, localhost-only ports), two monitored targets with real-time
   file-integrity monitoring, attack-telemetry replay with two scenarios and ground truth,

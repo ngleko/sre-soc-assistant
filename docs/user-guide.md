@@ -95,6 +95,11 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_VIRUSTOTAL_API_KEY` | *(none)* | Enables VirusTotal lookups of external IPs, domains, hashes |
 | `SOCA_ABUSEIPDB_API_KEY` | *(none)* | Enables AbuseIPDB lookups of external IPs |
 | `SOCA_INTEL_MAX_LOOKUPS` | `20` | Maximum external lookups per run |
+| `SOCA_KNOWLEDGE_DIR` | `knowledge` | Folder holding `runbooks/*.md` |
+| `SOCA_DATA_DIR` | `.data` | Local state: embedding cache, evaluation reports (git-ignored) |
+| `SOCA_RETRIEVAL_K` | `6` | Runbook sections offered to the plan |
+| `SOCA_ATTACK_CANDIDATES` | `12` | ATT&CK techniques offered to the mapping call |
+| `SOCA_TRIAGE_VERIFY_TECHNIQUES` | `true` | Check each technique the LLM adds with a second, short call |
 
 One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.
 
@@ -160,6 +165,24 @@ Indicators are shown defanged (`evil[.]example`). An `ATT&CK check:` line means 
 id was replaced (revoked) or dropped (unknown or deprecated).
 How it works and how to tune it: [detection-and-correlation.md](detection-and-correlation.md).
 
+### Triage with the LLM
+
+```bash
+make tunnel                       # Ollama on the VM
+make kb                           # once: embed runbooks + ATT&CK (~5 min, cached in .data/kb/)
+uv run socassist kb search "binary named like a kernel thread" --kind attack
+uv run socassist triage -f tests/fixtures/wazuh --feed lab/intel/lab-feed.csv   # 2-6 min/incident
+uv run socassist triage -f tests/fixtures/wazuh -i INC-0794e275 --json
+make eval                         # every lab incident, scored against the ground truth
+```
+
+Reading a triage: the summary and hypotheses cite log lines by alias (`E3`; `--json` gives the
+alias → event id map); `+ T…` lines are techniques the LLM added **after** verification; each
+plan step names its phase, its risk and the runbook section it follows (`file:lines`). Nothing
+is executed. `Grounding: kept N/M` counts what passed the checks; each dropped item says why. A
+yellow *Summary names values absent from the data* line flags a summary to read with care.
+How it works: [llm-triage.md](llm-triage.md).
+
 ## 7. Testing
 
 ### Test pyramid
@@ -170,7 +193,7 @@ How it works and how to tune it: [detection-and-correlation.md](detection-and-co
 | **Pipeline vs ground truth** | detectors, correlation, and the lab incidents against each scenario's ground truth (entities, ATT&CK recall ≥ 0.8) | No | `make test` | `tests/test_detection_correlation.py`, `tests/test_ingest.py` |
 | **Lab fixtures** | scenarios are well formed and only use documentation addresses; recordings match them | No: recorded Wazuh data in `tests/fixtures/wazuh/` | `make test` | `tests/test_lab_scenarios.py` |
 | **Live** | the real model + server honour our contract (models pulled, valid structured output, multilingual embeddings) | Yes (tunnel) | `make test-live` | `tests/test_live_*.py` |
-| **Scenario / evaluation** ⏳ phases 1–3 | full pipeline on recorded attack scenarios vs. ground truth | recorded or live | `make eval` | `evals/` |
+| **Triage evaluation** | LLM triage of the recorded incidents vs. ground truth: ATT&CK recall and precision, grounding, cost | Yes (tunnel) | `make eval` | `src/soc_assistant/evaluation.py` |
 | **Red team** ⏳ phase 4 | prompt-injection attack success rate | live | `make redteam` | `evals/redteam/` |
 
 Live tests are marked `@pytest.mark.live` and **skip themselves** when Ollama is unreachable, so
@@ -306,6 +329,9 @@ safety net, not working memory.
 | Edited `local_rules.xml` has no effect | the manager copies mounted config only at container creation | `scripts/reload-rules.sh` on the VM |
 | Archived events stopped after recreating the manager | filebeat's config is reset with the container | re-run `scripts/bootstrap.sh` |
 | `IntelError … 429` in the report | external API quota reached | lower `SOCA_INTEL_MAX_LOOKUPS`; results without it are still valid |
+| `No embeddings cached: BM25 only` | `make kb` never ran, or runbooks changed since | `make kb` (only changed sections are re-embedded) |
+| Triage much slower than usual | the VM's 4 CPUs are shared with Wazuh | expected on CPU; triage one incident with `-i` |
+| Many items dropped by grounding | the model named values absent from the logs | expected now and then with a 7B model: the checks are doing their job |
 
 ## 13. Coming with the next phases
 
@@ -313,7 +339,7 @@ safety net, not working memory.
 |---|---|
 | 1 · Lab | ✅ see section 11 |
 | 2 · Detection | ✅ see section 6 and [detection-and-correlation.md](detection-and-correlation.md) |
-| 3 · Triage | building the knowledge index, triaging an incident, reading grounding warnings, `make eval` |
+| 3 · Triage | ✅ see section 6 and [llm-triage.md](llm-triage.md); case memory still to come |
 | 4 · Guardrails | the red-team corpus, `make redteam`, reading the attack success rate |
 | 5 · Agent & HITL | the incident workflow, approval policies, the audit log and how to verify its hash chain |
 | 6 · War room | Mattermost setup, the bot, approving / modifying / investigating from chat, notification clocks, reports |

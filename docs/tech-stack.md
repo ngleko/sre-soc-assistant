@@ -180,14 +180,21 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 
 ## 6. AI: retrieval, agents & guardrails
 
-### RAG (Retrieval-Augmented Generation) ⏳ phase 3
+### RAG (Retrieval-Augmented Generation) ✅
 - **What:** a pattern, not a tool: retrieve relevant trusted documents and put them in the prompt.
-- **Role:** grounds the model's plan in our runbooks and in ATT&CK instead of its memory.
-- **How it works:** documents are split into chunks (by Markdown section), embedded with bge-m3
-  and stored; a query is embedded and the closest chunks are returned. We will combine vector
-  search with **BM25** keyword search (hybrid), which is better on exact strings like `T1110` or
-  `sshd`.
-- **Storage:** ChromaDB or plain NumPy (decided in phase 3, depending on corpus size).
+- **Role:** grounds the model's ATT&CK mapping and response plan in our runbooks and in the
+  official ATT&CK descriptions instead of its memory; every step cites its source section.
+- **How it works:** runbooks are split by Markdown section and ATT&CK by technique (753 chunks),
+  embedded with bge-m3; a query is ranked both by vector similarity and by **BM25** keywords
+  (better on exact strings like `kworkerd` or `3333`), and the two rankings are fused with
+  Reciprocal Rank Fusion. The model first rewrites what it sees as "Adversaries may…" sentences,
+  which retrieve far better than raw log lines ([llm-triage.md](llm-triage.md)).
+- **Storage:** NumPy: 753 × 1024 vectors (3 MB) cached in `.data/kb/` by chunk digest. A vector
+  database would add a service for no gain at this size.
+
+### NumPy ✅
+- **What:** the standard Python library for arrays and linear algebra.
+- **Role:** stores the embeddings and ranks them (one matrix product per query).
 
 ### LangGraph ⏳ phase 5
 - **What:** a library for building agents as **state machines** (graphs of nodes sharing a state).
