@@ -86,6 +86,21 @@ class Settings(BaseSettings):
         default=20, ge=0, description="External lookups per run (free API quotas are small)."
     )
 
+    # --- Knowledge & triage -------------------------------------------------------------
+    knowledge_dir: Path = Field(
+        default=Path("knowledge"), description="Runbooks (knowledge/runbooks/*.md)."
+    )
+    data_dir: Path = Field(
+        default=Path(".data"), description="Local state: embedding cache, case memory."
+    )
+    retrieval_k: int = Field(default=6, ge=1, le=20, description="Runbook chunks per plan.")
+    attack_candidates: int = Field(
+        default=12, ge=1, le=40, description="Techniques offered to the LLM for mapping."
+    )
+    triage_verify_techniques: bool = Field(
+        default=True, description="Check each technique the LLM adds with a second, short call."
+    )
+
     # --- Logging --------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 

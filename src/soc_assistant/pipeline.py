@@ -1,0 +1,58 @@
+"""Events -> signals -> incidents (-> threat intelligence): the deterministic part, in one place."""
+
+from __future__ import annotations
+
+from collections.abc import Sequence
+from datetime import timedelta
+from pathlib import Path
+
+from pydantic import BaseModel, ConfigDict
+
+from soc_assistant.config import Settings
+from soc_assistant.correlation import Incident, correlate
+from soc_assistant.detection import build_signals
+from soc_assistant.detection.signals import Signal
+from soc_assistant.ingest import Event
+from soc_assistant.intel.enrich import EnrichmentReport, enrich, providers_from_settings
+
+
+class Detection(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    events: list[Event]
+    signals: list[Signal]
+    incidents: list[Incident]
+    intel: EnrichmentReport | None = None
+
+    @property
+    def events_by_id(self) -> dict[str, Event]:
+        return {e.id: e for e in self.events}
+
+
+def detect(
+    events: list[Event],
+    settings: Settings,
+    feeds: Sequence[Path] = (),
+    intel: bool = True,
+) -> Detection:
+    signals = build_signals(
+        events,
+        settings.min_alert_level,
+        honeytoken_users=settings.honeytoken_users,
+        honeytoken_files=settings.honeytoken_files,
+    )
+    incidents = correlate(
+        signals,
+        entity_window=timedelta(hours=settings.entity_window_h),
+        host_gap=timedelta(minutes=settings.host_gap_min),
+    )
+    report = None
+    if intel:
+        if feeds:
+            settings = settings.model_copy(update={"intel_feeds": [*settings.intel_feeds, *feeds]})
+        providers = providers_from_settings(settings)
+        if providers:
+            incidents, report = enrich(
+                incidents, providers, max_external=settings.intel_max_lookups
+            )
+    return Detection(events=events, signals=signals, incidents=incidents, intel=report)

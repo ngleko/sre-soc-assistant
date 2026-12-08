@@ -62,3 +62,67 @@ def test_incidents_report_ingest_errors(tmp_path: Path) -> None:
     result = runner.invoke(app, ["incidents", "-f", str(tmp_path)])
     assert result.exit_code == 1
     assert "Cannot read events" in result.output
+
+
+class _RepeatingLLM:
+    """Stands in for OllamaClient: the same scripted answer for every call of a schema."""
+
+    def __init__(self, *_: object) -> None:
+        from soc_assistant.triage.schemas import TechniqueCheck
+        from tests.test_triage import TRANSFER, scripted
+
+        script = scripted(TechniqueCheck(matching_sentence=TRANSFER, shows_technique=True))
+        self.answers = {schema: values[0] for schema, values in script.answers.items()}
+
+    def structured(self, messages, schema, **_):  # type: ignore[no-untyped-def]
+        from soc_assistant.llm import LLMUsage, StructuredResult
+
+        return StructuredResult(
+            value=self.answers[schema], attempts=1, usage=LLMUsage(prompt_tokens=7), model="fake"
+        )
+
+    def __enter__(self):  # type: ignore[no-untyped-def]
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        return None
+
+
+def _offline(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    monkeypatch.setenv("SOCA_DATA_DIR", str(tmp_path))  # no embeddings: BM25 only, no network
+    monkeypatch.setattr("soc_assistant.cli.OllamaClient", _RepeatingLLM)
+    get_settings.cache_clear()
+
+
+def test_kb_search_bm25_offline(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    _offline(monkeypatch, tmp_path)
+    result = runner.invoke(app, ["kb", "search", "decoy credentials file", "--kind", "runbook"])
+    get_settings.cache_clear()
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert "BM25 only" in text
+    assert "honeytoken" in text
+
+
+def test_triage_and_eval_commands(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    _offline(monkeypatch, tmp_path)
+    shown = runner.invoke(app, ["triage", "-f", "tests/fixtures/wazuh", "-i", "nope"])
+    assert shown.exit_code == 1
+    listed = json.loads(
+        runner.invoke(app, ["incidents", "-f", "tests/fixtures/wazuh", "--json"]).output
+    )
+    target = next(i["id"] for i in listed if len(i["hosts"]) == 2)
+    shown = runner.invoke(app, ["triage", "-f", "tests/fixtures/wazuh", "-i", target])
+    text = " ".join(shown.output.split())
+    assert shown.exit_code == 0, shown.output
+    assert "Proposed response (nothing is executed)" in text
+    assert "Grounding: kept" in text
+    as_json = runner.invoke(app, ["triage", "-f", "tests/fixtures/wazuh", "-i", target, "--json"])
+    assert json.loads(as_json.stdout)[0]["incident_id"] == target
+    report = tmp_path / "eval.json"
+    evaluated = runner.invoke(app, ["eval", "--out", str(report)])
+    get_settings.cache_clear()
+    assert evaluated.exit_code == 0, evaluated.output
+    data = json.loads(report.read_text())
+    assert data["summary"]["incidents"] == 3
+    assert data["summary"]["expected"] == 16

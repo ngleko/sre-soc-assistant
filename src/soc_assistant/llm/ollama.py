@@ -174,11 +174,14 @@ class OllamaClient:
         *,
         max_retries: int | None = None,
         num_ctx: int | None = None,
+        json_schema: dict[str, Any] | None = None,
     ) -> StructuredResult[T]:
         """Ask for an answer matching ``schema``; on failure, feed the error back and retry.
 
         Constrained decoding guarantees the JSON *shape*; Pydantic still enforces what a
         schema cannot express to Ollama (custom validators, cross-field rules).
+        ``json_schema`` replaces the schema sent to Ollama, e.g. to add per-request ``enum``
+        lists (the event aliases of *this* incident) to a static model.
         """
         retries = self.settings.structured_max_retries if max_retries is None else max_retries
         history = list(messages)
@@ -186,7 +189,9 @@ class OllamaClient:
         usage = LLMUsage()
         model_name = self.settings.llm_model
         for _attempt in range(retries + 1):
-            response = self.chat(history, json_schema=schema.model_json_schema(), num_ctx=num_ctx)
+            response = self.chat(
+                history, json_schema=json_schema or schema.model_json_schema(), num_ctx=num_ctx
+            )
             usage = usage + response.usage
             model_name = response.model
             raw_attempts.append(response.content)

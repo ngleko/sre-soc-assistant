@@ -1,4 +1,4 @@
-.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync
+.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync kb eval
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -37,3 +37,9 @@ lab-sync:  ## Copy lab/ to the VM (secrets, certificates and runtime data are ne
 
 doctor:  ## Check the LLM backend end to end
 	uv run socassist doctor --probe
+
+kb:  ## Embed runbooks + ATT&CK for hybrid retrieval (needs the tunnel; ~5 min once, cached)
+	uv run socassist kb build
+
+eval:  ## Triage the recorded incidents with the LLM and score them against the ground truth
+	uv run socassist eval --feed lab/intel/lab-feed.csv --out .data/eval/latest.json

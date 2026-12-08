@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import time
-from datetime import timedelta
 from pathlib import Path
 from typing import Annotated, Literal
 
@@ -17,16 +16,21 @@ from rich.tree import Tree
 
 from soc_assistant import __version__
 from soc_assistant.config import Settings, get_settings
-from soc_assistant.correlation import Incident, correlate
-from soc_assistant.detection import build_signals
+from soc_assistant.correlation import Incident
+from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
 from soc_assistant.ingest import EntityKind, Event, IngestError, WazuhIndexer, load_fixtures
 from soc_assistant.intel import defang
-from soc_assistant.intel.enrich import EnrichmentReport, enrich, providers_from_settings
+from soc_assistant.knowledge import ChunkKind, knowledge_base
 from soc_assistant.llm import ChatMessage, LLMError, OllamaClient
 from soc_assistant.logging import configure_logging
+from soc_assistant.pipeline import Detection, detect
+from soc_assistant.triage import Triage, Triager
 
 app = typer.Typer(help="SRE/SOC incident-response assistant.", no_args_is_help=True)
+kb_app = typer.Typer(help="Knowledge base: runbooks + ATT&CK, hybrid retrieval.")
+app.add_typer(kb_app, name="kb")
 console = Console()
+err = Console(stderr=True)  # warnings and progress: stdout stays clean for --json
 
 
 class _Probe(BaseModel):
@@ -114,6 +118,22 @@ def _load_events(settings: Settings, fixtures: Path | None, since: str, until: s
         return indexer.fetch(since, until)
 
 
+def _detect(
+    settings: Settings,
+    fixtures: Path | None,
+    since: str,
+    until: str,
+    feed: list[Path] | None,
+    intel: bool,
+) -> Detection:
+    try:
+        events = _load_events(settings, fixtures, since, until)
+    except IngestError as exc:
+        console.print(Text(f"Cannot read events: {exc}", style="red"))
+        raise typer.Exit(1) from exc
+    return detect(events, settings, feeds=feed or (), intel=intel)
+
+
 def _incident_tree(incident: Incident) -> Tree:
     # Log-derived text is attacker-controlled: always rendered as plain Text, never as markup.
     title = Text.assemble(
@@ -180,29 +200,8 @@ def incidents(
 ) -> None:
     """Group Wazuh alerts and behavioural detections into incidents (no LLM involved)."""
     settings = get_settings()
-    try:
-        events = _load_events(settings, fixtures, since, until)
-    except IngestError as exc:
-        console.print(Text(f"Cannot read events: {exc}", style="red"))
-        raise typer.Exit(1) from exc
-    signals = build_signals(
-        events,
-        settings.min_alert_level,
-        honeytoken_users=settings.honeytoken_users,
-        honeytoken_files=settings.honeytoken_files,
-    )
-    found = correlate(
-        signals,
-        entity_window=timedelta(hours=settings.entity_window_h),
-        host_gap=timedelta(minutes=settings.host_gap_min),
-    )
-    report: EnrichmentReport | None = None
-    if intel:
-        if feed:
-            settings = settings.model_copy(update={"intel_feeds": [*settings.intel_feeds, *feed]})
-        providers = providers_from_settings(settings)
-        if providers:
-            found, report = enrich(found, providers, max_external=settings.intel_max_lookups)
+    result = _detect(settings, fixtures, since, until, feed, intel)
+    events, signals, found, report = result.events, result.signals, result.incidents, result.intel
     if as_json:
         print(json.dumps([i.model_dump(mode="json") for i in found], indent=2))
         return
@@ -242,3 +241,242 @@ def incidents(
     if detail:
         for incident in found:
             console.print(_incident_tree(incident))
+
+
+# ---------------------------------------------------------------------- knowledge base
+@kb_app.command("build")
+def kb_build() -> None:
+    """Embed the runbooks and ATT&CK techniques with the embedding model (cached; minutes)."""
+    settings = get_settings()
+    start = time.perf_counter()
+    with OllamaClient(settings) as client:
+        try:
+            kb = knowledge_base(settings, client, build=True)
+        except LLMError as exc:
+            console.print(Text(f"Cannot embed: {exc}", style="red"))
+            raise typer.Exit(1) from exc
+    runbooks = sum(c.kind is ChunkKind.RUNBOOK for c in kb.chunks)
+    console.print(
+        f"{len(kb.chunks)} chunks ({runbooks} runbook sections, {len(kb.chunks) - runbooks} "
+        f"ATT&CK techniques), retrieval: [bold]{kb.mode}[/], {time.perf_counter() - start:.0f} s"
+    )
+
+
+@kb_app.command("search")
+def kb_search(
+    query: str,
+    k: Annotated[int, typer.Option("-k", help="Results.")] = 5,
+    kind: Annotated[ChunkKind | None, typer.Option(help="runbook or attack.")] = None,
+    mode: Annotated[
+        Literal["hybrid", "bm25", "vector"], typer.Option(help="Ranking to use.")
+    ] = "hybrid",
+) -> None:
+    """Search the knowledge base and show why each result ranks where it does."""
+    settings = get_settings()
+    with OllamaClient(settings) as client:
+        kb = knowledge_base(settings, client)
+        if mode != "bm25" and kb.mode == "bm25":
+            err.print("[yellow]No embeddings cached: BM25 only (run `socassist kb build`).[/]")
+        hits = kb.search(query, k, kind, mode)
+    table = Table(show_lines=True)
+    for column in ("Chunk", "Score", "BM25 rank", "Vector rank", "Source"):
+        table.add_column(column)
+    for hit in hits:
+        table.add_row(
+            Text(f"{hit.chunk.id}\n{hit.chunk.title}"),
+            f"{hit.score:.4f}",
+            str(hit.bm25_rank or "-"),
+            str(hit.vector_rank or "-"),
+            Text(hit.chunk.source),
+        )
+    console.print(table)
+
+
+# ---------------------------------------------------------------------- triage
+def _triage_all(
+    settings: Settings, result: Detection, only: str | None
+) -> list[tuple[Incident, Triage]]:
+    chosen = [i for i in result.incidents if only is None or i.id == only]
+    if not chosen:
+        console.print(Text(f"No incident {only}", style="red"))
+        raise typer.Exit(1)
+    events = result.events_by_id
+    out = []
+    with OllamaClient(settings) as client:
+        kb = knowledge_base(settings, client)
+        if kb.mode == "bm25":
+            err.print("[yellow]No embeddings cached: BM25 only (run `socassist kb build`).[/]")
+        triager = Triager(client, kb, settings)
+        for incident in chosen:
+            with err.status(f"Triaging {incident.id} with {settings.llm_model}…"):
+                try:
+                    out.append((incident, triager.triage(incident, events)))
+                except LLMError as exc:
+                    console.print(Text(f"{incident.id}: {exc}", style="red"))
+                    raise typer.Exit(1) from exc
+    return out
+
+
+def _triage_tree(incident: Incident, triage: Triage) -> Tree:
+    # Everything the model wrote is shown as plain Text: it may echo attacker-controlled strings.
+    tree = Tree(
+        Text.assemble(
+            (f"{incident.id} ", "bold"),
+            (incident.severity.upper(), _SEVERITY_STYLE.get(incident.severity, "")),
+            f"  {triage.classification}  ",
+            (f"{triage.model}, {triage.seconds:.0f} s", "dim"),
+        )
+    )
+    tree.add(Text(triage.summary))
+    if triage.grounding.summary_unverified:
+        unverified = ", ".join(triage.grounding.summary_unverified)
+        tree.add(Text(f"Summary names values absent from the data: {unverified}", style="yellow"))
+    hypotheses = tree.add(Text("Hypotheses", style="bold"))
+    for h in triage.hypotheses:
+        hypotheses.add(Text(f"[{h.confidence}] {h.statement}  ({' '.join(h.evidence)})"))
+    techniques = tree.add(
+        Text(f"ATT&CK: {len(triage.techniques_rules)} from rules", style="bold cyan")
+    )
+    for t in triage.techniques_llm:
+        techniques.add(
+            Text.assemble(
+                ("+ ", "green"),
+                f"{t.id} {t.name}: {t.rationale}  ",
+                (f"({' '.join(t.evidence)})", "dim"),
+            )
+        )
+    plan = tree.add(Text("Proposed response (nothing is executed)", style="bold"))
+    for n, step in enumerate(triage.plan, start=1):
+        plan.add(
+            Text.assemble(
+                f"{n}. ",
+                (f"{step.phase:<11} ", "magenta"),
+                f"{step.action}  ",
+                (f"risk {step.risk} · {step.source_ref}", "dim"),
+            )
+        )
+    g = triage.grounding
+    check = tree.add(
+        Text(
+            f"Grounding: kept {g.checked - len(g.dropped)}/{g.checked} item(s)",
+            style="green" if not g.dropped else "yellow",
+        )
+    )
+    for issue in g.dropped:
+        check.add(Text(f"dropped {issue.item}: {issue.problem}", style="dim"))
+    u = triage.usage
+    tree.add(
+        Text(
+            f"Cost: {u.prompt_tokens} prompt + {u.completion_tokens} completion tokens",
+            style="dim",
+        )
+    )
+    return tree
+
+
+@app.command()
+def triage(
+    fixtures: Annotated[
+        Path | None,
+        typer.Option("--fixtures", "-f", help="Read recorded Wazuh data, not the live indexer."),
+    ] = None,
+    since: Annotated[str, typer.Option(help="Window start (date math or ISO 8601).")] = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+    incident: Annotated[
+        str | None, typer.Option("--incident", "-i", help="Only this incident id.")
+    ] = None,
+    feed: Annotated[
+        list[Path] | None,
+        typer.Option("--feed", help="Extra local threat-intel CSV feed (repeatable)."),
+    ] = None,
+    as_json: Annotated[bool, typer.Option("--json", help="Print triage results as JSON.")] = False,
+) -> None:
+    """Explain incidents with the LLM: summary, hypotheses, ATT&CK, cited response plan."""
+    settings = get_settings()
+    result = _detect(settings, fixtures, since, until, feed, intel=True)
+    triaged = _triage_all(settings, result, incident)
+    if as_json:
+        print(json.dumps([t.model_dump(mode="json") for _, t in triaged], indent=2))
+        return
+    for inc, tri in triaged:
+        console.print(_triage_tree(inc, tri))
+
+
+@app.command("eval")
+def evaluate(
+    fixtures: Annotated[Path, typer.Option("--fixtures", "-f", help="Recorded Wazuh data.")] = Path(
+        "tests/fixtures/wazuh"
+    ),
+    scenarios: Annotated[
+        Path, typer.Option(help="Replay scenarios holding the ground truth.")
+    ] = Path("lab/replay/scenarios"),
+    feed: Annotated[
+        list[Path] | None,
+        typer.Option("--feed", help="Extra local threat-intel CSV feed (repeatable)."),
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Also write scores and triage results as JSON.")
+    ] = None,
+) -> None:
+    """Triage every recorded incident and score it against the scenarios' ground truth."""
+    settings = get_settings()
+    truths = load_ground_truth(scenarios)
+    result = _detect(settings, fixtures, "now-24h", "now", feed, intel=True)
+    triaged = _triage_all(settings, result, None)
+    scores = [score(i, t, truths) for i, t in triaged]
+    table = Table(title=f"Triage evaluation ({settings.llm_model})", show_lines=True)
+    for column in (
+        "Incident",
+        "Scenarios",
+        "ATT&CK recall\nrules → +LLM",
+        "LLM added\nright / wrong",
+        "Missed\n(offered?)",
+        "Class",
+        "Grounding\nkept",
+        "Plan",
+        "Time",
+    ):
+        table.add_column(column)
+    for s in scores:
+        table.add_row(*_score_row(s))
+    console.print(table)
+    total = EvalSummary.of(scores)
+    console.print(
+        f"Techniques: rules {total.found_rules}/{total.expected} -> with LLM "
+        f"{total.found_triage}/{total.expected}; LLM added {total.llm_correct} right, "
+        f"{total.llm_wrong} wrong; classification {total.classification_ok}/{total.incidents}; "
+        f"grounding kept {total.kept}/{total.checked}; {total.seconds:.0f} s"
+    )
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(
+            json.dumps(
+                {
+                    "model": settings.llm_model,
+                    "summary": total.model_dump(),
+                    "scores": [s.model_dump() for s in scores],
+                    "triage": [t.model_dump(mode="json") for _, t in triaged],
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        console.print(f"Written to {out}")
+
+
+def _score_row(s: IncidentScore) -> list[str | Text]:
+    missed = [f"{t}{' (offered)' if t in s.offered else ''}" for t in s.missed]
+    return [
+        s.incident_id,
+        Text("\n".join(s.scenarios)),
+        f"{s.recall_rules:.0%} → {s.recall_triage:.0%}",
+        Text(f"{' '.join(s.llm_correct) or '-'}\n{' '.join(s.llm_wrong) or '-'}"),
+        Text("\n".join(missed) or "-"),
+        Text(
+            s.classification,
+            style="green" if s.classification == s.expected_classification else "red",
+        ),
+        f"{s.kept}/{s.checked}",
+        str(s.plan_steps),
+        f"{s.seconds:.0f} s",
+    ]
