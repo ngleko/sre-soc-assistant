@@ -376,3 +376,17 @@ def test_candidates_mix_runbook_links_and_behaviour_matches() -> None:
     assert "T1105" in offered  # retrieved for the behaviour
     assert not set(offered) & set(incident.techniques)  # never re-offer what rules found
     assert len(offered) <= 6
+
+
+def test_variants_of_rule_techniques_are_not_offered() -> None:
+    incident = honeytoken_incident()  # rules found T1552.001 (credentials in files)
+    assert "T1552.001" in incident.techniques
+    behaviour = Behaviour(
+        description="Adversaries may search for credentials in container APIs and files",
+        evidence=["E3"],
+    )
+    default = Triager(FakeLLM({}), kb(), Settings(_env_file=None)).candidates(incident, [behaviour])
+    assert not [t for t in default if t.split(".")[0] == "T1552"]
+    allowed = Settings(_env_file=None, triage_offer_rule_variants=True)
+    with_variants = Triager(FakeLLM({}), kb(), allowed).candidates(incident, [behaviour])
+    assert [t for t in with_variants if t.startswith("T1552.") and t != "T1552.001"]

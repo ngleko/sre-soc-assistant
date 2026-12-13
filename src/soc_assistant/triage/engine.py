@@ -54,6 +54,11 @@ T = TypeVar("T", bound=BaseModel)
 _SEVERITY_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 
 
+def _family(technique_id: str) -> str:
+    """T1053.003 -> T1053: the parent technique, shared by all its sub-techniques."""
+    return technique_id.split(".", 1)[0]
+
+
 SYSTEM = """You are a SOC analyst assistant. You analyse ONE security incident that \
 deterministic detection rules have already built from logs.
 Rules:
@@ -241,10 +246,21 @@ class Triager:
           incident (a small knowledge graph: experts listed what usually comes with each kind of
           attack, analysts what a similar incident involved), at most a third of the offer;
         * per behaviour, the best ATT&CK matches, taken in turns so every behaviour counts.
+
+        Techniques the rules found are never offered again, and by default neither are their
+        variants (same parent): the model is here to find what the rules miss, and the variants
+        it picked next to a rule's technique were almost always wrong.
         """
         known = set(incident.techniques)
+        families = {_family(t) for t in known}
+
+        def new(tid: str) -> bool:
+            if tid in known:
+                return False
+            return self.settings.triage_offer_rule_variants or _family(tid) not in families
+
         limit = self.settings.attack_candidates
-        counts = Counter(t for c in linked for t in c.techniques if t not in known)
+        counts = Counter(t for c in linked for t in c.techniques if new(t))
         offered: dict[str, None] = dict.fromkeys(t for t, _ in counts.most_common(limit // 3))
         per_query = [
             [h.chunk.techniques[0] for h in self.kb.search(b.description, 5, ChunkKind.ATTACK)]
@@ -252,7 +268,7 @@ class Triager:
         ]
         for rank in zip_longest(*per_query):
             for tid in rank:
-                if tid and tid not in known:
+                if tid and new(tid):
                     offered[tid] = None
         return list(offered)[:limit]
 

@@ -122,6 +122,12 @@ class Settings(BaseSettings):
     triage_verify_techniques: bool = Field(
         default=True, description="Check each technique the LLM adds with a second, short call."
     )
+    triage_offer_rule_variants: bool = Field(
+        default=False,
+        description="Also offer the LLM other sub-techniques (and the parent) of techniques the "
+        "rules already found. Off: in the evaluations those variants were almost always wrong "
+        "(T1560.002 next to T1560.001, T1053.007 next to T1053.003).",
+    )
     triage_dismiss_max_severity: Literal["low", "medium", "high", "critical"] = Field(
         default="medium",
         description="Highest rule-based severity the LLM may dismiss as a false positive. Above "
