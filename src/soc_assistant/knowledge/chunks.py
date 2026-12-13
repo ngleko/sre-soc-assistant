@@ -18,6 +18,7 @@ from soc_assistant.attack import catalogue
 class ChunkKind(StrEnum):
     RUNBOOK = "runbook"
     ATTACK = "attack"
+    CASE = "case"  # a resolved past incident (case memory), never stored in the index
 
 
 class Chunk(BaseModel):

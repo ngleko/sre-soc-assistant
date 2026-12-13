@@ -97,6 +97,9 @@ class Settings(BaseSettings):
     attack_candidates: int = Field(
         default=12, ge=1, le=40, description="Techniques offered to the LLM for mapping."
     )
+    similar_cases: int = Field(
+        default=2, ge=0, le=5, description="Resolved past cases offered to the plan."
+    )
     triage_verify_techniques: bool = Field(
         default=True, description="Check each technique the LLM adds with a second, short call."
     )

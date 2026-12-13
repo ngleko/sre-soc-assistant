@@ -15,6 +15,7 @@ from rich.text import Text
 from rich.tree import Tree
 
 from soc_assistant import __version__
+from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.config import Settings, get_settings
 from soc_assistant.correlation import Incident
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
@@ -29,6 +30,8 @@ from soc_assistant.triage import Triage, Triager
 app = typer.Typer(help="SRE/SOC incident-response assistant.", no_args_is_help=True)
 kb_app = typer.Typer(help="Knowledge base: runbooks + ATT&CK, hybrid retrieval.")
 app.add_typer(kb_app, name="kb")
+case_app = typer.Typer(help="Case memory: triaged incidents and how analysts resolved them.")
+app.add_typer(case_app, name="case")
 console = Console()
 err = Console(stderr=True)  # warnings and progress: stdout stays clean for --json
 
@@ -293,8 +296,12 @@ def kb_search(
 
 
 # ---------------------------------------------------------------------- triage
+def _case_store(settings: Settings) -> CaseStore:
+    return CaseStore(settings.knowledge_dir / "cases", settings.data_dir / "cases.jsonl")
+
+
 def _triage_all(
-    settings: Settings, result: Detection, only: str | None
+    settings: Settings, result: Detection, only: str | None, save: bool = False
 ) -> list[tuple[Incident, Triage]]:
     chosen = [i for i in result.incidents if only is None or i.id == only]
     if not chosen:
@@ -306,14 +313,21 @@ def _triage_all(
         kb = knowledge_base(settings, client)
         if kb.mode == "bm25":
             err.print("[yellow]No embeddings cached: BM25 only (run `socassist kb build`).[/]")
-        triager = Triager(client, kb, settings)
+        store = _case_store(settings)
+        triager = Triager(client, kb, settings, store.all())
         for incident in chosen:
             with err.status(f"Triaging {incident.id} with {settings.llm_model}…"):
                 try:
-                    out.append((incident, triager.triage(incident, events)))
+                    triaged = triager.triage(incident, events)
+                    out.append((incident, triaged))
                 except LLMError as exc:
                     console.print(Text(f"{incident.id}: {exc}", style="red"))
                     raise typer.Exit(1) from exc
+            existing = store.get(case_id_for(incident.id))
+            if save and (existing is None or existing.status == "open"):
+                store.save(
+                    open_case(incident, triaged.summary, triaged.classification, triaged.techniques)
+                )
     return out
 
 
@@ -345,6 +359,15 @@ def _triage_tree(incident: Incident, triage: Triage) -> Tree:
                 (f"({' '.join(t.evidence)})", "dim"),
             )
         )
+    if triage.similar_cases:
+        past = tree.add(Text("Similar resolved cases", style="bold"))
+        for match in triage.similar_cases:
+            past.add(
+                Text.assemble(
+                    f"{match.id} {match.title}  ",
+                    (f"{match.score:.2f}: {'; '.join(match.reasons)}", "dim"),
+                )
+            )
     plan = tree.add(Text("Proposed response (nothing is executed)", style="bold"))
     for n, step in enumerate(triage.plan, start=1):
         plan.add(
@@ -390,11 +413,14 @@ def triage(
         typer.Option("--feed", help="Extra local threat-intel CSV feed (repeatable)."),
     ] = None,
     as_json: Annotated[bool, typer.Option("--json", help="Print triage results as JSON.")] = False,
+    save: Annotated[
+        bool, typer.Option("--save/--no-save", help="Record each triage as an open case.")
+    ] = True,
 ) -> None:
     """Explain incidents with the LLM: summary, hypotheses, ATT&CK, cited response plan."""
     settings = get_settings()
     result = _detect(settings, fixtures, since, until, feed, intel=True)
-    triaged = _triage_all(settings, result, incident)
+    triaged = _triage_all(settings, result, incident, save=save)
     if as_json:
         print(json.dumps([t.model_dump(mode="json") for _, t in triaged], indent=2))
         return
@@ -480,3 +506,59 @@ def _score_row(s: IncidentScore) -> list[str | Text]:
         str(s.plan_steps),
         f"{s.seconds:.0f} s",
     ]
+
+
+# ---------------------------------------------------------------------- case memory
+@case_app.command("list")
+def case_list() -> None:
+    """List the cases: shipped with the knowledge base, and saved by `socassist triage`."""
+    table = Table(show_lines=False)
+    for column in ("Case", "Status", "Opened", "Class", "Hosts", "Title"):
+        table.add_column(column, no_wrap=column in ("Case", "Status"))
+    for case in _case_store(get_settings()).all():
+        table.add_row(
+            case.id,
+            Text(case.status, style="green" if case.status == "closed" else "yellow"),
+            f"{case.opened:%Y-%m-%d %H:%M}",
+            case.classification,
+            Text(", ".join(case.hosts)),
+            Text(case.title),
+        )
+    console.print(table)
+
+
+@case_app.command("show")
+def case_show(case_id: str) -> None:
+    """Print one case."""
+    case = _case_store(get_settings()).get(case_id)
+    if case is None:
+        console.print(Text(f"No case {case_id}", style="red"))
+        raise typer.Exit(1)
+    console.print(Text(case.to_chunk().source, style="dim"))
+    console.print(Text(case.text()))
+
+
+@case_app.command("close")
+def case_close(
+    case_id: str,
+    root_cause: Annotated[str, typer.Option(help="What made the incident possible.")],
+    resolution: Annotated[str, typer.Option(help="What was done to resolve it.")],
+    lessons: Annotated[str, typer.Option(help="What to do differently next time.")] = "",
+    classification: Annotated[
+        Literal["true_positive", "false_positive", "undetermined"] | None,
+        typer.Option(help="Final classification, if it differs from the triage."),
+    ] = None,
+) -> None:
+    """Close a case with what an analyst confirmed: future triages will learn from it."""
+    try:
+        case = _case_store(get_settings()).close(
+            case_id,
+            root_cause=root_cause,
+            resolution=resolution,
+            lessons=lessons,
+            classification=classification,
+        )
+    except (KeyError, ValueError) as exc:
+        console.print(Text(f"Cannot close {case_id}: {exc}", style="red"))
+        raise typer.Exit(1) from exc
+    console.print(f"{case.id} closed; it will be offered to similar future triages.")

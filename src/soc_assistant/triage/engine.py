@@ -21,10 +21,11 @@ from typing import Any, Protocol, TypeVar
 from pydantic import BaseModel, ConfigDict, Field
 
 from soc_assistant.attack import catalogue
+from soc_assistant.cases import Case, similar_cases
 from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident
 from soc_assistant.ingest import Event
-from soc_assistant.knowledge import ChunkKind, Hit, KnowledgeBase
+from soc_assistant.knowledge import Chunk, ChunkKind, Hit, KnowledgeBase
 from soc_assistant.llm import ChatMessage, LLMUsage, StructuredResult
 from soc_assistant.triage.brief import UNTRUSTED_CLOSE, UNTRUSTED_OPEN, Brief, build_brief
 from soc_assistant.triage.grounding import (
@@ -103,6 +104,10 @@ Incident summary: {summary}
 Runbook sections (cite the id in brackets as the source of each step):
 {runbooks}
 
+Similar past cases, resolved by analysts (cite the id in brackets when a step follows what \
+was done there; a past case is not this incident, never copy its hosts or addresses):
+{cases}
+
 Write 4 to 8 steps ordered triage, containment, eradication, recovery. Each step: the phase, \
 one concrete action naming the host, account, address or file of THIS incident, the source \
 runbook section, the evidence aliases that motivate it, and the risk of the action itself \
@@ -135,6 +140,15 @@ class PlannedStep(Step):
     source_ref: str = Field(description="Where the cited runbook section can be read.")
 
 
+class CaseMatch(BaseModel):
+    model_config = ConfigDict(frozen=True)
+
+    id: str
+    title: str
+    score: float
+    reasons: list[str]
+
+
 class Triage(BaseModel):
     """The assistant's proposal for one incident, with its provenance and its cost."""
 
@@ -149,6 +163,9 @@ class Triage(BaseModel):
     candidates: list[str] = Field(description="Technique ids offered to the model.")
     plan: list[PlannedStep]
     retrieved: list[str] = Field(description="Runbook sections offered for the plan.")
+    similar_cases: list[CaseMatch] = Field(
+        default_factory=list, description="Resolved past cases offered for the plan."
+    )
     aliases: dict[str, str]
     grounding: Grounding
     usage: LLMUsage
@@ -160,10 +177,17 @@ class Triage(BaseModel):
 
 
 class Triager:
-    def __init__(self, llm: StructuredLLM, kb: KnowledgeBase, settings: Settings) -> None:
+    def __init__(
+        self,
+        llm: StructuredLLM,
+        kb: KnowledgeBase,
+        settings: Settings,
+        cases: Sequence[Case] = (),
+    ) -> None:
         self.llm = llm
         self.kb = kb
         self.settings = settings
+        self.cases = list(cases)
 
     # ------------------------------------------------------------------ plumbing
     def _ask(
@@ -177,19 +201,19 @@ class Triager:
         return self.llm.structured(messages, schema, json_schema=constrained_schema(schema, enums))
 
     def candidates(
-        self, incident: Incident, behaviours: list[Behaviour], runbooks: Sequence[Hit] = ()
+        self, incident: Incident, behaviours: list[Behaviour], linked: Sequence[Chunk] = ()
     ) -> list[str]:
         """Techniques to offer, from two retrieval paths:
 
-        * the techniques linked to the runbook sections retrieved for this incident (a small
-          knowledge graph: experts listed what usually comes with each kind of attack), at
-          most a third of the offer;
+        * the techniques linked to the runbook sections and past cases retrieved for this
+          incident (a small knowledge graph: experts listed what usually comes with each kind of
+          attack, analysts what a similar incident involved), at most a third of the offer;
         * per behaviour, the best ATT&CK matches, taken in turns so every behaviour counts.
         """
         known = set(incident.techniques)
         limit = self.settings.attack_candidates
-        linked = Counter(t for h in runbooks for t in h.chunk.techniques if t not in known)
-        offered: dict[str, None] = dict.fromkeys(t for t, _ in linked.most_common(limit // 3))
+        counts = Counter(t for c in linked for t in c.techniques if t not in known)
+        offered: dict[str, None] = dict.fromkeys(t for t, _ in counts.most_common(limit // 3))
         per_query = [
             [h.chunk.techniques[0] for h in self.kb.search(b.description, 5, ChunkKind.ATTACK)]
             for b in behaviours
@@ -234,7 +258,9 @@ class Triager:
 
         # 2. mapping, among retrieved candidates only
         hits = self.runbooks(analysis)
-        candidates = self.candidates(incident, behaviours, hits)
+        matches = similar_cases(incident, self.cases, k=self.settings.similar_cases)
+        past = [m.case.to_chunk() for m in matches]
+        candidates = self.candidates(incident, behaviours, [*(h.chunk for h in hits), *past])
         chosen: list[TriagedTechnique] = []
         if candidates:
             listing = "\n".join(
@@ -282,12 +308,13 @@ class Triager:
                 )
 
         # 3. plan, citing retrieved runbook sections
-        sections = {h.chunk.id: h.chunk for h in hits}
+        sections = {c.id: c for c in [*(h.chunk for h in hits), *past]}
         third = self._ask(
             brief,
             PLAN_TASK.format(
                 summary=analysis.summary,
                 runbooks="\n\n".join(h.chunk.render(900) for h in hits),
+                cases="\n\n".join(c.render(900) for c in past) or "none",
             ),
             Plan,
             {"source": list(sections), "evidence": aliases},
@@ -303,9 +330,9 @@ class Triager:
             elif step.action.strip().lower() in seen:
                 problem = "duplicate"
             else:
-                problem = _problem(
-                    step.action, step.evidence, aliases, brief, IOC_KINDS, chunk.text.lower()
-                )
+                # A runbook's generic values may be reused; a past case's addresses never.
+                extra = chunk.text.lower() if chunk.kind is ChunkKind.RUNBOOK else ""
+                problem = _problem(step.action, step.evidence, aliases, brief, IOC_KINDS, extra)
             if problem or chunk is None:
                 grounding.dropped.append(GroundingIssue(item=f"step {n}", problem=problem))
                 continue
@@ -323,7 +350,11 @@ class Triager:
             techniques_llm=chosen,
             candidates=candidates,
             plan=plan,
-            retrieved=list(sections),
+            retrieved=[h.chunk.id for h in hits],
+            similar_cases=[
+                CaseMatch(id=m.case.id, title=m.case.title, score=m.score, reasons=m.reasons)
+                for m in matches
+            ],
             aliases=brief.aliases,
             grounding=grounding,
             usage=usage,

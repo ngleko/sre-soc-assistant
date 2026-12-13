@@ -1,0 +1,62 @@
+[
+  {
+    "id": "CASE-2026-0311",
+    "title": "Fictional example: CI runner account taken over by SSH brute force",
+    "status": "closed",
+    "opened": "2026-03-11T02:14:00Z",
+    "closed": "2026-03-11T09:40:00Z",
+    "classification": "true_positive",
+    "hosts": ["bastion-02"],
+    "techniques": ["T1110.001", "T1078", "T1098.004"],
+    "entities": ["ip:198.51.100.77", "user:ci-runner"],
+    "summary": "Thousands of failed SSH logins from one address, then a successful password login as ci-runner. The session added a public key to ~/.ssh/authorized_keys and listed the deploy secrets.",
+    "root_cause": "The ci-runner account had a short password and password authentication was allowed on an internet-facing bastion.",
+    "resolution": "Locked the account and killed its sessions, removed the added key, blocked the address, rotated every deploy secret the account could read, switched the bastion to key-only authentication.",
+    "lessons": "The failures-then-success alert paged only the next morning: it is now routed to on-call. Removing the attacker's key matters as much as locking the password."
+  },
+  {
+    "id": "CASE-2026-0402",
+    "title": "Fictional example: cryptominer disguised as a kernel thread on a staging host",
+    "status": "closed",
+    "opened": "2026-04-02T13:05:00Z",
+    "closed": "2026-04-03T10:20:00Z",
+    "classification": "true_positive",
+    "hosts": ["staging-07"],
+    "techniques": ["T1078", "T1496", "T1036.005", "T1053.003", "T1564.001"],
+    "entities": ["user:qa", "domain:pool.coin-stratum.example"],
+    "summary": "CPU at 100 % on a staging host. A process named kswapd0 ran from /tmp/.X11-unix/ (a real kswapd0 kernel thread has no file on disk), restarted every minute by a cron entry of the qa account, and tried to reach a mining pool on port 3333.",
+    "root_cause": "The qa account reused a leaked password; the attacker logged in with it and installed the miner.",
+    "resolution": "Stopped the process, removed the cron entry, hashed and deleted the binary, blocked the pool and stratum ports at the proxy, rotated the qa credentials, rebuilt the host from its image.",
+    "lessons": "A process named like a kernel thread but backed by a file in a user or temporary directory is masquerading (T1036.005). Killing the process without removing the cron entry brought it back within a minute."
+  },
+  {
+    "id": "CASE-2026-0520",
+    "title": "Fictional example: web shell from a vulnerable upload plugin, then a beaconing implant",
+    "status": "closed",
+    "opened": "2026-05-20T16:42:00Z",
+    "closed": "2026-05-22T11:00:00Z",
+    "classification": "true_positive",
+    "hosts": ["cms-01"],
+    "techniques": ["T1190", "T1505.003", "T1105", "T1053.003", "T1071.001"],
+    "entities": ["ip:203.0.113.200", "domain:cdn-metrics.example", "user:www-data"],
+    "summary": "A PHP file appeared in the uploads folder of the CMS after requests exploiting an upload plugin. Through it, the www-data account downloaded an implant into a hidden directory, added a crontab entry, and the host then contacted a CDN look-alike domain every five minutes.",
+    "root_cause": "An unpatched file-upload plugin accepted executable PHP files.",
+    "resolution": "Quarantined the web shell outside the web root, blocked the source address and the C2 domain, removed the implant and the www-data crontab, patched the plugin, denied script execution in the uploads folder, rebuilt the server.",
+    "lessons": "A new file written by the web server account in a hidden directory right before the first beacon means a tool was transferred in through the web shell (T1105)."
+  },
+  {
+    "id": "CASE-2026-0614",
+    "title": "Fictional example: large nightly upload that was a legitimate backup",
+    "status": "closed",
+    "opened": "2026-06-14T01:30:00Z",
+    "closed": "2026-06-14T08:15:00Z",
+    "classification": "false_positive",
+    "hosts": ["db-03"],
+    "techniques": ["T1567.002", "T1560.001"],
+    "entities": ["domain:backup.vendor.example", "user:backup"],
+    "summary": "A 40 GB transfer to a cloud storage domain at 01:30, preceded by a tar archive created as root.",
+    "root_cause": "The new off-site backup job, deployed without informing the SOC.",
+    "resolution": "Confirmed with the database team; added the backup destination and job to the allow-list.",
+    "lessons": "Changes that create large outbound transfers must be announced to the SOC; ask the owning team before containing a production host."
+  }
+]

@@ -330,7 +330,7 @@ def test_candidates_mix_runbook_links_and_behaviour_matches() -> None:
     runbooks = kb().search("cryptomining miner stratum pool", 3, ChunkKind.RUNBOOK)
     assert runbooks[0].chunk.id.startswith("runbook:cryptomining")
     offered = triager.candidates(
-        incident, [Behaviour(description=TRANSFER, evidence=["E1"])], runbooks
+        incident, [Behaviour(description=TRANSFER, evidence=["E1"])], [h.chunk for h in runbooks]
     )
     assert offered[0] in runbooks[0].chunk.techniques  # linked to the runbook, not yet known
     assert "T1105" in offered  # retrieved for the behaviour

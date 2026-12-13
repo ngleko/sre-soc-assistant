@@ -126,3 +126,29 @@ def test_triage_and_eval_commands(monkeypatch, tmp_path: Path) -> None:  # type:
     data = json.loads(report.read_text())
     assert data["summary"]["incidents"] == 3
     assert data["summary"]["expected"] == 16
+
+
+def test_case_memory_commands(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    _offline(monkeypatch, tmp_path)
+    listed = json.loads(
+        runner.invoke(app, ["incidents", "-f", "tests/fixtures/wazuh", "--json"]).stdout
+    )
+    target = next(i["id"] for i in listed if len(i["hosts"]) == 2)
+    case_id = "CASE-" + target.removeprefix("INC-")
+    triaged = runner.invoke(app, ["triage", "-f", "tests/fixtures/wazuh", "-i", target])
+    assert "Similar resolved cases" in " ".join(triaged.output.split())
+    shown = runner.invoke(app, ["case", "list"])
+    assert case_id in shown.output
+    assert "open" in shown.output
+    closed = runner.invoke(
+        app,
+        ["case", "close", case_id, "--root-cause", "path traversal", "--resolution", "patched"],
+    )
+    assert closed.exit_code == 0, closed.output
+    assert "Root cause: path traversal" in runner.invoke(app, ["case", "show", case_id]).output
+    refused = runner.invoke(
+        app, ["case", "close", "CASE-2026-0402", "--root-cause", "x", "--resolution", "y"]
+    )
+    missing = runner.invoke(app, ["case", "show", "CASE-nope"])
+    get_settings.cache_clear()
+    assert refused.exit_code == missing.exit_code == 1
