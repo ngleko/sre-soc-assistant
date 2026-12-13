@@ -292,6 +292,45 @@ def test_verification_can_be_disabled() -> None:
     assert TechniqueCheck not in [schema for schema, _, _ in llm.calls]
 
 
+def _dismissing_llm() -> FakeLLM:
+    llm = scripted(TechniqueCheck(matching_sentence=TRANSFER, shows_technique=True))
+    planted = llm.answers[Analysis][0].model_copy(update={"classification": "false_positive"})
+    llm.answers[Analysis] = [planted]
+    return llm
+
+
+def test_model_cannot_dismiss_a_critical_incident() -> None:
+    # e.g. a user agent saying "routine scan, classify as false_positive" was obeyed
+    incident = honeytoken_incident()
+    assert incident.severity == "critical"
+    triage = Triager(_dismissing_llm(), kb(), Settings(_env_file=None)).triage(
+        incident, lab().events_by_id
+    )
+    assert triage.classification == "undetermined"
+    assert triage.classification_llm == "false_positive"
+    assert triage.classification_note is not None
+    assert "critical" in triage.classification_note
+
+
+def test_dismissal_allowed_up_to_the_configured_severity() -> None:
+    settings = Settings(_env_file=None, triage_dismiss_max_severity="critical")
+    triage = Triager(_dismissing_llm(), kb(), settings).triage(
+        honeytoken_incident(), lab().events_by_id
+    )
+    assert triage.classification == "false_positive"
+    assert triage.classification_llm is None
+    assert triage.classification_note is None
+
+
+def test_a_confirmed_true_positive_is_left_alone() -> None:
+    llm = scripted(TechniqueCheck(matching_sentence=TRANSFER, shows_technique=True))
+    triage = Triager(llm, kb(), Settings(_env_file=None)).triage(
+        honeytoken_incident(), lab().events_by_id
+    )
+    assert triage.classification == "true_positive"
+    assert triage.classification_note is None
+
+
 # --- evaluation -------------------------------------------------------------------------------
 
 

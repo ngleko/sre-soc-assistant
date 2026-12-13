@@ -122,6 +122,12 @@ class Settings(BaseSettings):
     triage_verify_techniques: bool = Field(
         default=True, description="Check each technique the LLM adds with a second, short call."
     )
+    triage_dismiss_max_severity: Literal["low", "medium", "high", "critical"] = Field(
+        default="medium",
+        description="Highest rule-based severity the LLM may dismiss as a false positive. Above "
+        "it, 'false_positive' becomes 'undetermined' for an analyst to confirm: text planted "
+        "in a log must not be able to close a serious incident.",
+    )
 
     # --- Logging --------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
