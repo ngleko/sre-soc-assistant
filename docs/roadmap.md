@@ -86,6 +86,8 @@ Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-t
 - Knowledge-base integrity (hash allow-list against RAG poisoning).
 - Risk floor: the LLM cannot dismiss what the rules rate as serious ✅ (done early, see
   [llm-triage.md](llm-triage.md#4-grounding-triagegroundingpy)).
+- Instructions planted in log data are detected as evidence (rule `prompt-injection`) and keep
+  the incident open ✅ (done early, measured in [llm-triage.md](llm-triage.md#4-grounding-triagegroundingpy)).
 - Injection classifier on **analyst input only** (ChatOps messages), never on log data: logs are
   attacks by nature and would be flagged constantly; log text is fenced and flagged instead.
 - Data returned by tools during an investigation is fenced as untrusted too (second entry point

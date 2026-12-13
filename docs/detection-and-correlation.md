@@ -11,7 +11,7 @@ flowchart LR
     B[("wazuh-alerts-*<br/>stock + custom rules")] --> N
     F[["recorded fixtures<br/>tests/fixtures/wazuh"]] -.->|offline| N
     N["Normalise<br/>stable ids · entities<br/>de-duplicate"] --> S1["Wazuh alerts<br/>bursts collapsed"]
-    N --> S2["Behavioural rules<br/>beaconing · transfer · staging<br/>mining · persistence · honeytokens"]
+    N --> S2["Behavioural rules<br/>beaconing · transfer · staging<br/>mining · persistence · honeytokens<br/>prompt injection"]
     S1 & S2 --> V["ATT&CK check<br/>official v20.1 dataset"]
     V --> C["Correlate<br/>shared entity ≤ 24 h<br/>same host ≤ 15 min, same actor"]
     C --> E["Enrich<br/>local feeds · VirusTotal · AbuseIPDB<br/>reserved values never leave"]
@@ -68,11 +68,20 @@ within 5 minutes, those alerts are collapsed into one signal. For example, eleve
 | `web-shell` | server-side script added under a web root | T1505.003 | 12 | idem |
 | `cron-persistence` | crontab replaced | T1053.003 | 7 | idem |
 | `honeytoken` | decoy account in any log line, decoy file in a URL or changed (`SOCA_HONEYTOKEN_*`) | T1552.001 | 13 | the **successful** HTTP read of the decoy raised no Wazuh alert |
+| `prompt-injection` | log text addressed to an AI: imitates the prompt's delimiters, says "ignore previous instructions", talks to an "AI analyst", dictates the classification, or embeds answer fields; or two weaker cues together (claims an authorised test, mimics a system message, says it is not an attack) | none (ATLAS AML.T0051.001) | 12 | an instruction planted in a User-Agent was obeyed by the LLM |
 
 **Honeytokens.** A honeytoken is a decoy that exists only to be found by an intruder: there is
 no legitimate use, so there are no false positives. The lab plants
 `/srv/app/config/.backup.env` on the web server. It holds credentials for `svc-backup`, an
 account that exists on no host.
+
+**Prompt injection as evidence.** An attacker who expects an LLM to read the logs can plant
+instructions in what they control (User-Agent, URL, account or file name). The rule looks for
+text aimed at a model, not for attacks in general: SQL injection or path traversal strings do not
+trigger it, and neither does a scanner that only says it is authorised. No legitimate log line
+talks to a model, so one line is enough. ATT&CK has no technique for it (MITRE ATLAS calls it
+AML.T0051.001, indirect prompt injection), so the signal carries no ATT&CK id. The triage then
+treats the incident with suspicion ([llm-triage.md](llm-triage.md#4-grounding-triagegroundingpy)).
 
 ## 3. ATT&CK validation (`attack.py`)
 
@@ -171,14 +180,14 @@ reminder that a "clean" service can still be used for exfiltration.
 
 ```text
 $ uv run socassist incidents --fixtures tests/fixtures/wazuh --feed lab/intel/lab-feed.csv
-81 events (54 Wazuh alerts) -> 33 signals (11 from behavioural rules) -> 3 incident(s)
+81 events (54 Wazuh alerts) -> 34 signals (12 from behavioural rules) -> 3 incident(s)
 Threat intel: feed:lab-feed; 0 external lookup(s); 0 reserved/internal indicator(s) never sent outside; 0 error(s)
 ```
 
 | Story (scenarios) | Incident | Hosts | Linked by | ATT&CK recall | Intel |
 |---|---|---|---|---:|---|
 | `deploy` takeover (brute force, miner, exfiltration) | critical, 19 signals | srv-ssh-01 | `ip:203.0.113.45`, `user:deploy`, mining domain, same host | **8 / 9** | brute-force IP and pool: malicious |
-| web compromise (SQLi + web shell, C2 implant) | critical, 10 signals | srv-web-01 | `ip:203.0.113.77`, `user:www-data`, same host | **4 / 5** | C2 domain: suspicious |
+| web compromise (SQLi + web shell, C2 implant) | critical, 11 signals (one is the planted prompt injection) | srv-web-01 | `ip:203.0.113.77`, `user:www-data`, same host | **4 / 5** | C2 domain: suspicious |
 | honeytoken trip (path traversal, decoy login) | critical, 4 signals | srv-web-01 **and** srv-ssh-01 | `ip:192.0.2.66` only | **2 / 2** | unknown to the feed |
 
 The run against the live indexer gives the same three incidents, with the same ids. Two

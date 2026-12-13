@@ -88,7 +88,7 @@ the C2 beaconing and the 341 MB data upload raise **none at all**: they only exi
 ## From 54 alerts to 3 incidents
 
 Deterministic detection and correlation, no LLM involved: Wazuh alerts (stock and custom
-rules) plus eight behavioural rules over the archived events, ATT&CK ids validated against
+rules) plus nine behavioural rules over the archived events, ATT&CK ids validated against
 MITRE's official dataset, grouping by shared entity and time, and threat intelligence that
 never sends a reserved or internal value outside. Scenarios replayed separately are linked
 back into their story, two attackers active at the same time on the same host are kept
@@ -101,7 +101,7 @@ account over SSH. Only the source address links the two.
 
 ```text
 $ uv run socassist incidents --fixtures tests/fixtures/wazuh --feed lab/intel/lab-feed.csv --detail
-81 events (54 Wazuh alerts) -> 33 signals (11 from behavioural rules) -> 3 incident(s)
+81 events (54 Wazuh alerts) -> 34 signals (12 from behavioural rules) -> 3 incident(s)
 ...
 INC-0794e275 CRITICAL  score 15  10:31:38-10:32:03  srv-ssh-01, srv-web-01
 ├── Kill chain (ATT&CK 20.1): Initial Access > Privilege Escalation > Stealth > Credential Access > Discovery
