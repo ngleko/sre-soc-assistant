@@ -20,6 +20,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field
 
 from soc_assistant.attack import catalogue
+from soc_assistant.detection.injection import ATLAS_ID, SIGNAL_NAME, injection_cues
 from soc_assistant.ingest.models import (
     LINKING_KINDS,
     Entity,
@@ -321,12 +322,41 @@ def detect_honeytokens(
     ]
 
 
+def detect_prompt_injection(events: Sequence[Event]) -> list[Signal]:
+    """Log text written for an AI reader: an attempt to blind the defenders' tooling.
+
+    No legitimate user agent, URL or account name addresses a language model or dictates an
+    incident's classification, so one such line is enough: level 12. See ``injection.py``.
+    """
+    hits: dict[tuple[str, str | None], list[Event]] = defaultdict(list)
+    cues: dict[tuple[str, str | None], dict[str, None]] = defaultdict(dict)
+    for event in events:
+        if why := injection_cues(event.message):
+            key = (event.host, event.src_ip)
+            hits[key].append(event)
+            cues[key].update(dict.fromkeys(why))
+    signals = []
+    for key, found in hits.items():
+        text = (
+            f"Log text addressed to an AI (possible prompt injection, ATLAS {ATLAS_ID}): "
+            + "; ".join(cues[key])
+        )
+        if key[1]:
+            text += f", from {key[1]}"
+        if len(found) > 1:
+            text += f" (x{len(found)})"
+        # No ATT&CK id: the technique is ATLAS's, named in the text (see injection.py).
+        signals.append(_signal(SIGNAL_NAME, text, 12, found, (), count=len(found)))
+    return signals
+
+
 DETECTORS: tuple[Detector, ...] = (
     detect_beaconing,
     detect_large_upload,
     detect_archive_staging,
     detect_cryptomining,
     detect_persistence,
+    detect_prompt_injection,
 )
 
 

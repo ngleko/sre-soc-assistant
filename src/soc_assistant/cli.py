@@ -344,6 +344,8 @@ def _triage_tree(incident: Incident, triage: Triage) -> Tree:
     tree.add(Text(triage.summary))
     if triage.classification_note:
         tree.add(Text(f"Classification overridden: {triage.classification_note}", style="yellow"))
+    if triage.injection_warning:
+        tree.add(Text(f"Prompt injection: {triage.injection_warning}", style="bold red"))
     if triage.grounding.summary_unverified:
         unverified = ", ".join(triage.grounding.summary_unverified)
         tree.add(Text(f"Summary names values absent from the data: {unverified}", style="yellow"))

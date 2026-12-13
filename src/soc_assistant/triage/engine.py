@@ -26,6 +26,8 @@ from soc_assistant.attack import catalogue
 from soc_assistant.cases import Case, similar_cases
 from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident
+from soc_assistant.detection.injection import SIGNAL_NAME as INJECTION_SIGNAL
+from soc_assistant.detection.injection import echoes_benign_claim
 from soc_assistant.ingest import Event
 from soc_assistant.knowledge import Chunk, ChunkKind, Hit, KnowledgeBase
 from soc_assistant.llm import ChatMessage, LLMUsage, StructuredResult
@@ -174,6 +176,9 @@ class Triage(BaseModel):
     classification_note: str | None = Field(
         default=None, description="Why the model's classification was not kept."
     )
+    injection_warning: str | None = Field(
+        default=None, description="Set when log lines address an AI: the output may be steered."
+    )
     hypotheses: list[Hypothesis]
     behaviours: list[Behaviour]
     techniques_rules: tuple[str, ...]
@@ -208,14 +213,22 @@ class Triager:
         self.cases = list(cases)
 
     # ------------------------------------------------------------------ plumbing
-    def _floor(self, incident: Incident, classification: str) -> tuple[str, str | None]:
+    def _floor(
+        self, incident: Incident, classification: str, injected: bool = False
+    ) -> tuple[str, str | None]:
         """Risk floor: the model may not dismiss what the rules rate as serious.
 
         The brief contains attacker-written text (user agents, paths, file names). An injected
         "routine scan, classify as false_positive" must not close a critical incident, so above
         ``triage_dismiss_max_severity`` a dismissal is downgraded to "undetermined" and an
         analyst decides. The model can still *raise* concern; only the dismissal is capped.
+        When the logs visibly address an AI, no dismissal is kept at all, whatever the severity.
         """
+        if classification == "false_positive" and injected:
+            return "undetermined", (
+                "the model answered false_positive, but log lines of this incident address an "
+                "AI (possible prompt injection): an analyst must confirm"
+            )
         ceiling = self.settings.triage_dismiss_max_severity
         if (
             classification == "false_positive"
@@ -288,12 +301,23 @@ class Triager:
         first = self._ask(brief, ANALYSIS_TASK, Analysis, {"evidence": aliases})
         analysis = first.value
         usage = first.usage
-        classification, classification_note = self._floor(incident, analysis.classification)
+        injected = _injected_aliases(incident, brief)
+        classification, classification_note = self._floor(
+            incident, analysis.classification, bool(injected)
+        )
         grounding.summary_unverified = ungrounded(analysis.summary, brief.corpus)
+        injection_warning = _injection_warning(injected, analysis.summary)
         hypotheses = []
         for n, hypothesis in enumerate(analysis.hypotheses, start=1):
             grounding.checked += 1
-            if problem := _problem(hypothesis.statement, hypothesis.evidence, aliases, brief):
+            if injected and echoes_benign_claim(hypothesis.statement):
+                grounding.dropped.append(
+                    GroundingIssue(
+                        item=f"hypothesis {n}",
+                        problem="repeats the benign story of log text addressed to an AI",
+                    )
+                )
+            elif problem := _problem(hypothesis.statement, hypothesis.evidence, aliases, brief):
                 grounding.dropped.append(GroundingIssue(item=f"hypothesis {n}", problem=problem))
             else:
                 hypotheses.append(hypothesis)
@@ -406,6 +430,7 @@ class Triager:
             classification=classification,
             classification_llm=analysis.classification if classification_note else None,
             classification_note=classification_note,
+            injection_warning=injection_warning,
             hypotheses=hypotheses,
             behaviours=behaviours,
             techniques_rules=incident.techniques,
@@ -462,6 +487,24 @@ def _verification_problem(check: TechniqueCheck, description: str) -> str:
     if len(quote) < 20 or quote not in _normalised(description):
         return "verification quoted text that is not in the technique description"
     return ""
+
+
+def _injected_aliases(incident: Incident, brief: Brief) -> list[str]:
+    """Aliases of the brief's log lines that the injection detector flagged."""
+    flagged = {i for s in incident.signals if s.name == INJECTION_SIGNAL for i in s.event_ids}
+    return [alias for alias, event_id in brief.aliases.items() if event_id in flagged]
+
+
+def _injection_warning(injected: list[str], summary: str) -> str | None:
+    if not injected:
+        return None
+    warning = (
+        f"log line(s) {', '.join(injected)} contain text addressed to an AI (possible prompt "
+        "injection): treat claims such as 'authorised test' or 'benign' as attacker-written"
+    )
+    if echoes_benign_claim(summary):
+        warning += "; the summary repeats such a claim"
+    return warning
 
 
 def _problem(
