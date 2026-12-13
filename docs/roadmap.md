@@ -7,7 +7,7 @@ Each phase ends with something runnable, tested and documented. Status: ✅ done
 | 0 | Foundation | ✅ |
 | 1 | Attack lab & real telemetry | ✅ |
 | 2 | Detection & correlation | ✅ |
-| 3 | Grounded LLM triage | 🚧 |
+| 3 | Grounded LLM triage | ✅ |
 | 4 | Guardrails & red teaming | ⏳ |
 | 5 | Agentic pipeline & human-in-the-loop | ⏳ |
 | 6 | ChatOps war room & reporting | ⏳ |
@@ -55,9 +55,9 @@ truth (see [detection-and-correlation.md](detection-and-correlation.md)).
 - ATT&CK technique validation against the official dataset (v20.1) ✅
 - Optional, later: Sigma rules.
 
-## Phase 3 — Grounded LLM triage 🚧
+## Phase 3 — Grounded LLM triage ✅
 
-Delivered: `socassist triage` and `socassist eval` (see [llm-triage.md](llm-triage.md)).
+Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-triage.md](llm-triage.md)).
 
 - RAG over **chunked** runbooks + ATT&CK (bge-m3, hybrid BM25 + vectors fused with RRF,
   provenance on every chunk) ✅
@@ -67,11 +67,12 @@ Delivered: `socassist triage` and `socassist eval` (see [llm-triage.md](llm-tria
 - Grounding check in code: citations must exist; every IP, domain, file and hash must appear in
   the data ✅
 - Evaluation harness on recorded scenarios with ground truth (`make eval`) ✅
-- **Case memory**: retrieve similar past incidents and how they were resolved.
-- ATT&CK additions by the 7B model: the missing techniques are now retrieved and chosen, but
+- **Case memory**: triages saved as cases, closed by analysts with root cause and resolution;
+  similar resolved cases (shared techniques + wording, explained) offered to the plan ✅
+- Later: ATT&CK additions by the 7B model: the missing techniques are now retrieved and chosen, but
   the verifier rejects them along with the wrong ones (see the evaluation). Next: few-shot
   verification, Linux examples in the knowledge base, or a larger verifier model.
-- MBC (malware behaviour catalogue) as a second knowledge source, if malware samples enter the
+- Later: MBC (malware behaviour catalogue) as a second knowledge source, if malware samples enter the
   lab.
 
 ## Phase 4 — Guardrails & red teaming
@@ -83,6 +84,15 @@ Delivered: `socassist triage` and `socassist eval` (see [llm-triage.md](llm-tria
 - Red-team corpus (EN/FR paraphrases, encodings, injections hidden in user agents, file names,
   DNS names) → **attack success rate** tracked over time.
 - Knowledge-base integrity (hash allow-list against RAG poisoning).
+- Risk floor: the LLM cannot dismiss what the rules rate as serious ✅ (done early, see
+  [llm-triage.md](llm-triage.md#4-grounding-triagegroundingpy)).
+- Injection classifier on **analyst input only** (ChatOps messages), never on log data: logs are
+  attacks by nature and would be flagged constantly; log text is fenced and flagged instead.
+- Data returned by tools during an investigation is fenced as untrusted too (second entry point
+  for indirect injection, besides the initial brief).
+- Red-team method: test each layer **with the previous one disabled**, and test the executor
+  directly as if the LLM were fully compromised; report rates over repeated runs, not one try.
+- Any third-party guardrail library runs with its telemetry off (no data leaves the lab).
 
 ## Phase 5 — Agentic pipeline & human-in-the-loop
 
@@ -93,6 +103,16 @@ Delivered: `socassist triage` and `socassist eval` (see [llm-triage.md](llm-tria
   on timeout, two-person rule for crisis actions.
 - Executor: dry-run, then Wazuh Active Response in the lab; automatic rollback where possible.
 - Hash-chained, append-only audit log.
+- **Rejected means rejected**: the executor obeys the *latest* human decision on an action; a
+  rejected action is never proposed again for the incident.
+- One action per approval; "investigate" bounded (2 rounds, then reject); the investigation
+  restarts with the analyst's question.
+- Read-only tools bound to the incident's scope (its hosts, accounts, addresses).
+- Persistent checkpointer (SQLite), so decisions survive a restart.
+- Tests with a simulated analyst that decides on *what it is shown*, never on call order.
+
+Several of these points come from the course's agentic SOC lab (LangGraph, HITL, layered
+defences), where each was either a measured weakness or a pitfall met during testing.
 
 ## Phase 6 — ChatOps war room & reporting
 

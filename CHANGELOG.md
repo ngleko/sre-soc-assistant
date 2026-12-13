@@ -6,7 +6,23 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Changed
+- Reasoning model: qwen3:30b-a3b (mixture of experts, ~3 B active parameters) on a dedicated
+  lab VM (10 vCPU, 32 GB), reached over Tailscale or NetBird (ADR 0007). The client sends
+  `think: false` and the `/no_think` soft switch (`SOCA_LLM_THINK`, `SOCA_LLM_PROMPT_SUFFIX`).
+- Makefile and `scripts/tunnel.sh` target `leonce@lab-sre-llm`, overridable with `SOCA_VM_SSH`.
+- The indexer client verifies TLS with an `ssl.SSLContext` (httpx deprecated `verify=<path>`).
+
+### Security
+- Risk floor on the triage classification: the LLM may call an incident a false positive only up
+  to `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` (default `medium`); above it, the answer becomes
+  `undetermined` and the model's answer and the reason are kept for the analyst.
+
 ### Added
+- `lab/scripts/provision-host.sh`: prepares a fresh Ubuntu VM (Docker, kernel settings, swap,
+  Ollama keeping the chat and embedding models loaded together, models pulled).
+- Wazuh dashboard published on the VM's VPN addresses (`LAB_DASHBOARD_IP_1/2`, loopback by
+  default, because Docker bypasses the host firewall).
 - Grounded LLM triage (phase 3, part 1): knowledge base of 8 runbooks (sectioned, with line
   provenance) and 706 ATT&CK technique descriptions; hybrid retrieval (BM25 + bge-m3 vectors,
   Reciprocal Rank Fusion, cached embeddings); triage in narrow schema-constrained calls
@@ -14,6 +30,10 @@ All notable changes to this project are documented here. The format follows
   candidates, independent verification call, plan citing runbook sections); grounding checks in
   code; `socassist kb build|search`, `socassist triage`, `socassist eval` scored against the
   scenarios' ground truth; ADR 0006.
+- Case memory: every triage saved as an open case (`.data/cases.jsonl`, append-only), closed by
+  an analyst with root cause, resolution and lessons (`socassist case list|show|close`);
+  similar resolved cases, explained by shared ATT&CK techniques and wording, offered to the
+  plan; four fictional example cases in `knowledge/cases/`.
 - Logs and warnings go to stderr, so `--json` output can always be piped.
 - Lab (phase 1): hardened Wazuh 4.14.11 single node with an idempotent bootstrap
   (generated credentials, localhost-only ports), two monitored targets with real-time

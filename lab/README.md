@@ -4,12 +4,12 @@ A small, self-contained security lab running on the lab VM with Docker:
 
 | Component | What it is |
 |---|---|
-| `wazuh/` | Wazuh 4.14.11 single node (manager, indexer, dashboard), hardened: localhost-only ports, generated credentials, 1 GB indexer heap. **Every event is archived**, not only alerts |
+| `wazuh/` | Wazuh 4.14.11 single node (manager, indexer, dashboard), hardened: ports on localhost or the VPN addresses only, generated credentials, 1 GB indexer heap. **Every event is archived**, not only alerts |
 | `targets/` | Monitored hosts `srv-ssh-01` (172.30.0.11) and `srv-web-01` (172.30.0.12), each with a Wazuh agent: SSH/syslog, nginx and egress-proxy (Squid) logs, real-time file-integrity monitoring. No published port |
 | `replay/` | Attack **telemetry replay**: six scenarios of realistic, timestamped log lines and inert file changes, written where the agents look, each with its ground truth |
 | `wazuh/config/wazuh_cluster/local_rules.xml` | Two **custom Wazuh rules** (honeytoken account, cron job from a hidden directory), with expected results in `wazuh/rules-tests.tsv` |
 | `intel/lab-feed.csv` | A small, fictional threat-intelligence feed (documentation addresses and `.example` domains only) |
-| `scripts/` | `bootstrap.sh` (idempotent setup) · `prepare-runtime.sh` (directories + honeytokens) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) · `reload-rules.sh` / `test-rules.sh` (custom rules) |
+| `scripts/` | `provision-host.sh` (prepare a fresh VM) · `bootstrap.sh` (idempotent setup) · `prepare-runtime.sh` (directories + honeytokens) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) · `reload-rules.sh` / `test-rules.sh` (custom rules) |
 
 ```mermaid
 flowchart LR
@@ -18,7 +18,7 @@ flowchart LR
     A1 & A2 -->|1514/tcp, soclab network| M["Wazuh manager<br/>decoders · rules · ATT&CK"]
     M -->|alerts| IA[("wazuh-alerts-*")]
     M -->|every event| IE[("wazuh-archives-*")]
-    IA --> D["Dashboard<br/>127.0.0.1:8443"]
+    IA --> D["Dashboard<br/>VPN :443 · 127.0.0.1:8443"]
     IA & IE --> AS["recent-alerts.py · recordings<br/>(later: the assistant)"]
 ```
 
@@ -46,18 +46,26 @@ indexes them into `wazuh-archives-*`, so the assistant can find what the rules m
 
 ```bash
 make lab-sync                     # on the laptop: copy lab/ to the VM (secrets are never copied)
-ssh ubuntu@vm-openstack
+ssh leonce@lab-sre-llm
 cd ~/sre-soc-assistant/lab
-scripts/bootstrap.sh              # first run ~5 min: images, certificates, first start
+scripts/provision-host.sh         # once per new VM: Docker, kernel settings, swap, Ollama models
+# first bootstrap: publish the dashboard on the VM's VPN addresses (NetBird, Tailscale),
+# as shown by `ip -4 -br addr show wt0` and `tailscale ip -4`
+LAB_DASHBOARD_IP_1=<netbird-ip> LAB_DASHBOARD_IP_2=<tailscale-ip> scripts/bootstrap.sh
 replay/replay.py --list
 replay/replay.py ssh-bruteforce-ato
 scripts/recent-alerts.py --minutes 10             # alerts
 scripts/recent-alerts.py --minutes 10 --events    # every archived event
 ```
 
-Dashboard: run `make tunnel-wazuh` on the laptop, open <https://localhost:8443> and sign in as
-`admin` with the password shown by `grep INDEXER ~/sre-soc-assistant/lab/.env` on the VM. The
-browser warns about the self-signed certificate: expected.
+Dashboard: open <https://lab-sre-llm> (Tailscale) or <https://lab-sre-llm.netbird.selfhosted> (NetBird), or run
+`make tunnel-wazuh` on the laptop and open <https://localhost:8443>. Sign in as `admin` with
+`WAZUH_INDEXER_PASSWORD` from `lab/.env` (a git-ignored copy is kept on the laptop). The browser
+warns about the self-signed certificate: expected.
+
+The addresses come from `LAB_DASHBOARD_IP_1/2` in `lab/.env`. Docker bypasses the host firewall
+for published ports, so the bind address is what keeps the dashboard off the host's LAN; unset,
+they default to loopback addresses.
 
 ## Scenarios and what Wazuh sees
 

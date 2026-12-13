@@ -161,9 +161,23 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
     shape (but numeric bounds are **not** enforced, hence Pydantic);
   - `num_ctx`: the context window; longer prompts are **silently truncated** from the start;
   - `temperature: 0` and `seed`: reproducible answers.
-- **How we use it:** through `OllamaClient`; reached via an SSH tunnel (`make tunnel`).
+- **How we use it:** through `OllamaClient`; reached over the VPN (`http://lab-sre-llm:11434`)
+  or an SSH tunnel (`make tunnel`).
 
-### qwen2.5:7b ✅
+### qwen3:30b-a3b ✅
+- **What:** a *mixture-of-experts* LLM from Alibaba's Qwen team: 30.5 billion parameters split
+  into many small "experts", of which only ~3 billion are used for each token. Quantised to
+  4 bits (Q4_K_M, ~19 GB) so it runs on CPU.
+- **Role:** the reasoning model since 2026-12-13 ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)):
+  summarise incidents, map them to ATT&CK, verify techniques, propose plans.
+- **How it works:** a router picks a few experts per token, so it costs about as much compute
+  as a 3B model while holding the knowledge of a 30B one; but all experts must sit in RAM.
+  ~10–14 tokens/s to generate on the VM's 10 vCPUs.
+- **Thinking mode:** qwen3 reasons step by step before answering unless switched off. We send
+  `think: false` *and* the `/no_think` soft switch; with a JSON Schema the answer is then direct
+  (~10 s instead of 2–5 min).
+
+### qwen2.5:7b (replaced)
 - **What:** a 7-billion-parameter instruction-tuned LLM from Alibaba's Qwen team, quantised
   (~4.7 GB) so it runs on CPU.
 - **Role:** the reasoning model: summarise incidents, map them to ATT&CK, propose plans.
@@ -286,11 +300,12 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   re-authenticate in the browser.
 
 ### SSH tunnel (port forwarding) ✅
-- **What:** `ssh -L 11434:localhost:11434 ubuntu@vm-openstack` forwards the laptop's port 11434
+- **What:** `ssh -L 11434:localhost:11434 leonce@lab-sre-llm` forwards the laptop's port 11434
   to port 11434 *on the VM*, inside the encrypted SSH connection.
 - **Role:** the code talks to `http://localhost:11434` as if Ollama were local, and Ollama never
   listens on a public interface.
-- **How we use it:** `make tunnel` (runs it in the background).
+- **How we use it:** `make tunnel` (runs it in the background), when not on the VPN; and
+  `make tunnel-wazuh` for the indexer API (9200), which never leaves the VM's localhost.
 
 ## 10. Security frameworks & standards
 

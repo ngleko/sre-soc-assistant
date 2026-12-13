@@ -10,7 +10,7 @@ plans · guardrails against prompt injection · humans approve every risky actio
 [![CI](https://github.com/ngleko/sre-soc-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/ngleko/sre-soc-assistant/actions/workflows/ci.yml)
 [![Security](https://github.com/ngleko/sre-soc-assistant/actions/workflows/security.yml/badge.svg)](https://github.com/ngleko/sre-soc-assistant/actions/workflows/security.yml)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB?logo=python&logoColor=white)
-![LLM](https://img.shields.io/badge/LLM-qwen2.5%3A7b%20on%20Ollama-000000?logo=ollama&logoColor=white)
+![LLM](https://img.shields.io/badge/LLM-qwen3%3A30b--a3b%20on%20Ollama-000000?logo=ollama&logoColor=white)
 ![SIEM](https://img.shields.io/badge/SIEM-Wazuh-3595F9)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
@@ -30,7 +30,7 @@ This project explores how to build that assistant **properly**:
 
 | Principle | In practice |
 |---|---|
-| 🏠 **Local by default** | qwen2.5:7b and bge-m3 served by Ollama on a CPU-only VM. No log leaves the lab. ([ADR 0001](docs/adr/0001-local-llm-with-ollama.md)) |
+| 🏠 **Local by default** | qwen3:30b-a3b and bge-m3 served by Ollama on a CPU-only VM. No log leaves the lab. ([ADR 0001](docs/adr/0001-local-llm-with-ollama.md)) |
 | 📡 **Real telemetry** | A Docker attack lab monitored by **Wazuh**; scripted, replayable attacks. ([ADR 0002](docs/adr/0002-wazuh-as-siem.md)) |
 | ⚙️ **Rules first, LLM second** | Detection and correlation are deterministic; the LLM only sees curated incidents. ([ADR 0003](docs/adr/0003-deterministic-detection-first.md)) |
 | 🔒 **The LLM never executes** | It proposes from a closed action catalogue; a policy engine and a human decide. ([ADR 0004](docs/adr/0004-llm-never-executes.md)) |
@@ -44,7 +44,7 @@ flowchart LR
     LAB["🧪 Attack lab<br/>targets + Wazuh agents"] --> WZ["🛡️ Wazuh<br/>rules · ATT&CK"]
     WZ --> COR["Correlate<br/>→ incidents"]
     COR --> GIN["Input<br/>guardrails"]
-    GIN --> TRI["Grounded triage<br/>qwen2.5:7b + RAG"]
+    GIN --> TRI["Grounded triage<br/>qwen3:30b-a3b + RAG"]
     TRI --> GOUT["Output<br/>guardrails"]
     GOUT --> POL{"Policy<br/>engine"}
     POL -->|risky| CHAT["💬 War room<br/>human approval"]
@@ -64,7 +64,7 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 | 0 · Foundation: typed config, Ollama client with constrained output, CI | ✅ |
 | 1 · Attack lab & real telemetry (Wazuh) | ✅ |
 | 2 · Detection & correlation | ✅ |
-| 3 · Grounded LLM triage (RAG, grounding checks, evaluation ✅; case memory next) | 🚧 |
+| 3 · Grounded LLM triage (RAG, grounding checks, case memory, evaluation) | ✅ |
 | 4 · Guardrails & red teaming | ⏳ |
 | 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ⏳ |
 | 6 · ChatOps war room & reporting (NIS2 / GDPR clocks) | ⏳ |
@@ -153,14 +153,14 @@ reaches the analyst; nothing new either, yet.
 
 ## Quick start
 
-Requirements: [uv](https://docs.astral.sh/uv/) and an Ollama server with `qwen2.5:7b` and
-`bge-m3` (this project uses a lab VM reached over SSH).
+Requirements: [uv](https://docs.astral.sh/uv/) and an Ollama server with `qwen3:30b-a3b` and
+`bge-m3` (this project uses a lab VM reached over Tailscale or NetBird).
 
 ```bash
 git clone git@github.com:ngleko/sre-soc-assistant.git && cd sre-soc-assistant
 make install                 # uv sync + pre-commit hooks
 cp .env.example .env         # adjust if needed
-make tunnel                  # forward the VM's Ollama to localhost:11434
+make tunnel                  # only off the VPN: forward the VM's Ollama to localhost:11434
 make doctor                  # end-to-end check, including one structured LLM call
 make check                   # lint + type-check + tests (no LLM needed)
 make test-live               # tests against the real model
@@ -168,20 +168,19 @@ make test-live               # tests against the real model
 
 Full instructions, configuration reference and troubleshooting: [docs/user-guide.md](docs/user-guide.md).
 
-Real output on the lab VM (4 vCPU, no GPU):
+Real output on the lab VM (10 vCPU, no GPU; the first call includes loading the model):
 
 ```text
-[01:25:28] INFO     Structured output rejected (1 error(s)), retrying
                              socassist doctor
 ┏━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
 ┃ Check                    ┃ Result                                       ┃
 ┡━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ Ollama reachable         │ yes (http://localhost:11434/)                │
-│ Model qwen2.5:7b         │ pulled                                       │
+│ Ollama reachable         │ yes (http://lab-sre-llm:11434/)              │
+│ Model qwen3:30b-a3b      │ pulled                                       │
 │ Model bge-m3             │ pulled                                       │
 │ Context window (num_ctx) │ 8192                                         │
 │ Structured probe         │ {'verdict': 'malicious', 'confidence': 0.95} │
-│ Probe cost               │ 216 in / 39 out tokens, 4.5 s, 2 attempt(s)  │
+│ Probe cost               │ 61 in / 18 out tokens, 45.5 s, 1 attempt(s)  │
 └──────────────────────────┴──────────────────────────────────────────────┘
 ```
 
@@ -205,7 +204,7 @@ The rejected first attempt is the point: see below.
 
 ```text
 src/soc_assistant/   config, LLM client, ingest/ detection/ correlation/ intel/ knowledge/ triage/, CLI
-knowledge/runbooks/  incident-response runbooks: the RAG corpus (one chunk per section)
+knowledge/           runbooks (the RAG corpus, one chunk per section) and example past cases
 tests/               offline tests (mocked LLM, recorded Wazuh data in tests/fixtures/)
 docs/                user guide, detection, LLM triage, architecture, roadmap, tech stack, ADRs
 lab/                 Wazuh + monitored targets + telemetry replay (runs on the VM)

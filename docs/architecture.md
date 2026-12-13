@@ -79,12 +79,15 @@ stateDiagram-v2
     Closed --> [*]
 ```
 
-## Resource budget (lab VM: 4 vCPU, 15 GB RAM, no GPU)
+## Resource budget (lab VM: 10 vCPU, 32 GB RAM, no GPU)
 
 | Component | RAM (approx.) |
 |---|---|
-| Ollama + qwen2.5:7b (8k context) | 5–6 GB |
+| Ollama + qwen3:30b-a3b (Q4_K_M, 8k context) | ~19–20 GB |
+| Ollama + bge-m3 (kept loaded next to the chat model) | ~1.5 GB |
 | Wazuh indexer (1 GB heap) + manager + dashboard | 3–4 GB |
 | Mattermost + PostgreSQL | ~1 GB |
 | Lab targets + assistant | ~1 GB |
-| **Headroom** | ~3 GB |
+| **Headroom** | ~4 GB (+ 4 GB swap as a safety net) |
+
+The VM is reached over Tailscale and NetBird only ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)).

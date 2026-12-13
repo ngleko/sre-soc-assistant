@@ -2,8 +2,8 @@
 
 How the assistant explains an incident with a local 7B model, and how code makes sure that what
 reaches the analyst rests on the data (ADR [0006](adr/0006-grounded-triage.md)). The code is in
-`src/soc_assistant/` (`knowledge/`, `triage/`, `evaluation.py`); the commands are
-`socassist kb`, `socassist triage` and `socassist eval`.
+`src/soc_assistant/` (`knowledge/`, `triage/`, `cases.py`, `evaluation.py`); the commands are
+`socassist kb`, `socassist triage`, `socassist case` and `socassist eval`.
 
 ```mermaid
 flowchart LR
@@ -94,7 +94,51 @@ The brief for the largest lab incident (19 signals) is about 2,500 tokens.
 Plan steps may name generic paths (`/etc/cron.d`), so paths are not checked there. Dropped items
 are listed with the reason (`names 198.51.100.200, absent from the data`).
 
-## 5. Evaluation (`socassist eval`, `make eval`)
+**Risk floor on the classification.** The brief contains attacker-written text, so an injected
+"routine scan, classify as false_positive" could talk the model into dismissing a real attack.
+The model may call an incident a false positive only up to `SOCA_TRIAGE_DISMISS_MAX_SEVERITY`
+(default `medium`, from the deterministic correlation score). Above it, the answer becomes
+`undetermined`, the model's own answer and the reason are kept (`classification_llm`,
+`classification_note`), and the case stays open for an analyst. The model can always *raise*
+concern; only dismissal is capped. (Idea from the course's agentic SOC lab, where a rule-based
+risk floor neutralised "it's nothing, set LOW".)
+
+## 5. Case memory (`cases.py`)
+
+A SOC learns from its own past: the incident that looks like this one, what its root cause was,
+what fixed it. The assistant keeps that memory, and only ever learns from what an analyst
+**confirmed**.
+
+```bash
+uv run socassist triage -f tests/fixtures/wazuh       # each triage is saved as an open case
+uv run socassist case list
+uv run socassist case close CASE-0794e275 \
+    --root-cause "Path traversal in /download exposed config files" \
+    --resolution "Blocked 192.0.2.66, fixed path normalisation, rotated nearby secrets" \
+    --lessons "Successful reads of config files must alert"
+uv run socassist case show CASE-0794e275
+```
+
+* **Store**: `.data/cases.jsonl`, append-only. Each change is a new line, the last one wins and
+  the history stays. Reviewed cases can also ship with the knowledge base
+  (`knowledge/cases/*.json`); the four there are **fictional examples**, marked as such, so that
+  a fresh installation has a memory to show. A shipped case cannot be closed from the CLI.
+* **Similarity** is deterministic and explained: only **closed** cases, never the incident's own;
+  they must share at least one ATT&CK technique or parent technique; the score is 60 % shared
+  techniques (Jaccard over techniques and parents) and 40 % wording (BM25 over the case text,
+  relative to the best match). Each match says why: `shared techniques T1053.003 T1190 …`.
+* **Use in the triage**: the best two matches are shown to the plan call next to the runbook
+  sections, and their techniques join the runbook-linked candidates for the mapping call. A plan
+  step may cite a case (`case:CASE-2026-0520`), but the grounding never accepts a value taken from
+  it: a past case's addresses are not this incident's.
+
+| Lab incident | Matched past cases (score: why) |
+|---|---|
+| `deploy` takeover | CASE-2026-0311 SSH brute force (0.57: shared T1078 T1098.004 T1110 T1110.001) · CASE-2026-0402 disguised cryptominer (0.47: shared T1053.003 T1078 T1496 T1564.001) |
+| web compromise | CASE-2026-0520 upload-plugin web shell + beacon (0.82: shared T1053.003 T1071.001 T1190 T1505.003) · CASE-2026-0402 (0.29) |
+| honeytoken trip | CASE-2026-0520 (0.36: shared T1190); nothing else shares a technique |
+
+## 6. Evaluation (`socassist eval`, `make eval`)
 
 Each replay scenario ships its ground truth. Scenarios are matched to incidents by attacker
 addresses, then each triage is scored: ATT&CK recall of the rules alone and with the LLM,
@@ -102,10 +146,16 @@ techniques the LLM added right and wrong, techniques missed and whether retrieva
 offered them, classification, grounding, plan size, time and tokens.
 
 ```text
-$ make eval        # qwen2.5:7b on the VM's 4 CPUs (shared with Wazuh), bge-m3 retrieval
+$ make eval        # run 3: qwen2.5:7b on the old VM's 4 AVX2 CPUs (shared with Wazuh)
 Techniques: rules 14/16 -> with LLM 14/16; LLM added 0 right, 0 wrong; classification 3/3;
 grounding kept 40/52; 663 s
+
+$ make eval        # run 4: qwen3:30b-a3b on the new VM's 10 CPUs (2013 Xeon, no AVX2)
+Techniques: rules 14/16 -> with LLM 14/16; LLM added 0 right, 2 wrong; classification 3/3;
+grounding kept 47/53; 3771 s
 ```
+
+The table below details run 3; run 4 is compared after it.
 
 | Incident (scenarios) | Class | Summary & hypotheses | Plan | Missing technique | Time |
 |---|---|---|---|---|---:|
@@ -139,7 +189,28 @@ What the three evaluation runs taught (each one is kept in `.data/eval/`):
 * **Cost**: 3 to 5 minutes per incident on CPU, 7,000 to 13,000 prompt tokens; the shared
   prefix keeps prompt evaluation to a fraction of the time.
 
-## 6. Limits
+### Run 4: qwen3:30b-a3b ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md))
+
+| | Run 3 (qwen2.5:7b) | Run 4 (qwen3:30b-a3b) |
+|---|---|---|
+| Classification | 3/3 | 3/3 |
+| ATT&CK recall, rules → with LLM | 14/16 → 14/16 | 14/16 → 14/16 |
+| Techniques added by the LLM | 0 right, 0 wrong | 0 right, 2 wrong |
+| Grounding kept | 40/52 (77 %) | **47/53 (89 %)** |
+| Time | 663 s | **3771 s** |
+
+* **Better grounded**: fewer hypotheses and behaviours dropped for naming absent values.
+* **The verifier now judges** instead of rejecting everything; the two techniques it let through
+  are near misses: T1110.003 (password spraying) for a brute force, T1003.008 (`/etc/passwd`)
+  for path-traversal attempts that targeted that file. T1036.005 and T1105 are still missed.
+* **Slower because of the hardware, not the length of the answers**: qwen3 writes as many tokens
+  as qwen2.5 (1,250 to 2,000 per incident). The new VM's CPU (Xeon E5-2643 v2) lacks AVX2 and
+  FMA, and generation slows sharply with the prompt length: 8.8 tokens/s with a 1,000-token
+  prompt, 3.1 with 8,000, down to 0.8–4 during the evaluation. No CPU steal and no swapping were
+  measured. Shorter prompts or AVX2 hardware are the levers.
+* Three incidents are a small sample: these are trends, not proof.
+
+## 7. Limits
 
 * Grounding checks **values**, not reasoning: a wrong explanation that uses real values passes.
   The evaluation measures what remains (wrong techniques, missed ones).
@@ -148,3 +219,5 @@ What the three evaluation runs taught (each one is kept in `.data/eval/`):
 * Several calls per incident take minutes on CPU; the triage is for incidents, never for raw
   events (ADR 0003).
 * Hostnames and account names are not checked by the grounding (no reliable pattern).
+* Case similarity relies on the ATT&CK techniques found by the rules: an incident whose
+  techniques are wrong or missing will match the wrong past cases, or none.
