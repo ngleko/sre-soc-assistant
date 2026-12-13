@@ -82,7 +82,12 @@ services:
     hostname: wazuh.dashboard
     restart: unless-stopped
     ports:
-      - "127.0.0.1:8443:5601"     # web UI: ssh -L 8443:localhost:8443 ubuntu@vm-openstack
+      - "127.0.0.1:8443:5601"     # web UI through SSH: make tunnel-wazuh, then https://localhost:8443
+      # Web UI on the VPN addresses (https://<vpn-ip>), set in lab/.env. The defaults are
+      # loopback addresses: forgetting them never exposes the dashboard on the LAN.
+      # (Docker bypasses ufw for published ports: the bind address is the real control.)
+      - "${LAB_DASHBOARD_IP_1:-127.0.0.2}:443:5601"
+      - "${LAB_DASHBOARD_IP_2:-127.0.0.3}:443:5601"
     environment:
       - INDEXER_USERNAME=admin
       - INDEXER_PASSWORD=${WAZUH_INDEXER_PASSWORD:?run lab/scripts/bootstrap.sh}

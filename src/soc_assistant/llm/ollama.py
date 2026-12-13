@@ -7,6 +7,12 @@ Why the native API (``/api/chat``) rather than the OpenAI-compatible one:
 * ``options.num_ctx`` can be set per request. Ollama's default window is small and longer
   prompts are **silently truncated from the start** -- exactly where the system rules live;
 * the response reports real token counts and timings, which feed the cost/energy metrics.
+
+qwen3 is a *reasoning* model: by default it thinks before it answers, which costs minutes on
+CPU. Measured on qwen3:30b-a3b (Ollama 0.40): ``think: false`` alone still lets it reason
+aloud in the answer; ``/no_think`` alone moves the reasoning to the hidden ``thinking`` field
+(and once flipped the verdict); ``think: false`` + ``/no_think`` + a JSON Schema answers
+straight away (~10 s instead of 2-5 min). Both switches are therefore sent by default.
 """
 
 from __future__ import annotations
@@ -127,6 +133,14 @@ class OllamaClient:
             context_truncated=truncated,
         )
 
+    def _with_suffix(self, messages: list[ChatMessage]) -> list[dict[str, str]]:
+        """Messages as sent: the prompt suffix goes on the last user message only."""
+        sent = [m.model_dump() for m in messages]
+        suffix = self.settings.llm_prompt_suffix.strip()
+        if suffix and sent and sent[-1]["role"] == "user":
+            sent[-1]["content"] = f"{sent[-1]['content'].rstrip()}\n\n{suffix}"
+        return sent
+
     # ------------------------------------------------------------------ public API
     def list_models(self) -> list[str]:
         """Names of the models available on the server."""
@@ -149,7 +163,7 @@ class OllamaClient:
         ctx = num_ctx or self.settings.num_ctx
         payload: dict[str, Any] = {
             "model": model or self.settings.llm_model,
-            "messages": [m.model_dump() for m in messages],
+            "messages": self._with_suffix(messages),
             "stream": False,
             "keep_alive": self.settings.keep_alive,
             "options": {
@@ -158,6 +172,8 @@ class OllamaClient:
                 "seed": self.settings.seed,
             },
         }
+        if self.settings.llm_think is not None:
+            payload["think"] = self.settings.llm_think
         if json_schema is not None:
             payload["format"] = json_schema
         data = self._post("/api/chat", payload)

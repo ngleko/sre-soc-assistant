@@ -36,6 +36,11 @@ if [ ! -f "${ENV_FILE}" ]; then
 WAZUH_INDEXER_PASSWORD=$(gen_password)
 WAZUH_DASHBOARD_PASSWORD=$(gen_password)
 WAZUH_API_PASSWORD=$(gen_password)
+
+# Dashboard on the VPN (https://<ip>): the VM's NetBird and Tailscale addresses, if any.
+# Empty = loopback only (reach it with make tunnel-wazuh).
+LAB_DASHBOARD_IP_1=${LAB_DASHBOARD_IP_1:-}
+LAB_DASHBOARD_IP_2=${LAB_DASHBOARD_IP_2:-}
 ENV
 fi
 chmod 600 "${ENV_FILE}"
@@ -100,4 +105,7 @@ fi
 "${LAB_DIR}/scripts/prepare-runtime.sh"   # directories + honeytokens
 log "Starting lab targets"
 docker compose -f "${LAB_DIR}/targets/docker-compose.yml" up -d
-log "Done. Dashboard: ssh -L 8443:localhost:8443 ubuntu@<vm>, then https://localhost:8443 (user: admin)"
+for ip in "${LAB_DASHBOARD_IP_1:-}" "${LAB_DASHBOARD_IP_2:-}"; do
+  [ -n "${ip}" ] && log "Dashboard: https://${ip} (user: admin)"
+done
+log "Done. Dashboard through SSH: make tunnel-wazuh on the laptop, then https://localhost:8443 (user: admin)"

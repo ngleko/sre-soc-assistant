@@ -1,3 +1,6 @@
+# SSH target of the lab VM. Override with SOCA_VM_SSH=user@host (e.g. the NetBird address).
+VM_SSH ?= $(or $(SOCA_VM_SSH),leonce@lab-sre-llm)
+
 .PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync kb eval
 
 install:  ## Install the project and dev tools, set up git hooks
@@ -17,23 +20,23 @@ test-live:  ## Tests against the real model (needs the tunnel; slow on CPU)
 
 check: lint test
 
-tunnel:  ## Forward the VM's Ollama to localhost:11434
-	scripts/tunnel.sh
+tunnel:  ## Forward the VM's Ollama to localhost:11434 (optional when on the VPN)
+	scripts/tunnel.sh $(VM_SSH)
 
 tunnel-wazuh:  ## Forward the Wazuh dashboard (https://localhost:8443) and indexer API (9200)
 	ssh -f -N -o ExitOnForwardFailure=yes -L 8443:localhost:8443 -L 9200:localhost:9200 \
-	  ubuntu@$${SOCA_VM_HOST:-vm-openstack}
+	  $(VM_SSH)
 
 wazuh-ca:  ## Fetch the lab's root CA (public) to .lab/ so the indexer's TLS can be verified
 	mkdir -p .lab
-	ssh ubuntu@$${SOCA_VM_HOST:-vm-openstack} \
+	ssh $(VM_SSH) \
 	  'sudo cat ~/sre-soc-assistant/lab/wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem' \
 	  > .lab/wazuh-root-ca.pem
 
 lab-sync:  ## Copy lab/ to the VM (secrets, certificates and runtime data are never copied)
 	rsync -a --exclude .env --exclude wazuh_indexer_ssl_certs/ --exclude internal_users.yml \
 	  --exclude config/wazuh_dashboard/wazuh.yml --exclude runtime/ --exclude captures/ --exclude recordings/ --exclude runtime.archive/ \
-	  lab/ ubuntu@$${SOCA_VM_HOST:-vm-openstack}:~/sre-soc-assistant/lab/
+	  lab/ $(VM_SSH):~/sre-soc-assistant/lab/
 
 doctor:  ## Check the LLM backend end to end
 	uv run socassist doctor --probe

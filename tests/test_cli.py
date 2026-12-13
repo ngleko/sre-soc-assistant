@@ -21,7 +21,7 @@ def test_version() -> None:
 def test_doctor_reports_missing_model(monkeypatch) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setenv("SOCA_OLLAMA_HOST", "http://ollama.test")
     get_settings.cache_clear()
-    respx.get("http://ollama.test/api/tags").respond(json={"models": [{"name": "qwen2.5:7b"}]})
+    respx.get("http://ollama.test/api/tags").respond(json={"models": [{"name": "qwen3:30b-a3b"}]})
     result = runner.invoke(app, ["doctor"])
     get_settings.cache_clear()
     assert result.exit_code == 1

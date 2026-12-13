@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import json
+
 import httpx
 import pytest
 import respx
@@ -18,7 +20,7 @@ class Verdict(BaseModel):
 
 def _reply(content: str, prompt_tokens: int = 100) -> dict[str, object]:
     return {
-        "model": "qwen2.5:7b",
+        "model": "qwen3:30b-a3b",
         "message": {"role": "assistant", "content": content},
         "prompt_eval_count": prompt_tokens,
         "eval_count": 20,
@@ -46,6 +48,31 @@ def test_chat_sends_schema_and_context_window(client: OllamaClient) -> None:
     assert b'"num_ctx":4096' in sent
     assert b'"format":{' in sent
     assert b'"stream":false' in sent
+
+
+@respx.mock
+def test_chat_disables_thinking_on_the_last_user_message(client: OllamaClient) -> None:
+    route = respx.post(f"{BASE}/api/chat").respond(json=_reply("ok"))
+    messages = [
+        ChatMessage(role="system", content="rules"),
+        ChatMessage(role="user", content="classify  "),
+    ]
+    client.chat(messages)
+    sent = json.loads(route.calls.last.request.read())
+    assert sent["think"] is False
+    assert sent["messages"][0]["content"] == "rules"
+    assert sent["messages"][1]["content"] == "classify\n\n/no_think"
+    assert messages[1].content == "classify  "  # the caller's history is untouched
+
+
+@respx.mock
+def test_thinking_switches_can_be_turned_off() -> None:
+    settings = Settings(ollama_host=BASE, llm_think=None, llm_prompt_suffix="")
+    route = respx.post(f"{BASE}/api/chat").respond(json=_reply("ok"))
+    OllamaClient(settings, http=httpx.Client(base_url=BASE)).chat(USER)
+    sent = json.loads(route.calls.last.request.read())
+    assert "think" not in sent
+    assert sent["messages"][0]["content"] == "classify"
 
 
 @respx.mock

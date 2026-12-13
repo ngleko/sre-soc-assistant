@@ -6,7 +6,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, HttpUrl, SecretStr
+from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -22,7 +22,26 @@ class Settings(BaseSettings):
         default=HttpUrl("http://localhost:11434"),
         description="Ollama base URL. Reach the VM through an SSH tunnel, never expose 11434.",
     )
-    llm_model: str = "qwen2.5:7b"
+    llm_model: str = "qwen3:30b-a3b"
+    llm_think: bool | None = Field(
+        default=False,
+        description="Ollama 'think' flag for reasoning models (qwen3). False keeps answers "
+        "direct; None leaves the field out for models without a thinking mode.",
+    )
+    llm_prompt_suffix: str = Field(
+        default="/no_think",
+        description="Appended to the last user message. qwen3's soft switch: together with "
+        "think=False it stops the model from reasoning aloud. Empty to disable.",
+    )
+
+    @field_validator("llm_think", mode="before")
+    @classmethod
+    def _think_unset(cls, value: object) -> object:
+        """``SOCA_LLM_THINK=`` (or ``null``/``none``) leaves the flag out of the request."""
+        if isinstance(value, str) and value.strip().lower() in {"", "null", "none"}:
+            return None
+        return value
+
     embed_model: str = "bge-m3"
     num_ctx: int = Field(
         default=8192,

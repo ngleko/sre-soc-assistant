@@ -11,6 +11,7 @@ import hashlib
 import ipaddress
 import json
 import re
+import ssl
 from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
 from pathlib import Path
@@ -159,8 +160,10 @@ class WazuhIndexer:
             password = settings.wazuh_indexer_password
             if password is None:
                 raise IngestError("SOCA_WAZUH_INDEXER_PASSWORD is not set")
-            verify: bool | str = (
-                str(settings.wazuh_ca_cert) if settings.wazuh_ca_cert else settings.wazuh_verify_tls
+            verify: bool | ssl.SSLContext = (
+                ssl.create_default_context(cafile=settings.wazuh_ca_cert)
+                if settings.wazuh_ca_cert
+                else settings.wazuh_verify_tls
             )
             http = httpx.Client(
                 base_url=str(settings.wazuh_indexer_url),
