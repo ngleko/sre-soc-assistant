@@ -107,6 +107,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_ATTACK_CANDIDATES` | `12` | ATT&CK techniques offered to the mapping call |
 | `SOCA_SIMILAR_CASES` | `2` | Resolved past cases offered to the plan (0 = none) |
 | `SOCA_TRIAGE_VERIFY_TECHNIQUES` | `true` | Check each technique the LLM adds with a second, short call |
+| `SOCA_TRIAGE_OFFER_RULE_VARIANTS` | `false` | Also offer the LLM other sub-techniques of techniques the rules found (almost always wrong in the evaluations) |
 | `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` | `medium` | Highest rule severity the LLM may call a false positive; above it the answer becomes `undetermined` for an analyst |
 
 One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.
@@ -382,7 +383,7 @@ safety net, not working memory.
 | `Cannot read events: … ConnectError` | indexer tunnel not open | `make tunnel-wazuh` |
 | `CERTIFICATE_VERIFY_FAILED` / `hostname mismatch` | CA or server name not set | `make wazuh-ca`, then set `SOCA_WAZUH_CA_CERT` and `SOCA_WAZUH_TLS_SERVER_NAME` |
 | Unrelated alerts merged into one incident | host links too wide on a busy host | lower `SOCA_HOST_GAP_MIN` (0 = entities only) |
-| Edited `local_rules.xml` has no effect | the manager copies mounted config only at container creation | `scripts/reload-rules.sh` on the VM |
+| Edited `local_rules.xml` or `wazuh_manager.conf` has no effect | the manager copies mounted config only at container creation | `scripts/reload-rules.sh` on the VM |
 | Archived events stopped after recreating the manager | filebeat's config is reset with the container | re-run `scripts/bootstrap.sh` |
 | `IntelError … 429` in the report | external API quota reached | lower `SOCA_INTEL_MAX_LOOKUPS`; results without it are still valid |
 | `No embeddings cached: BM25 only` | `make kb` never ran, or runbooks changed since | `make kb` (only changed sections are re-embedded) |

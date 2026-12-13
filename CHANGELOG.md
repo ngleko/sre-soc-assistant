@@ -13,6 +13,13 @@ All notable changes to this project are documented here. The format follows
 - Makefile and `scripts/tunnel.sh` target `leonce@lab-sre-llm`, overridable with `SOCA_VM_SSH`.
 - The indexer client verifies TLS with an `ssl.SSLContext` (httpx deprecated `verify=<path>`).
 
+### Performance
+- Triage about 3.4 times faster on the CPU-only lab VM (3,771 s → 1,109 s for the three
+  evaluation incidents): Wazuh vulnerability detection disabled in the lab, technique
+  verification moved after the plan so Ollama's prompt cache stays warm, compact JSON answers.
+- Variants of techniques the rules already found are no longer offered to the LLM
+  (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
+
 ### Security
 - Risk floor on the triage classification: the LLM may call an incident a false positive only up
   to `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` (default `medium`); above it, the answer becomes

@@ -203,12 +203,41 @@ What the three evaluation runs taught (each one is kept in `.data/eval/`):
 * **The verifier now judges** instead of rejecting everything; the two techniques it let through
   are near misses: T1110.003 (password spraying) for a brute force, T1003.008 (`/etc/passwd`)
   for path-traversal attempts that targeted that file. T1036.005 and T1105 are still missed.
-* **Slower because of the hardware, not the length of the answers**: qwen3 writes as many tokens
-  as qwen2.5 (1,250 to 2,000 per incident). The new VM's CPU (Xeon E5-2643 v2) lacks AVX2 and
-  FMA, and generation slows sharply with the prompt length: 8.8 tokens/s with a 1,000-token
-  prompt, 3.1 with 8,000, down to 0.8–4 during the evaluation. No CPU steal and no swapping were
-  measured. Shorter prompts or AVX2 hardware are the levers.
+* **Slower, mostly because Wazuh was busy**: qwen3 writes as many tokens as qwen2.5 (1,250 to
+  2,000 per incident), but during run 4 Wazuh's vulnerability detector was processing its feeds
+  for the first time (02:01–02:48), exactly while incidents 2 and 3 were triaged: generation fell
+  to 0.8–1.8 tokens/s. The same honeytoken triage, profiled alone, took 414 s instead of 1,309 s.
+  The CPU (Xeon E5-2643 v2, no AVX2 or FMA) explains the rest.
 * Three incidents are a small sample: these are trends, not proof.
+
+### Runs 5 and 6: making qwen3 faster
+
+A per-call profile of one triage showed where the time goes: writing the analysis and the plan
+(about 55 %), reading prompts, and loading the model once. Changes, none of which alters what the
+model is asked:
+
+| Change | Why |
+|---|---|
+| Wazuh vulnerability detection off in the lab | its hourly feed update competed with the LLM for the CPU; the lab replays logs and never needs it |
+| Technique verification moved **after** the plan | each check has its own prompt, which evicted the shared prefix from Ollama's cache: the plan re-read it in 45 s instead of under 1 s |
+| "Compact JSON, one line" in the system prompts | the model indented its JSON (86 line breaks in one plan); about 10 % fewer tokens per plan step |
+| Variants of rule-found techniques no longer offered (run 6) | 5 of the 7 wrong techniques of runs 4–5 were siblings of a technique the rules had found (T1560.002 next to T1560.001, T1053.007 next to T1053.003) |
+
+| | Run 4 | Run 5 | Run 6 |
+|---|---:|---:|---:|
+| Time (3 incidents) | 3,771 s | 1,373 s | **1,109 s** |
+| Classification | 3/3 | 3/3 | 3/3 |
+| ATT&CK recall with LLM | 14/16 | 14/16 | 14/16 |
+| LLM added right / wrong | 0 / 2 | 0 / 5 | 0 / 5 |
+| Grounding kept | 47/53 | 50/59 | 47/53 |
+
+* **3.4 times faster than run 4**, still about 1.7 times slower than qwen2.5:7b on the old VM's
+  AVX2 CPU (663 s).
+* **The variants disappeared, other wrong techniques replaced them** (T1569 for a cron job,
+  T1572 for periodic HTTPS, T1518.002 for a file named `.backup.env`). The weak point is the
+  verifier: qwen3 confirms techniques that are merely related, where qwen2.5 rejected everything.
+  Next step: a stricter verification (few-shot examples, Linux-specific descriptions), measured
+  on these same incidents.
 
 ## 7. Limits
 
