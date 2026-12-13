@@ -251,7 +251,8 @@ def test_every_call_is_constrained_and_the_brief_comes_first() -> None:
     llm = scripted(TechniqueCheck(matching_sentence=TRANSFER, shows_technique=True))
     Triager(llm, kb(), Settings(_env_file=None)).triage(honeytoken_incident(), lab().events_by_id)
     schemas = [schema for schema, _, _ in llm.calls]
-    assert schemas == [Analysis, TechniqueMapping, TechniqueCheck, Plan]
+    # checks come last: their own prompt would evict the shared prefix from Ollama's cache
+    assert schemas == [Analysis, TechniqueMapping, Plan, TechniqueCheck]
     briefs = {
         messages[1].content.split("\n\nTASK")[0]
         for s, messages, _ in llm.calls
@@ -262,7 +263,7 @@ def test_every_call_is_constrained_and_the_brief_comes_first() -> None:
     assert mapping_schema is not None
     choice = mapping_schema["$defs"]["TechniqueChoice"]["properties"]["technique_id"]
     assert "T1105" in choice["enum"]
-    _, check_messages, _ = llm.calls[2]
+    _, check_messages, _ = llm.calls[3]
     assert "INCIDENT" not in check_messages[1].content  # the check sees no narrative
 
 

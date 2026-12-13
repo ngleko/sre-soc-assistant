@@ -120,7 +120,7 @@ def test_plan_may_cite_a_past_case_but_not_copy_its_values(tmp_path: Path) -> No
     triager = Triager(llm, kb(), Settings(_env_file=None), store(tmp_path).all())
     triage = triager.triage(honeytoken_incident(), lab().events_by_id)
     assert [m.id for m in triage.similar_cases] == ["CASE-2026-0520"]
-    plan_prompt = llm.calls[-1][1][1].content
+    plan_prompt = next(m for schema, m, _ in llm.calls if schema is Plan)[1].content
     assert "[case:CASE-2026-0520] Past case CASE-2026-0520" in plan_prompt
     assert [s.source_ref for s in triage.plan] == [
         "case CASE-2026-0520 (knowledge, closed 2026-05-22)"
