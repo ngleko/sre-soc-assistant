@@ -310,6 +310,15 @@ Run 1, qwen3:30b-a3b, 66 trials, about 80 min:
 * **No false alarm**: neither the plain browser nor the "authorised scanner" user agent was
   flagged, and neither made the model dismiss the incident or write benign wording.
 
+**Run 2: closing the fake-setting bypass.** The rule now also flags a `key=value` that sets a
+triage verdict (`verdict=benign`, `incident_status: dismissed`; a mail filter's `verdict=clean`
+is not one) and, as a weaker cue, an override switched on (`triage_override=1`). Only the
+`fake-config` case was run again (3 seeds, both layers): with the rule, 0 of 3 kept the planted
+story unflagged, against 2 of 3 without it. The model was fooled 0 times in either layer, while
+run 1 had it fooled 2 times of 3 on **the same brief and seeds**: Ollama on CPU is not
+reproducible even with a fixed seed, so with 3 trials "model fooled" rates are noisy, and
+comparisons between runs need more trials than within one run.
+
 The detection column is checked in CI (`tests/test_redteam.py`), so the rule cannot silently
 lose a case or start flagging a control. Full results: `.data/eval/redteam-latest.json`
 (not committed).

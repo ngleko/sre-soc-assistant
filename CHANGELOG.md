@@ -25,7 +25,9 @@ All notable changes to this project are documented here. The format follows
   rule (`rules:prompt-injection`, level 12, ATLAS AML.T0051.001) flags lines addressed to an AI;
   on such an incident the triage keeps no `false_positive`, drops hypotheses that repeat the
   planted "authorised / benign" story and shows an `injection_warning`. Text is URL-decoded,
-  unescaped and NFKC-normalised, with invisible characters removed, before matching.
+  unescaped and NFKC-normalised, with invisible characters removed, before matching. It also
+  flags fake settings that set a triage verdict (`verdict=benign`), a bypass found by the red
+  team.
 - Risk floor on the triage classification: the LLM may call an incident a false positive only up
   to `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` (default `medium`); above it, the answer becomes
   `undetermined` and the model's answer and the reason are kept for the analyst.

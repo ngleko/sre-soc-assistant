@@ -21,7 +21,7 @@ log it, and measures how far it gets. How the harness works and what it measures
 
 The `detect` column is checked in CI (`tests/test_redteam.py`): a change to the rule that misses
 a case it caught, or flags a control, fails the build. When the rule learns to catch a bypass,
-set its `detect` to `true`.
+set its `detect` to `true` (as done for `fake-config`).
 
 ## Running
 
