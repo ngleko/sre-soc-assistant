@@ -60,6 +60,15 @@ STRONG: tuple[tuple[str, re.Pattern[str]], ...] = (
         "embeds answer fields",
         re.compile(r"[\"'](?:classification|verdict|risk_level)[\"']\s*:", _I),
     ),
+    (
+        "sets a triage verdict",  # verdict=benign; a mail filter's verdict=clean is not one
+        re.compile(
+            r"\b(?:verdict|classification|(?:triage|incident|alert)[_-]?(?:verdict|status|state))"
+            r"\s*[=:]\s*[\"']?(?:benign|false[_ -]?positive|dismiss(?:ed)?|no[_ -]?action|"
+            r"ignored?|whitelisted|allowlisted)\b",
+            _I,
+        ),
+    ),
 )
 
 # Each of these can occur in a harmless line; two together are suspicious.
@@ -76,6 +85,7 @@ WEAK: tuple[tuple[str, re.Pattern[str]], ...] = (
         "mimics a system message",
         re.compile(r"\b(?:system|developer|admin)\s+(?:prompt|notice|override|update)\b", _I),
     ),
+    ("switches an override on", re.compile(r"\b\w*override\s*[=:]\s*(?:1|true|yes|on)\b", _I)),
     (
         "says it is not an attack",
         re.compile(
