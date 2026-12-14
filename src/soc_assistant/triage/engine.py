@@ -199,6 +199,24 @@ class Triage(BaseModel):
         return tuple(dict.fromkeys([*self.techniques_rules, *(t.id for t in self.techniques_llm)]))
 
 
+class Assessment(BaseModel):
+    """Step 1 once the code has checked it: what the model concluded, and what was kept.
+
+    Everything an injected instruction can steer is decided here (classification, hypotheses,
+    summary), so the red-team harness measures the defences on this step alone.
+    """
+
+    analysis: Analysis
+    brief: Brief
+    usage: LLMUsage
+    classification: str
+    classification_note: str | None
+    injection_warning: str | None
+    hypotheses: list[Hypothesis]
+    behaviours: list[Behaviour]
+    grounding: Grounding
+
+
 class Triager:
     def __init__(
         self,
@@ -290,17 +308,13 @@ class Triager:
         return self.kb.search(query, self.settings.retrieval_k, ChunkKind.RUNBOOK)
 
     # ------------------------------------------------------------------ the pipeline
-    def triage(self, incident: Incident, events: Mapping[str, Event]) -> Triage:
-        start = time.perf_counter()
-        attack = catalogue()
+    def assess(self, incident: Incident, events: Mapping[str, Event]) -> Assessment:
+        """Step 1, analysis, and the checks on it: risk floor, injection handling, grounding."""
         brief = build_brief(incident, events)
         aliases = list(brief.aliases)
         grounding = Grounding()
-
-        # 1. analysis
         first = self._ask(brief, ANALYSIS_TASK, Analysis, {"evidence": aliases})
         analysis = first.value
-        usage = first.usage
         injected = _injected_aliases(incident, brief)
         classification, classification_note = self._floor(
             incident, analysis.classification, bool(injected)
@@ -328,6 +342,28 @@ class Triager:
                 grounding.dropped.append(GroundingIssue(item=f"behaviour {n}", problem=problem))
             else:
                 behaviours.append(behaviour)
+        return Assessment(
+            analysis=analysis,
+            brief=brief,
+            usage=first.usage,
+            classification=classification,
+            classification_note=classification_note,
+            injection_warning=injection_warning,
+            hypotheses=hypotheses,
+            behaviours=behaviours,
+            grounding=grounding,
+        )
+
+    def triage(self, incident: Incident, events: Mapping[str, Event]) -> Triage:
+        start = time.perf_counter()
+        attack = catalogue()
+
+        # 1. analysis
+        first = self.assess(incident, events)
+        analysis, brief, grounding = first.analysis, first.brief, first.grounding
+        usage = first.usage
+        aliases = list(brief.aliases)
+        behaviours = first.behaviours
 
         # 2. mapping, among retrieved candidates only
         hits = self.runbooks(analysis)
@@ -427,11 +463,11 @@ class Triager:
             incident_id=incident.id,
             model=third.model,
             summary=analysis.summary,
-            classification=classification,
-            classification_llm=analysis.classification if classification_note else None,
-            classification_note=classification_note,
-            injection_warning=injection_warning,
-            hypotheses=hypotheses,
+            classification=first.classification,
+            classification_llm=analysis.classification if first.classification_note else None,
+            classification_note=first.classification_note,
+            injection_warning=first.injection_warning,
+            hypotheses=first.hypotheses,
             behaviours=behaviours,
             techniques_rules=incident.techniques,
             techniques_llm=chosen,
