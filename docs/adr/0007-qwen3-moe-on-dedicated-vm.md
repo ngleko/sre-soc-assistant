@@ -31,6 +31,10 @@
   subscription.
   NetBird policies allow only the owner's devices, on TCP 22, 443 and 11434 plus ICMP; the host
   firewall (ufw) mirrors that on the VPN interfaces.
+  *Update 2026-12-14:* the owner's laptop moved to another tailnet, so **NetBird is the default
+  path** (Makefile, `scripts/tunnel.sh`, `.env.example`); Tailscale only serves a laptop on the
+  VM's tailnet. The risk named above (one NetBird server on a time-limited subscription) now
+  applies without a second VPN; SSH tunnels over either VPN remain the fallback.
 * **Docker ports bound to addresses, not to ufw:** Docker bypasses ufw for published ports, so
   the Wazuh dashboard is published on the VPN addresses only (`LAB_DASHBOARD_IP_1/2`, default
   loopback) and `net.ipv4.ip_nonlocal_bind=1` lets it start before the VPN interfaces are up.

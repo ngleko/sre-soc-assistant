@@ -10,7 +10,8 @@ All notable changes to this project are documented here. The format follows
 - Reasoning model: qwen3:30b-a3b (mixture of experts, ~3 B active parameters) on a dedicated
   lab VM (10 vCPU, 32 GB), reached over Tailscale or NetBird (ADR 0007). The client sends
   `think: false` and the `/no_think` soft switch (`SOCA_LLM_THINK`, `SOCA_LLM_PROMPT_SUFFIX`).
-- Makefile and `scripts/tunnel.sh` target `leonce@lab-sre-llm`, overridable with `SOCA_VM_SSH`.
+- Makefile, `scripts/tunnel.sh` and `.env.example` target the VM's NetBird name
+  (`lab-sre-llm.netbird.selfhosted`), overridable with `SOCA_VM_SSH`.
 - The indexer client verifies TLS with an `ssl.SSLContext` (httpx deprecated `verify=<path>`).
 
 ### Performance

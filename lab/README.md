@@ -46,7 +46,7 @@ indexes them into `wazuh-archives-*`, so the assistant can find what the rules m
 
 ```bash
 make lab-sync                     # on the laptop: copy lab/ to the VM (secrets are never copied)
-ssh leonce@lab-sre-llm
+ssh leonce@lab-sre-llm.netbird.selfhosted
 cd ~/sre-soc-assistant/lab
 scripts/provision-host.sh         # once per new VM: Docker, kernel settings, swap, Ollama models
 # first bootstrap: publish the dashboard on the VM's VPN addresses (NetBird, Tailscale),

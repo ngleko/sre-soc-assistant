@@ -23,19 +23,20 @@ feature lands.
 ## 1. Concepts in two minutes
 
 ```text
- your laptop                         VPN (Tailscale or NetBird)    lab VM "lab-sre-llm" (Proxmox)
+ your laptop                         VPN (NetBird)                 lab VM "lab-sre-llm" (Proxmox)
 ┌────────────────────────────────┐                               ┌──────────────────────────────────┐
 │ socassist (this project)       │ ── :11434 ──────────────────▶ │ Ollama                           │
-│  → http://lab-sre-llm:11434    │                               │   qwen3:30b-a3b (reasoning)      │
+│  → http://<vm>:11434           │                               │   qwen3:30b-a3b (reasoning)      │
 │ Firefox                        │ ── :443 ────────────────────▶ │   bge-m3        (embeddings)     │
-│  → https://lab-sre-llm         │                               │ Wazuh dashboard, indexer, manager│
+│  → https://<vm>                │                               │ Wazuh dashboard, indexer, manager│
 │ make tunnel-wazuh (SSH :22)    │ ── :22 → indexer :9200 ─────▶ │ lab targets (Docker)             │
 └────────────────────────────────┘                               └──────────────────────────────────┘
 ```
 
 - The **code** runs on your laptop (or the VM); the **models** always run on the VM.
-- The VM is reachable only through two private VPNs: **Tailscale** (name `lab-sre-llm`) and
-  **NetBird** (`lab-sre-llm.netbird.selfhosted`). Its firewall denies everything else, and the Docker ports are
+- `<vm>` is the VM's name on the VPN: `lab-sre-llm.netbird.selfhosted` on **NetBird**, the
+  default. The VM is also in a **Tailscale** tailnet (`lab-sre-llm`), usable only from a laptop
+  on that same tailnet. Its firewall denies everything else, and the Docker ports are
   bound to the VPN addresses only: nothing is exposed to the Internet or to the host's LAN.
 - Without a VPN, SSH tunnels still work: `make tunnel` (Ollama) and `make tunnel-wazuh`.
 - Every LLM answer is constrained to a JSON Schema **and** validated by Pydantic; an invalid answer
@@ -47,9 +48,9 @@ feature lands.
 |---|---|---|
 | Linux or macOS, `git`, `make` | build & helpers | `git --version` |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python & dependencies | `uv --version` |
-| Tailscale or NetBird on the laptop, joined to the VM's network | reach the VM | `ping lab-sre-llm` or `ping lab-sre-llm.netbird.selfhosted` |
-| SSH access to the lab VM (`leonce@lab-sre-llm`) | lab operations | `ssh leonce@lab-sre-llm true` |
-| On the VM: Ollama with `qwen3:30b-a3b` and `bge-m3` | the models | `curl http://lab-sre-llm:11434/api/tags` |
+| NetBird on the laptop, joined to the VM's network | reach the VM | `ping lab-sre-llm.netbird.selfhosted` |
+| SSH access to the lab VM (`leonce@lab-sre-llm.netbird.selfhosted`) | lab operations | `ssh leonce@lab-sre-llm.netbird.selfhosted true` |
+| On the VM: Ollama with `qwen3:30b-a3b` and `bge-m3` | the models | `curl http://lab-sre-llm.netbird.selfhosted:11434/api/tags` |
 
 uv installs the right Python (3.12) by itself; no system Python setup is needed.
 
@@ -73,7 +74,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL: `http://lab-sre-llm:11434` on the VPN, `localhost` through `make tunnel` |
+| `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL: `http://lab-sre-llm.netbird.selfhosted:11434` on the VPN, `localhost` through `make tunnel` |
 | `SOCA_LLM_MODEL` | `qwen3:30b-a3b` | Reasoning model |
 | `SOCA_LLM_THINK` | `false` | Ollama `think` flag; empty/`null` for models without a thinking mode (e.g. qwen2.5) |
 | `SOCA_LLM_PROMPT_SUFFIX` | `/no_think` | Added to the last user message (qwen3 soft switch); empty to disable |
@@ -119,15 +120,15 @@ One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.
 
 ### On the VPN (normal case)
 
-The laptop and the VM share two VPNs. Either one gives the same access; if one is down, use the
-other.
+NetBird is the default path. The VM is also in a Tailscale tailnet, a second path for a laptop
+on that same tailnet.
 
-| What | Tailscale | NetBird |
+| What | NetBird (default) | Tailscale (same tailnet only) |
 |---|---|---|
-| SSH | `ssh leonce@lab-sre-llm` | `ssh leonce@lab-sre-llm.netbird.selfhosted` |
-| Ollama (set `SOCA_OLLAMA_HOST`) | `http://lab-sre-llm:11434` | `http://lab-sre-llm.netbird.selfhosted:11434` |
-| Wazuh dashboard (Firefox) | <https://lab-sre-llm> | <https://lab-sre-llm.netbird.selfhosted> |
-| Wazuh indexer API (port 9200) | `make tunnel-wazuh` | `SOCA_VM_SSH=leonce@lab-sre-llm.netbird.selfhosted make tunnel-wazuh` |
+| SSH | `ssh leonce@lab-sre-llm.netbird.selfhosted` | `ssh leonce@lab-sre-llm` |
+| Ollama (set `SOCA_OLLAMA_HOST`) | `http://lab-sre-llm.netbird.selfhosted:11434` | `http://lab-sre-llm:11434` |
+| Wazuh dashboard (Firefox) | <https://lab-sre-llm.netbird.selfhosted> | <https://lab-sre-llm> |
+| Wazuh indexer API (port 9200) | `make tunnel-wazuh` | `SOCA_VM_SSH=leonce@lab-sre-llm make tunnel-wazuh` |
 
 - Dashboard sign-in: user `admin`, password `WAZUH_INDEXER_PASSWORD` in your local `lab/.env`
   (git-ignored copy of the VM's file, refreshed after every `bootstrap.sh` that creates secrets).
@@ -135,8 +136,10 @@ other.
   the risk and continue*. To remove the warning for good, import `.lab/wazuh-root-ca.pem`
   (`make wazuh-ca`) under *Settings → Privacy & Security → Certificates → Authorities*.
 - Names come from each VPN's DNS (Tailscale MagicDNS, NetBird `*.netbird.selfhosted`). If a
-  name does not resolve, use the VM's address on that VPN (`tailscale ip -4 lab-sre-llm`, or the
-  peer list of `netbird status -d`).
+  name does not resolve, use the VM's address on that VPN (the peer list of `netbird status -d`,
+  or `tailscale ip -4 lab-sre-llm`). The NetBird name also resolves to an IPv6 address; the
+  dashboard listens on the IPv4 VPN addresses only, so if a browser fails over IPv6, use the
+  IPv4 address.
 - Ports open on the VPN side: **22** (SSH), **443** (web interfaces), **11434** (Ollama), and ICMP.
   The indexer (9200) and the Wazuh API (55000) stay on the VM's localhost: reach them through SSH.
 - A future web interface (e.g. Mattermost) will also be served on 443, behind a path or a name,
@@ -150,9 +153,9 @@ make tunnel-wazuh    # dashboard → https://localhost:8443, indexer → localho
 ```
 
 - `make tunnel` does nothing if port 11434 is already listening locally.
-- The SSH target is `leonce@lab-sre-llm`; override it with `SOCA_VM_SSH=user@host`.
+- The SSH target is `leonce@lab-sre-llm.netbird.selfhosted`; override it with `SOCA_VM_SSH=user@host`.
 - Equivalent manual, foreground form (stops with Ctrl+C):
-  `ssh -L 11434:localhost:11434 leonce@lab-sre-llm`
+  `ssh -L 11434:localhost:11434 leonce@lab-sre-llm.netbird.selfhosted`
 - **Tailscale SSH** may ask you to re-authenticate: `ssh` prints a URL and waits. Open it, approve,
   and the connection continues.
 - Close a background tunnel: `pkill -f "11434:localhost:11434"` (or find it with
@@ -301,7 +304,7 @@ A fresh VM is prepared once with `lab/scripts/provision-host.sh` (Docker, kernel
 4 GB swap, Ollama allowed to keep two models loaded, models pulled), then `scripts/bootstrap.sh`.
 
 ```bash
-ssh leonce@lab-sre-llm
+ssh leonce@lab-sre-llm.netbird.selfhosted
 ollama list                   # installed models
 ollama ps                     # models currently in RAM, and their context size
 ollama stop qwen3:30b-a3b     # free the RAM now
@@ -328,7 +331,7 @@ The lab runs on the VM; its files live in `lab/` (full reference: [lab/README.md
 make lab-sync          # copy lab/ to ~/sre-soc-assistant/lab on the VM (never copies secrets)
 # Dashboard: https://lab-sre-llm or https://lab-sre-llm.netbird.selfhosted (see section 5)
 
-# on the VM (ssh leonce@lab-sre-llm, then cd ~/sre-soc-assistant/lab)
+# on the VM (ssh leonce@lab-sre-llm.netbird.selfhosted, then cd ~/sre-soc-assistant/lab)
 scripts/provision-host.sh                  # once per new VM (Docker, sysctl, swap, models)
 scripts/bootstrap.sh                       # create or update everything (idempotent)
 docker ps --format '{{.Names}}  {{.Status}}'
@@ -361,13 +364,13 @@ safety net, not working memory.
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `Ollama unreachable at http://lab-sre-llm:11434` | VPN down on the laptop | start Tailscale/NetBird, or `make tunnel` with `SOCA_OLLAMA_HOST=http://localhost:11434` |
+| `Ollama unreachable at http://lab-sre-llm.netbird.selfhosted:11434` | VPN down on the laptop | start NetBird, or `make tunnel` with `SOCA_OLLAMA_HOST=http://localhost:11434` |
 | `Ollama unreachable at http://localhost:11434` | tunnel not open | `make tunnel` |
 | Dashboard does not load on the VPN address | VPN down, or the VM's address changed | `ping` the VM; check `LAB_DASHBOARD_IP_1/2` in `lab/.env` on the VM, then `scripts/bootstrap.sh` |
 | The answer starts with "We are given…" or takes minutes | qwen3 thinking mode | keep `SOCA_LLM_THINK=false` and `SOCA_LLM_PROMPT_SUFFIX=/no_think` |
 | `make tunnel` hangs | Tailscale SSH waits for re-authentication | open the printed URL and approve |
 | `bind: Address already in use` | another tunnel or a local Ollama uses 11434 | `pgrep -af 11434`; reuse it or stop it |
-| `Model … missing` | model not pulled on the VM | `ssh leonce@lab-sre-llm ollama pull <model>` |
+| `Model … missing` | model not pulled on the VM | `ssh leonce@lab-sre-llm.netbird.selfhosted ollama pull <model>` |
 | Warning `Prompt used N/N context tokens … truncated` | prompt longer than `num_ctx`: Ollama dropped its **beginning** (the rules) | shorten the context or raise `SOCA_NUM_CTX` (costs RAM and time) |
 | `StructuredOutputError: No valid … after N attempt(s)` | the model kept producing invalid output | `SOCA_LOG_LEVEL=DEBUG`, inspect `err.attempts`; simplify the schema or the prompt |
 | First call takes much longer | model loading into RAM | normal; `keep_alive` keeps it loaded afterwards |

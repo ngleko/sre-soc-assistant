@@ -1,5 +1,5 @@
-# SSH target of the lab VM. Override with SOCA_VM_SSH=user@host (e.g. the NetBird address).
-VM_SSH ?= $(or $(SOCA_VM_SSH),leonce@lab-sre-llm)
+# SSH target of the lab VM (NetBird name). Override with SOCA_VM_SSH=user@host.
+VM_SSH ?= $(or $(SOCA_VM_SSH),leonce@lab-sre-llm.netbird.selfhosted)
 
 .PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync kb eval redteam
 

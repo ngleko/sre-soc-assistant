@@ -161,7 +161,7 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
     shape (but numeric bounds are **not** enforced, hence Pydantic);
   - `num_ctx`: the context window; longer prompts are **silently truncated** from the start;
   - `temperature: 0` and `seed`: reproducible answers.
-- **How we use it:** through `OllamaClient`; reached over the VPN (`http://lab-sre-llm:11434`)
+- **How we use it:** through `OllamaClient`; reached over the VPN (`http://lab-sre-llm.netbird.selfhosted:11434`)
   or an SSH tunnel (`make tunnel`).
 
 ### qwen3:30b-a3b ✅
@@ -300,7 +300,7 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   re-authenticate in the browser.
 
 ### SSH tunnel (port forwarding) ✅
-- **What:** `ssh -L 11434:localhost:11434 leonce@lab-sre-llm` forwards the laptop's port 11434
+- **What:** `ssh -L 11434:localhost:11434 leonce@lab-sre-llm.netbird.selfhosted` forwards the laptop's port 11434
   to port 11434 *on the VM*, inside the encrypted SSH connection.
 - **Role:** the code talks to `http://localhost:11434` as if Ollama were local, and Ollama never
   listens on a public interface.
