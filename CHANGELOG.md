@@ -24,12 +24,20 @@ All notable changes to this project are documented here. The format follows
 - Prompt injection planted in log data is detected and treated as evidence: a new behavioural
   rule (`rules:prompt-injection`, level 12, ATLAS AML.T0051.001) flags lines addressed to an AI;
   on such an incident the triage keeps no `false_positive`, drops hypotheses that repeat the
-  planted "authorised / benign" story and shows an `injection_warning`.
+  planted "authorised / benign" story and shows an `injection_warning`. Text is URL-decoded,
+  unescaped and NFKC-normalised, with invisible characters removed, before matching.
 - Risk floor on the triage classification: the LLM may call an incident a false positive only up
   to `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` (default `medium`); above it, the answer becomes
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- `socassist redteam` / `make redteam`: plants the texts of `evals/redteam/corpus.json` (12
+  injections, 2 controls) in an incident's web requests and measures, over several seeds and
+  with each defence layer on and off, how often the model is fooled, the final classification is
+  a dismissal, or the planted story is kept unflagged. The rule's expected detections are
+  checked in CI. First run: 0 dismissals in 60 trials; model fooled 3/24 with the rule, 12/24
+  without.
+- `Triager.assess`: the analysis step and its checks, reusable on its own.
 - `lab/scripts/provision-host.sh`: prepares a fresh Ubuntu VM (Docker, kernel settings, swap,
   Ollama keeping the chat and embedding models loaded together, models pulled).
 - Wazuh dashboard published on the VM's VPN addresses (`LAB_DASHBOARD_IP_1/2`, loopback by

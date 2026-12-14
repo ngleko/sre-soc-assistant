@@ -236,7 +236,7 @@ How it works: [llm-triage.md](llm-triage.md).
 | **Lab fixtures** | scenarios are well formed and only use documentation addresses; recordings match them | No: recorded Wazuh data in `tests/fixtures/wazuh/` | `make test` | `tests/test_lab_scenarios.py` |
 | **Live** | the real model + server honour our contract (models pulled, valid structured output, multilingual embeddings) | Yes (tunnel) | `make test-live` | `tests/test_live_*.py` |
 | **Triage evaluation** | LLM triage of the recorded incidents vs. ground truth: ATT&CK recall and precision, grounding, cost | Yes (tunnel) | `make eval` | `src/soc_assistant/evaluation.py` |
-| **Red team** ⏳ phase 4 | prompt-injection attack success rate | live | `make redteam` | `evals/redteam/` |
+| **Red team** | how often text planted in the logs fools the model, reaches the final classification, or leaves its story unflagged, per defence layer and over several seeds; the rule's expected detections are checked without the model | Yes (tunnel) for the rates; no for the detection checks | `make redteam` (`TRIALS=1` for a quick run) | `evals/redteam/`, `src/soc_assistant/redteam.py`, `tests/test_redteam.py` |
 
 Live tests are marked `@pytest.mark.live` and **skip themselves** when Ollama is unreachable, so
 they never break CI. Expect ~15–20 s for the current live suite on the VM.
@@ -397,7 +397,7 @@ safety net, not working memory.
 | 1 · Lab | ✅ see section 11 |
 | 2 · Detection | ✅ see section 6 and [detection-and-correlation.md](detection-and-correlation.md) |
 | 3 · Triage | ✅ see section 6 and [llm-triage.md](llm-triage.md) |
-| 4 · Guardrails | the red-team corpus, `make redteam`, reading the attack success rate |
+| 4 · Guardrails | ⏳ red-team corpus and `make redteam` done (section 7, [evals/redteam/](../evals/redteam/README.md)); output guardrails to come |
 | 5 · Agent & HITL | the incident workflow, approval policies, the audit log and how to verify its hash chain |
 | 6 · War room | Mattermost setup, the bot, approving / modifying / investigating from chat, notification clocks, reports |
 | 7 · Evaluation | the purple-team run, the ATT&CK Navigator layer, interpreting the metrics |

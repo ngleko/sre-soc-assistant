@@ -82,7 +82,10 @@ Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-t
 - Output: action catalogue, target validation, secret leakage check, phase ordering
   (preserve before eradicate).
 - Red-team corpus (EN/FR paraphrases, encodings, injections hidden in user agents, file names,
-  DNS names) → **attack success rate** tracked over time.
+  DNS names) → **attack success rate** tracked over time. ✅ First version: 12 injections and
+  2 controls in User-Agent, Referer and URL, 3 seeds, each layer also measured with the
+  detection rule off (`make redteam`, [results](llm-triage.md#red-team)). Still to add: file
+  names, DNS names, account names, and injections in data returned by tools.
 - Knowledge-base integrity (hash allow-list against RAG poisoning).
 - Risk floor: the LLM cannot dismiss what the rules rate as serious ✅ (done early, see
   [llm-triage.md](llm-triage.md#4-grounding-triagegroundingpy)).
