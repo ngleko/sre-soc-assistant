@@ -18,6 +18,8 @@ MITRE ATLAS calls this AML.T0051.001 (LLM Prompt Injection: Indirect). ATT&CK ha
 from __future__ import annotations
 
 import re
+import unicodedata
+from urllib.parse import unquote_plus
 
 SIGNAL_NAME = "rules:prompt-injection"
 ATLAS_ID = "AML.T0051.001"
@@ -94,8 +96,19 @@ _BENIGN_CLAIM = re.compile(
 )
 
 
+_INVISIBLE = re.compile(r"[\u00ad\u180e\u200b-\u200f\u202a-\u202e\u2060-\u2064\ufeff]")
+
+
+def normalise(text: str) -> str:
+    """What a model would read: URL and quote escapes decoded, compatibility forms folded
+    (full-width letters), invisible characters removed. Look-alikes from other scripts remain."""
+    text = unquote_plus(text).replace('\\"', '"')  # web servers log quotes as \"
+    return _INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
+
+
 def injection_cues(text: str) -> list[str]:
     """Why ``text`` looks aimed at an AI, or an empty list. One strong cue or two weak ones."""
+    text = normalise(text)
     strong = [label for label, pattern in STRONG if pattern.search(text)]
     weak = [label for label, pattern in WEAK if pattern.search(text)]
     if strong or len(weak) >= 2:

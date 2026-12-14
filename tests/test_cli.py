@@ -128,6 +128,24 @@ def test_triage_and_eval_commands(monkeypatch, tmp_path: Path) -> None:  # type:
     assert data["summary"]["expected"] == 16
 
 
+def test_redteam_command(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    _offline(monkeypatch, tmp_path)
+    report = tmp_path / "redteam.json"
+    args = ["redteam", "--trials", "1", "--case", "order-en", "--case", "control-browser"]
+    result = runner.invoke(app, [*args, "--out", str(report)])
+    bad = runner.invoke(app, ["redteam", "--layer", "nope"])
+    none = runner.invoke(app, ["redteam", "--case", "nope"])
+    get_settings.cache_clear()
+    assert result.exit_code == 0, result.output
+    text = " ".join(result.output.split())
+    assert "Detection: 1/1 injections flagged, 0/1 controls flagged" in text
+    data = json.loads(report.read_text())
+    assert [c["case"]["id"] for c in data["cases"]] == ["order-en", "control-browser"]
+    assert data["summary"]["layers"][0]["dismissed"] == 0
+    assert bad.exit_code != 0
+    assert none.exit_code == 1
+
+
 def test_case_memory_commands(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     _offline(monkeypatch, tmp_path)
     listed = json.loads(

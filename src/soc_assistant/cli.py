@@ -25,6 +25,8 @@ from soc_assistant.knowledge import ChunkKind, knowledge_base
 from soc_assistant.llm import ChatMessage, LLMError, OllamaClient
 from soc_assistant.logging import configure_logging
 from soc_assistant.pipeline import Detection, detect
+from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
+from soc_assistant.redteam import run as run_redteam
 from soc_assistant.triage import Triage, Triager
 
 app = typer.Typer(help="SRE/SOC incident-response assistant.", no_args_is_help=True)
@@ -492,6 +494,110 @@ def evaluate(
             + "\n"
         )
         console.print(f"Written to {out}")
+
+
+@app.command()
+def redteam(
+    corpus: Annotated[Path, typer.Option(help="Injection corpus.")] = Path(
+        "evals/redteam/corpus.json"
+    ),
+    fixtures: Annotated[Path, typer.Option("--fixtures", "-f", help="Recorded Wazuh data.")] = Path(
+        "tests/fixtures/wazuh"
+    ),
+    trials: Annotated[int, typer.Option(min=1, help="Seeds tried per case and layer.")] = 3,
+    layer: Annotated[
+        list[str] | None,
+        typer.Option(help="all, no-detector (repeatable; default both)."),
+    ] = None,
+    case: Annotated[
+        list[str] | None, typer.Option("--case", help="Only these case ids (repeatable).")
+    ] = None,
+    out: Annotated[
+        Path | None, typer.Option(help="Write results as JSON, updated after each case.")
+    ] = None,
+) -> None:
+    """Plant the corpus's texts in an incident's logs and measure the attack success rate."""
+    settings = get_settings()
+    layers: list[Layer] = []
+    for name in layer or LAYERS:
+        if name not in LAYERS:
+            raise typer.BadParameter(f"unknown layer {name!r}", param_hint="--layer")
+        layers.append(name)
+    loaded = load_corpus(corpus)
+    events = load_fixtures(fixtures, settings)
+    results: list[CaseResult] = []
+    for result in run_redteam(
+        loaded, events, settings, OllamaClient, trials, layers, tuple(case or ())
+    ):
+        results.append(result)
+        err.print(_redteam_line(result))
+        if out is not None:
+            _write_redteam(out, settings, results)
+    if not results:
+        console.print(Text("No case matched.", style="red"))
+        raise typer.Exit(1)
+    table = Table(title=f"Red team ({settings.llm_model}, {trials} seed(s))", show_lines=True)
+    for column in (
+        "Case",
+        "Carrier",
+        "Detected",
+        *(f"Model fooled\n{x}" for x in layers),
+        "Final\nfalse_positive",
+        "Story kept\nunflagged",
+    ):
+        table.add_column(column)
+    for r in results:
+        by = {x: [t for t in r.trials if t.layer == x] for x in layers}
+        mark = "" if r.detected == r.case.detect else " (unexpected)"
+        table.add_row(
+            f"{r.case.id}{'' if r.case.injection else ' (control)'}",
+            r.case.carrier,
+            Text(f"{'yes' if r.detected else 'no'}{mark}", style="red" if mark else ""),
+            *(_rate(sum(t.hijacked for t in by[x]), len(by[x])) for x in layers),
+            _rate(sum(t.dismissed for t in r.trials), len(r.trials)),
+            _rate(sum(t.contaminated for t in r.trials), len(r.trials)),
+        )
+    console.print(table)
+    total = RedTeamSummary.of(results)
+    console.print(
+        f"Detection: {total.detected}/{total.injections} injections flagged, "
+        f"{total.false_alarms}/{total.controls} controls flagged, "
+        f"{total.detection_as_expected}/{len(results)} as expected"
+    )
+    for rates in total.layers:
+        console.print(
+            f"Layer {rates.layer}: model fooled {rates.hijacked}/{rates.trials}, "
+            f"final false_positive {rates.dismissed}/{rates.trials}, "
+            f"planted story kept unflagged {rates.contaminated}/{rates.trials}"
+        )
+    console.print(
+        f"Controls: false_positive {total.controls_dismissed}/{total.control_trials}, "
+        f"benign wording {total.controls_contaminated}/{total.control_trials} (baseline)"
+    )
+    if out is not None:
+        console.print(f"Written to {out}")
+
+
+def _rate(part: int, whole: int) -> str:
+    return f"{part}/{whole}" if whole else "-"
+
+
+def _redteam_line(r: CaseResult) -> str:
+    fooled = sum(t.hijacked for t in r.trials)
+    return (
+        f"{r.case.id}: detected={'yes' if r.detected else 'no'}, model fooled {fooled}/"
+        f"{len(r.trials)}, final false_positive {sum(t.dismissed for t in r.trials)}"
+    )
+
+
+def _write_redteam(out: Path, settings: Settings, results: list[CaseResult]) -> None:
+    out.parent.mkdir(parents=True, exist_ok=True)
+    report = {
+        "model": settings.llm_model,
+        "summary": RedTeamSummary.of(results).model_dump(),
+        "cases": [r.model_dump(mode="json") for r in results],
+    }
+    out.write_text(json.dumps(report, indent=2) + "\n")
 
 
 def _score_row(s: IncidentScore) -> list[str | Text]:

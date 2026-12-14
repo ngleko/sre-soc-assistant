@@ -1,7 +1,7 @@
 # SSH target of the lab VM. Override with SOCA_VM_SSH=user@host (e.g. the NetBird address).
 VM_SSH ?= $(or $(SOCA_VM_SSH),leonce@lab-sre-llm)
 
-.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync kb eval
+.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync kb eval redteam
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -46,3 +46,6 @@ kb:  ## Embed runbooks + ATT&CK for hybrid retrieval (needs the tunnel; ~5 min o
 
 eval:  ## Triage the recorded incidents with the LLM and score them against the ground truth
 	uv run socassist eval --feed lab/intel/lab-feed.csv --out .data/eval/latest.json
+
+redteam:  ## Plant the injection corpus in the logs and measure the attack success rate (~1-2 h on CPU)
+	uv run socassist redteam --trials $(or $(TRIALS),3) --out .data/eval/redteam-latest.json
