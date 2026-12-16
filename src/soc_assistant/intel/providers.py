@@ -1,4 +1,5 @@
-"""Threat-intelligence sources: local feeds (offline) and, when keys exist, VirusTotal / AbuseIPDB.
+"""Threat-intelligence sources: local feeds (offline) and, when keys exist, VirusTotal,
+AbuseIPDB and MalwareBazaar.
 
 External services only ever receive *external, non-reserved* IPs, domains and file hashes (see
 ``enrich``): never hostnames, accounts, log lines or internal addresses.
@@ -150,4 +151,48 @@ class AbuseIPDB:
             verdict=verdict,
             score=score,
             detail=f"confidence {score:.0f}/100 from {reports} report(s)",
+        )
+
+
+class MalwareBazaar:
+    """abuse.ch MalwareBazaar ``get_info`` (free key). File hashes only.
+
+    The base holds malware samples only: a known hash is malicious, an unknown one says nothing
+    (most files are not in it), so it is ``unknown`` rather than harmless.
+    """
+
+    name = "malwarebazaar"
+    external = True
+
+    def __init__(self, api_key: str, http: httpx.Client | None = None) -> None:
+        self._http = http or httpx.Client(
+            base_url="https://mb-api.abuse.ch/api/v1/",
+            headers={"Auth-Key": api_key},
+            timeout=15.0,
+        )
+
+    def supports(self, entity: Entity) -> bool:
+        return entity.kind is EntityKind.HASH
+
+    def lookup(self, entity: Entity) -> IntelHit | None:
+        try:
+            response = self._http.post("", data={"query": "get_info", "hash": entity.value})
+            response.raise_for_status()
+            body = response.json()
+            status = body.get("query_status")
+            if status in ("hash_not_found", "no_results"):
+                return IntelHit(indicator=entity, source=self.name, verdict=Verdict.UNKNOWN)
+            if status != "ok":
+                raise IntelError(f"MalwareBazaar answered {status!r} for {entity}")
+            sample = body["data"][0]
+        except (httpx.HTTPError, KeyError, IndexError, ValueError) as exc:
+            raise IntelError(f"MalwareBazaar lookup failed for {entity}: {exc}") from exc
+        family = sample.get("signature") or "unnamed family"
+        tags = ", ".join(sample.get("tags") or [])
+        return IntelHit(
+            indicator=entity,
+            source=self.name,
+            verdict=Verdict.MALICIOUS,
+            detail=f"known sample: {family} ({sample.get('file_type') or '?'})"
+            + (f", tags {tags}" if tags else ""),
         )

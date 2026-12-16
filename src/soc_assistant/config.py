@@ -129,6 +129,7 @@ class Settings(BaseSettings):
     )
     virustotal_api_key: SecretStr | None = None
     abuseipdb_api_key: SecretStr | None = None
+    malwarebazaar_api_key: SecretStr | None = None
     intel_max_lookups: int = Field(
         default=20, ge=0, description="External lookups per run (free API quotas are small)."
     )

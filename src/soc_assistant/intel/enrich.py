@@ -16,6 +16,7 @@ from soc_assistant.intel.providers import (
     IntelError,
     IntelProvider,
     LocalFeed,
+    MalwareBazaar,
     VirusTotal,
 )
 
@@ -40,6 +41,8 @@ def providers_from_settings(settings: Settings) -> list[IntelProvider]:
         providers.append(VirusTotal(settings.virustotal_api_key.get_secret_value()))
     if settings.abuseipdb_api_key:
         providers.append(AbuseIPDB(settings.abuseipdb_api_key.get_secret_value()))
+    if settings.malwarebazaar_api_key:
+        providers.append(MalwareBazaar(settings.malwarebazaar_api_key.get_secret_value()))
     return providers
 
 

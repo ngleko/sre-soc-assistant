@@ -16,6 +16,7 @@ from soc_assistant.intel import (
     IntelError,
     IntelHit,
     LocalFeed,
+    MalwareBazaar,
     Verdict,
     VirusTotal,
     defang,
@@ -204,3 +205,38 @@ def test_abuseipdb(score: int, reports: int, verdict: Verdict) -> None:
     assert hit is not None
     assert hit.verdict is verdict
     assert respx.calls[0].request.url.params["ipAddress"] == "8.8.8.8"
+
+
+H = "a" * 64
+
+
+@respx.mock
+def test_malwarebazaar() -> None:
+    route = respx.post("https://mb-api.abuse.ch/api/v1/")
+    route.side_effect = [
+        httpx.Response(
+            200,
+            json={
+                "query_status": "ok",
+                "data": [{"signature": "XMRig", "file_type": "elf", "tags": ["miner"]}],
+            },
+        ),
+        httpx.Response(200, json={"query_status": "hash_not_found"}),
+        httpx.Response(200, json={"query_status": "unknown_auth_key"}),
+    ]
+    provider = MalwareBazaar("key")
+    hash_entity = Entity(kind=EntityKind.HASH, value=H)
+    assert provider.supports(hash_entity)
+    assert not provider.supports(ip("8.8.8.8"))
+    known = provider.lookup(hash_entity)
+    assert known is not None
+    assert known.verdict is Verdict.MALICIOUS
+    assert known.detail == "known sample: XMRig (elf), tags miner"
+    unknown = provider.lookup(hash_entity)
+    assert unknown is not None
+    assert unknown.verdict is Verdict.UNKNOWN  # absent from a malware base proves nothing
+    with pytest.raises(IntelError, match="unknown_auth_key"):
+        provider.lookup(hash_entity)
+    sent = route.calls[0].request
+    assert sent.headers["auth-key"] == "key"
+    assert sent.read() == f"query=get_info&hash={H}".encode()
