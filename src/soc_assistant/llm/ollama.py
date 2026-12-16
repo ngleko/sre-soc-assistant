@@ -18,7 +18,7 @@ straight away (~10 s instead of 2-5 min). Both switches are therefore sent by de
 from __future__ import annotations
 
 import logging
-from typing import Any, Generic, Literal, TypeVar
+from typing import Any, Generic, Literal, Self, TypeVar
 
 import httpx
 from pydantic import BaseModel, Field, ValidationError
@@ -89,7 +89,87 @@ class StructuredResult(BaseModel, Generic[T]):
     model: str
 
 
-class OllamaClient:
+class ChatClient:
+    """What every LLM backend offers: one chat turn, and schema-validated answers on top of it."""
+
+    settings: Settings
+
+    def chat(
+        self,
+        messages: list[ChatMessage],
+        *,
+        json_schema: dict[str, Any] | None = None,
+        num_ctx: int | None = None,
+        model: str | None = None,
+    ) -> LLMResponse:
+        raise NotImplementedError
+
+    def list_models(self) -> list[str]:
+        raise NotImplementedError
+
+    def close(self) -> None:
+        """Release the HTTP connections."""
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *_: object) -> None:
+        self.close()
+
+    def _with_suffix(self, messages: list[ChatMessage]) -> list[dict[str, str]]:
+        """Messages as sent: the prompt suffix goes on the last user message only."""
+        sent = [m.model_dump() for m in messages]
+        suffix = self.settings.llm_prompt_suffix.strip()
+        if suffix and sent and sent[-1]["role"] == "user":
+            sent[-1]["content"] = f"{sent[-1]['content'].rstrip()}\n\n{suffix}"
+        return sent
+
+    def structured(
+        self,
+        messages: list[ChatMessage],
+        schema: type[T],
+        *,
+        max_retries: int | None = None,
+        num_ctx: int | None = None,
+        json_schema: dict[str, Any] | None = None,
+    ) -> StructuredResult[T]:
+        """Ask for an answer matching ``schema``; on failure, feed the error back and retry.
+
+        Constrained decoding guarantees the JSON *shape*; Pydantic still enforces what a
+        schema cannot express to the server (custom validators, cross-field rules).
+        ``json_schema`` replaces the schema sent to the server, e.g. to add per-request ``enum``
+        lists (the event aliases of *this* incident) to a static model.
+        """
+        retries = self.settings.structured_max_retries if max_retries is None else max_retries
+        history = list(messages)
+        raw_attempts: list[str] = []
+        usage = LLMUsage()
+        model_name = self.settings.llm_model
+        for _attempt in range(retries + 1):
+            response = self.chat(
+                history, json_schema=json_schema or schema.model_json_schema(), num_ctx=num_ctx
+            )
+            usage = usage + response.usage
+            model_name = response.model
+            raw_attempts.append(response.content)
+            try:
+                value = schema.model_validate_json(response.content)
+            except ValidationError as exc:
+                logger.info("Structured output rejected (%d error(s)), retrying", exc.error_count())
+                history += [
+                    ChatMessage(role="assistant", content=response.content),
+                    ChatMessage(role="user", content=_repair_prompt(exc)),
+                ]
+                continue
+            return StructuredResult(
+                value=value, attempts=len(raw_attempts), usage=usage, model=model_name
+            )
+        raise StructuredOutputError(
+            f"No valid {schema.__name__} after {len(raw_attempts)} attempt(s)", raw_attempts
+        )
+
+
+class OllamaClient(ChatClient):
     """Synchronous Ollama client. Inject ``http`` in tests (e.g. with ``respx``)."""
 
     def __init__(self, settings: Settings | None = None, http: httpx.Client | None = None):
@@ -133,14 +213,6 @@ class OllamaClient:
             context_truncated=truncated,
         )
 
-    def _with_suffix(self, messages: list[ChatMessage]) -> list[dict[str, str]]:
-        """Messages as sent: the prompt suffix goes on the last user message only."""
-        sent = [m.model_dump() for m in messages]
-        suffix = self.settings.llm_prompt_suffix.strip()
-        if suffix and sent and sent[-1]["role"] == "user":
-            sent[-1]["content"] = f"{sent[-1]['content'].rstrip()}\n\n{suffix}"
-        return sent
-
     # ------------------------------------------------------------------ public API
     def list_models(self) -> list[str]:
         """Names of the models available on the server."""
@@ -183,50 +255,6 @@ class OllamaClient:
             usage=self._usage(data, ctx),
         )
 
-    def structured(
-        self,
-        messages: list[ChatMessage],
-        schema: type[T],
-        *,
-        max_retries: int | None = None,
-        num_ctx: int | None = None,
-        json_schema: dict[str, Any] | None = None,
-    ) -> StructuredResult[T]:
-        """Ask for an answer matching ``schema``; on failure, feed the error back and retry.
-
-        Constrained decoding guarantees the JSON *shape*; Pydantic still enforces what a
-        schema cannot express to Ollama (custom validators, cross-field rules).
-        ``json_schema`` replaces the schema sent to Ollama, e.g. to add per-request ``enum``
-        lists (the event aliases of *this* incident) to a static model.
-        """
-        retries = self.settings.structured_max_retries if max_retries is None else max_retries
-        history = list(messages)
-        raw_attempts: list[str] = []
-        usage = LLMUsage()
-        model_name = self.settings.llm_model
-        for _attempt in range(retries + 1):
-            response = self.chat(
-                history, json_schema=json_schema or schema.model_json_schema(), num_ctx=num_ctx
-            )
-            usage = usage + response.usage
-            model_name = response.model
-            raw_attempts.append(response.content)
-            try:
-                value = schema.model_validate_json(response.content)
-            except ValidationError as exc:
-                logger.info("Structured output rejected (%d error(s)), retrying", exc.error_count())
-                history += [
-                    ChatMessage(role="assistant", content=response.content),
-                    ChatMessage(role="user", content=_repair_prompt(exc)),
-                ]
-                continue
-            return StructuredResult(
-                value=value, attempts=len(raw_attempts), usage=usage, model=model_name
-            )
-        raise StructuredOutputError(
-            f"No valid {schema.__name__} after {len(raw_attempts)} attempt(s)", raw_attempts
-        )
-
     def embed(self, texts: list[str], *, model: str | None = None) -> list[list[float]]:
         """Embed a batch of texts (``/api/embed``)."""
         data = self._post(
@@ -244,12 +272,6 @@ class OllamaClient:
 
     def close(self) -> None:
         self._http.close()
-
-    def __enter__(self) -> OllamaClient:
-        return self
-
-    def __exit__(self, *_: object) -> None:
-        self.close()
 
 
 def _repair_prompt(error: ValidationError) -> str:

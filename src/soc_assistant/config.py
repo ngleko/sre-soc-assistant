@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from functools import lru_cache
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -17,16 +17,44 @@ class Settings(BaseSettings):
         env_prefix="SOCA_", env_file=".env", env_file_encoding="utf-8", extra="ignore"
     )
 
-    # --- LLM (Ollama) ---------------------------------------------------------------
+    # --- LLM ----------------------------------------------------------------------------
+    llm_provider: Literal["ollama", "openai"] = Field(
+        default="ollama",
+        description="ollama: Ollama's native API at ollama_host. openai: any server speaking "
+        "the OpenAI chat-completions API at llm_base_url (vLLM, NVIDIA, OpenAI, Mistral...).",
+    )
     ollama_host: HttpUrl = Field(
         default=HttpUrl("http://localhost:11434"),
-        description="Ollama base URL. Reach the VM through an SSH tunnel, never expose 11434.",
+        description="Ollama base URL: the chat model when provider=ollama, and the embedding "
+        "model in every case. Reach the VM through an SSH tunnel or VPN, never expose 11434.",
+    )
+    llm_base_url: HttpUrl | None = Field(
+        default=None,
+        description="provider=openai: the API base, e.g. https://integrate.api.nvidia.com/v1.",
+    )
+    llm_api_key: SecretStr | None = Field(
+        default=None, description="provider=openai: bearer token. Keep it in .env, never commit."
+    )
+    llm_json_mode: Literal["response_format", "guided_json"] = Field(
+        default="response_format",
+        description="provider=openai: where the JSON Schema goes (OpenAI or vLLM/NIM style).",
+    )
+    llm_max_tokens: int = Field(
+        default=4096, ge=64, description="provider=openai: answer length limit."
+    )
+    llm_max_http_retries: int = Field(
+        default=5, ge=0, le=10, description="provider=openai: retries on HTTP 429 and 5xx."
+    )
+    llm_extra_body: dict[str, Any] = Field(
+        default={},
+        description="provider=openai: extra request fields for one server, as JSON "
+        '(e.g. {"chat_template_kwargs": {"enable_thinking": false}}).',
     )
     llm_model: str = "qwen3:30b-a3b"
     llm_think: bool | None = Field(
         default=False,
-        description="Ollama 'think' flag for reasoning models (qwen3). False keeps answers "
-        "direct; None leaves the field out for models without a thinking mode.",
+        description="Reasoning models: False asks for a direct answer (Ollama 'think': false; "
+        "OpenAI 'reasoning_effort': 'none'); None sends nothing.",
     )
     llm_prompt_suffix: str = Field(
         default="/no_think",

@@ -22,7 +22,7 @@ from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_tru
 from soc_assistant.ingest import EntityKind, Event, IngestError, WazuhIndexer, load_fixtures
 from soc_assistant.intel import defang
 from soc_assistant.knowledge import ChunkKind, knowledge_base
-from soc_assistant.llm import ChatMessage, LLMError, OllamaClient
+from soc_assistant.llm import ChatClient, ChatMessage, LLMError, OllamaClient, chat_client
 from soc_assistant.logging import configure_logging
 from soc_assistant.pipeline import Detection, detect
 from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
@@ -66,24 +66,43 @@ def doctor(
     table.add_column("Check")
     table.add_column("Result")
     ok = True
-    with OllamaClient(settings) as client:
-        try:
-            models = client.list_models()
-            table.add_row("Ollama reachable", f"[green]yes[/] ({settings.ollama_host})")
-        except LLMError as exc:
-            table.add_row("Ollama reachable", f"[red]no[/] - {exc}")
-            table.add_row("Hint", "Open the tunnel: scripts/tunnel.sh")
-            console.print(table)
-            raise typer.Exit(1) from exc
-        for name in (settings.llm_model, settings.embed_model):
-            present = name in models or f"{name}:latest" in models
-            ok &= present
-            table.add_row(
-                f"Model {name}",
-                "[green]pulled[/]"
-                if present
-                else f"[red]missing[/] - run `ollama pull {name}` on the VM",
+    with chat_client(settings) as client, OllamaClient(settings) as embedder:
+        chat_where = (
+            settings.ollama_host if settings.llm_provider == "ollama" else settings.llm_base_url
+        )
+        checks: list[tuple[str, ChatClient, object, list[str]]] = [
+            ("Chat server", client, chat_where, [settings.llm_model])
+        ]
+        if settings.llm_provider == "ollama":
+            checks[0][3].append(settings.embed_model)
+        else:
+            checks.append(
+                (
+                    "Embedding server (Ollama)",
+                    embedder,
+                    settings.ollama_host,
+                    [settings.embed_model],
+                )
             )
+        for label, server, where, names in checks:
+            try:
+                models = server.list_models()
+                table.add_row(label, f"[green]reachable[/] ({where})")
+            except LLMError as exc:
+                table.add_row(label, f"[red]unreachable[/] - {exc}")
+                table.add_row("Hint", "Check the URL, the VPN or the tunnel (scripts/tunnel.sh)")
+                console.print(table)
+                raise typer.Exit(1) from exc
+            for name in names:
+                present = name in models or f"{name}:latest" in models
+                ok &= present
+                table.add_row(
+                    f"Model {name}",
+                    "[green]available[/]"
+                    if present
+                    else "[red]missing[/] - pull it or fix SOCA_LLM_MODEL / SOCA_EMBED_MODEL",
+                )
+        table.add_row("Provider", settings.llm_provider)
         table.add_row("Context window (num_ctx)", str(settings.num_ctx))
         if probe and ok:
             start = time.perf_counter()
@@ -311,8 +330,8 @@ def _triage_all(
         raise typer.Exit(1)
     events = result.events_by_id
     out = []
-    with OllamaClient(settings) as client:
-        kb = knowledge_base(settings, client)
+    with chat_client(settings) as client, OllamaClient(settings) as embedder:
+        kb = knowledge_base(settings, embedder)
         if kb.mode == "bm25":
             err.print("[yellow]No embeddings cached: BM25 only (run `socassist kb build`).[/]")
         store = _case_store(settings)
@@ -527,7 +546,7 @@ def redteam(
     events = load_fixtures(fixtures, settings)
     results: list[CaseResult] = []
     for result in run_redteam(
-        loaded, events, settings, OllamaClient, trials, layers, tuple(case or ())
+        loaded, events, settings, chat_client, trials, layers, tuple(case or ())
     ):
         results.append(result)
         err.print(_redteam_line(result))

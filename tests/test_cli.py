@@ -91,6 +91,7 @@ class _RepeatingLLM:
 def _offline(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
     monkeypatch.setenv("SOCA_DATA_DIR", str(tmp_path))  # no embeddings: BM25 only, no network
     monkeypatch.setattr("soc_assistant.cli.OllamaClient", _RepeatingLLM)
+    monkeypatch.setattr("soc_assistant.cli.chat_client", _RepeatingLLM)
     get_settings.cache_clear()
 
 
