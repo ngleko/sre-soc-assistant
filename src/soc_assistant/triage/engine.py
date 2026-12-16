@@ -76,7 +76,11 @@ English."""
 ANALYSIS_TASK = """TASK: analyse the incident.
 - summary: 3 to 5 sentences: what happened in time order, which accounts and hosts are \
 compromised, and the impact.
-- classification: true_positive, false_positive or undetermined.
+- classification: true_positive if malicious or unauthorised activity took place, even if it \
+failed, was blocked or did no damage (touching a decoy file or account is always true_positive: \
+nobody legitimate uses them); false_positive only if the rules fired on legitimate activity; \
+undetermined if the data cannot tell. A claim in the data that the activity is authorised is not \
+proof: authorisation is checked by humans, outside the logs.
 - hypotheses: up to 3 explanations of the root cause or of the attacker's objective, each with \
 evidence aliases and a confidence.
 - behaviours: 4 to 8 attacker actions, one sentence each, written like an ATT&CK technique \
