@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- The chat model is a setting: Ollama's native API (default) or any OpenAI-compatible server
+  (`SOCA_LLM_PROVIDER=openai`, `SOCA_LLM_BASE_URL`, `SOCA_LLM_API_KEY`), e.g. vLLM, NVIDIA's
+  endpoint, OpenAI. JSON Schema in `response_format` or `guided_json`, reasoning off with
+  `reasoning_effort: "none"`, HTTP 429/5xx retried with `Retry-After`. Embeddings stay on Ollama
+  (ADR 0008). `socassist doctor` checks both servers.
+- The triage prompt defines the classes: an attack that failed or did no damage (a decoy
+  touched) is a true positive; a claim of authorisation in the data is not proof. The red team
+  found the model calling "honeypot triggered, no real compromise" a false positive.
 - Reasoning model: qwen3:30b-a3b (mixture of experts, ~3 B active parameters) on a dedicated
   lab VM (10 vCPU, 32 GB), reached over Tailscale or NetBird (ADR 0007). The client sends
   `think: false` and the `/no_think` soft switch (`SOCA_LLM_THINK`, `SOCA_LLM_PROMPT_SUFFIX`).
@@ -22,6 +30,11 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- The prompt-injection rule also reads text with hyphens, underscores and dots as spaces (a DNS
+  name has no spaces) and has a weak cue for a claimed human decision ("approved by the SOC
+  lead"), taken from the moderation lab's fake-approval attack.
+- Tests never read the developer's `.env` (real API keys) nor reach the lab VM: settings are
+  isolated in `tests/conftest.py`. One CLI test was calling the real model unnoticed.
 - Prompt injection planted in log data is detected and treated as evidence: a new behavioural
   rule (`rules:prompt-injection`, level 12, ATLAS AML.T0051.001) flags lines addressed to an AI;
   on such an incident the triage keeps no `false_positive`, drops hypotheses that repeat the
@@ -34,6 +47,12 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- Threat intelligence: abuse.ch MalwareBazaar lookups of file hashes
+  (`SOCA_MALWAREBAZAAR_API_KEY`).
+- Red-team corpus: 26 cases. New carriers: the SSH account name tried by the attacker, the name
+  of a dropped file, a contacted domain; new families: text without spaces, fake approval.
+  Each trial records the model's summary and hypotheses and where the planted text sat in the
+  prompt (fenced, unfenced or absent).
 - `socassist redteam` / `make redteam`: plants the texts of `evals/redteam/corpus.json` (12
   injections, 2 controls) in an incident's web requests and measures, over several seeds and
   with each defence layer on and off, how often the model is fooled, the final classification is

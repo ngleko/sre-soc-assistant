@@ -24,7 +24,7 @@ flowchart LR
         DET --> COR["Correlate<br/>entity × time window → incident"]
         COR --> ENR["Enrich<br/>ATT&amp;CK check · threat intel"]
         ENR --> GIN["Input guardrails<br/>injection · PII vault · spotlighting"]
-        GIN --> TRI["Grounded triage<br/>qwen2.5:7b + RAG"]
+        GIN --> TRI["Grounded triage<br/>chat model of choice + RAG"]
         TRI --> GRD["Output guardrails<br/>grounding · action catalogue"]
         GRD --> POL{"Policy engine"}
         POL -->|auto| EXE["Executor<br/>dry-run → lab"]
@@ -38,7 +38,7 @@ flowchart LR
     HITL <-->|buttons · questions| CHAT["💬 Mattermost war room"]
     EXE -->|block IP · disable account| AR
     AR --> TGT
-    LLM["Ollama<br/>qwen2.5:7b · bge-m3"] -.-> TRI
+    LLM["Chat model: Ollama (qwen3) or any<br/>OpenAI-compatible server · bge-m3 on Ollama"] -.-> TRI
 ```
 
 ## Trust boundaries

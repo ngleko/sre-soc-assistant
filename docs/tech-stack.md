@@ -153,7 +153,9 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 
 ### Ollama ✅
 - **What:** a server that runs open-weight LLMs locally (built on llama.cpp) behind a REST API.
-- **Role:** serves every model of the project on the lab VM; no data leaves the lab.
+- **Role:** the default backend: serves the chat model and the embedding model on the lab VM;
+  no data leaves the lab. Since [ADR 0008](adr/0008-any-openai-compatible-llm.md) the chat
+  model can come from another server instead (see below); embeddings always come from Ollama.
 - **How it works:** models are downloaded with `ollama pull`, loaded into RAM on first use and
   unloaded after `keep_alive`. The **native API** we use: `/api/chat` (conversation),
   `/api/embed` (embeddings), `/api/tags` (installed models). Key options:
@@ -163,6 +165,21 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   - `temperature: 0` and `seed`: reproducible answers.
 - **How we use it:** through `OllamaClient`; reached over the VPN (`http://lab-sre-llm.netbird.selfhosted:11434`)
   or an SSH tunnel (`make tunnel`).
+
+### OpenAI-compatible servers & NVIDIA's endpoint ✅
+- **What:** the OpenAI chat-completions API (`/v1/chat/completions`) has become a de facto
+  standard: hosted services (NVIDIA build.nvidia.com, OpenAI, Mistral, Azure) and self-hosted
+  servers (vLLM, llama.cpp, LM Studio, Ollama's `/v1`) speak it.
+- **Role:** lets whoever deploys the assistant choose the model
+  ([ADR 0008](adr/0008-any-openai-compatible-llm.md)); in this project, fast runs on NVIDIA's
+  free endpoint (GPU, about 40 requests a minute) instead of hours on the VM's CPU.
+- **How it works:** `OpenAICompatibleClient` sends the JSON Schema in `response_format` or
+  `guided_json`, switches reasoning off with `reasoning_effort: "none"`, retries HTTP 429/5xx with
+  a growing pause that honours `Retry-After`. Selected with `SOCA_LLM_PROVIDER=openai`.
+- **Models measured (2026-12-16):** `qwen/qwen4-35b-a3b` (the successor of qwen3:30b-a3b, same
+  size and architecture: an evaluation in 89 s) and `nvidia/nemotron-3-ultra-550b-a55b` (a much
+  larger mixture of experts, 55 B active parameters: the high-end reference, best ATT&CK recall).
+  Results in [llm-triage.md](llm-triage.md).
 
 ### qwen3:30b-a3b ✅
 - **What:** a *mixture-of-experts* LLM from Alibaba's Qwen team: 30.5 billion parameters split
@@ -317,9 +334,9 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   (release 20.1, `scripts/update-attack.py`); tactics come from that dataset, not from the
   source (Wazuh still says "Defense Evasion", split in v20 into Stealth and Defense Impairment).
 
-### Threat intelligence: VirusTotal, AbuseIPDB, local feeds ✅
-- **What:** reputation services (VirusTotal v3: IPs, domains, file hashes; AbuseIPDB v2: IPs)
-  and plain CSV feeds.
+### Threat intelligence: VirusTotal, AbuseIPDB, MalwareBazaar, local feeds ✅
+- **What:** reputation services (VirusTotal v3: IPs, domains, file hashes; AbuseIPDB v2: IPs;
+  abuse.ch MalwareBazaar: hashes of known malware samples) and plain CSV feeds.
 - **Role:** context on an incident's indicators. Optional (keys in the environment), quota-
   capped, and privacy-first: internal and reserved values are never sent outside.
 

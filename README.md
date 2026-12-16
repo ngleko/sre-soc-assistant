@@ -30,7 +30,7 @@ This project explores how to build that assistant **properly**:
 
 | Principle | In practice |
 |---|---|
-| 🏠 **Local by default** | qwen3:30b-a3b and bge-m3 served by Ollama on a CPU-only VM. No log leaves the lab. ([ADR 0001](docs/adr/0001-local-llm-with-ollama.md)) |
+| 🏠 **Local by default, model of your choice** | qwen3:30b-a3b and bge-m3 served by Ollama on a CPU-only VM: no log leaves the lab ([ADR 0001](docs/adr/0001-local-llm-with-ollama.md)). The chat model can come from any OpenAI-compatible server instead (vLLM, NVIDIA, OpenAI…), with the same guardrails ([ADR 0008](docs/adr/0008-any-openai-compatible-llm.md)) |
 | 📡 **Real telemetry** | A Docker attack lab monitored by **Wazuh**; scripted, replayable attacks. ([ADR 0002](docs/adr/0002-wazuh-as-siem.md)) |
 | ⚙️ **Rules first, LLM second** | Detection and correlation are deterministic; the LLM only sees curated incidents. ([ADR 0003](docs/adr/0003-deterministic-detection-first.md)) |
 | 🔒 **The LLM never executes** | It proposes from a closed action catalogue; a policy engine and a human decide. ([ADR 0004](docs/adr/0004-llm-never-executes.md)) |
@@ -44,7 +44,7 @@ flowchart LR
     LAB["🧪 Attack lab<br/>targets + Wazuh agents"] --> WZ["🛡️ Wazuh<br/>rules · ATT&CK"]
     WZ --> COR["Correlate<br/>→ incidents"]
     COR --> GIN["Input<br/>guardrails"]
-    GIN --> TRI["Grounded triage<br/>qwen3:30b-a3b + RAG"]
+    GIN --> TRI["Grounded triage<br/>chat model of choice + RAG"]
     TRI --> GOUT["Output<br/>guardrails"]
     GOUT --> POL{"Policy<br/>engine"}
     POL -->|risky| CHAT["💬 War room<br/>human approval"]
@@ -153,8 +153,9 @@ reaches the analyst; nothing new either, yet.
 
 ## Quick start
 
-Requirements: [uv](https://docs.astral.sh/uv/) and an Ollama server with `qwen3:30b-a3b` and
-`bge-m3` (this project uses a lab VM reached over Tailscale or NetBird).
+Requirements: [uv](https://docs.astral.sh/uv/) and an Ollama server with `bge-m3` and a chat
+model (`qwen3:30b-a3b` here, on a lab VM reached over NetBird), or any OpenAI-compatible server
+for the chat model ([choosing the model](docs/user-guide.md#choosing-the-chat-model)).
 
 ```bash
 git clone git@github.com:ngleko/sre-soc-assistant.git && cd sre-soc-assistant

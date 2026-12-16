@@ -74,10 +74,17 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL: `http://lab-sre-llm.netbird.selfhosted:11434` on the VPN, `localhost` through `make tunnel` |
-| `SOCA_LLM_MODEL` | `qwen3:30b-a3b` | Reasoning model |
-| `SOCA_LLM_THINK` | `false` | Ollama `think` flag; empty/`null` for models without a thinking mode (e.g. qwen2.5) |
-| `SOCA_LLM_PROMPT_SUFFIX` | `/no_think` | Added to the last user message (qwen3 soft switch); empty to disable |
+| `SOCA_LLM_PROVIDER` | `ollama` | Chat backend: `ollama` (native API at `SOCA_OLLAMA_HOST`) or `openai` (any OpenAI-compatible server at `SOCA_LLM_BASE_URL`), see [ADR 0008](adr/0008-any-openai-compatible-llm.md) |
+| `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL: `http://lab-sre-llm.netbird.selfhosted:11434` on the VPN, `localhost` through `make tunnel`. Serves the embeddings in every case, and the chat model when the provider is `ollama` |
+| `SOCA_LLM_BASE_URL` | *(none)* | `openai` provider: API base, e.g. `https://integrate.api.nvidia.com/v1` or `http://gpu01:8000/v1` (vLLM) |
+| `SOCA_LLM_API_KEY` | *(none)* | `openai` provider: bearer token. In `.env` only, never committed |
+| `SOCA_LLM_MODEL` | `qwen3:30b-a3b` | Chat model, named as the server names it (`qwen3:30b-a3b` on Ollama, `qwen/qwen4-35b-a3b` on NVIDIA) |
+| `SOCA_LLM_THINK` | `false` | Reasoning models: `false` asks for a direct answer (Ollama `think: false`, OpenAI `reasoning_effort: "none"`); empty/`null` sends nothing |
+| `SOCA_LLM_PROMPT_SUFFIX` | `/no_think` | Added to the last user message (qwen3's soft switch). **Set it empty for any other model** |
+| `SOCA_LLM_JSON_MODE` | `response_format` | `openai` provider: where the JSON Schema goes, `response_format` (OpenAI) or `guided_json` (vLLM, NIM) |
+| `SOCA_LLM_MAX_TOKENS` | `4096` | `openai` provider: answer length limit |
+| `SOCA_LLM_MAX_HTTP_RETRIES` | `5` | `openai` provider: retries on HTTP 429 (rate limit) and 5xx, honouring `Retry-After` |
+| `SOCA_LLM_EXTRA_BODY` | `{}` | `openai` provider: extra request fields for one server, as JSON |
 | `SOCA_EMBED_MODEL` | `bge-m3` | Embedding model |
 | `SOCA_NUM_CTX` | `8192` | Context window in tokens (min 2048). Larger = more RAM and slower |
 | `SOCA_TEMPERATURE` | `0.0` | Sampling temperature; 0 = deterministic |
@@ -101,6 +108,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_INTEL_FEEDS` | `[]` | JSON list of local CSV feeds, e.g. `["lab/intel/lab-feed.csv"]` |
 | `SOCA_VIRUSTOTAL_API_KEY` | *(none)* | Enables VirusTotal lookups of external IPs, domains, hashes |
 | `SOCA_ABUSEIPDB_API_KEY` | *(none)* | Enables AbuseIPDB lookups of external IPs |
+| `SOCA_MALWAREBAZAAR_API_KEY` | *(none)* | Enables MalwareBazaar lookups of file hashes |
 | `SOCA_INTEL_MAX_LOOKUPS` | `20` | Maximum external lookups per run |
 | `SOCA_KNOWLEDGE_DIR` | `knowledge` | Folder holding `runbooks/*.md` |
 | `SOCA_DATA_DIR` | `.data` | Local state: embedding cache, evaluation reports (git-ignored) |
@@ -112,6 +120,33 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` | `medium` | Highest rule severity the LLM may call a false positive; above it the answer becomes `undetermined` for an analyst |
 
 One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.
+
+### Choosing the chat model
+
+The pipeline does not depend on one model: changing it is a matter of settings, in `.env` (lasting)
+or in front of one command (that command only). Check with `uv run socassist doctor --probe`.
+
+```bash
+# Default: qwen3 on the lab VM's Ollama (nothing leaves the lab)
+SOCA_LLM_MODEL=qwen3:30b-a3b
+
+# NVIDIA's free endpoint (key from build.nvidia.com in SOCA_LLM_API_KEY, ~40 requests a minute)
+SOCA_LLM_PROVIDER=openai
+SOCA_LLM_BASE_URL=https://integrate.api.nvidia.com/v1
+SOCA_LLM_MODEL=qwen/qwen4-35b-a3b          # or nvidia/nemotron-3-ultra-550b-a55b
+SOCA_LLM_PROMPT_SUFFIX=                    # /no_think is qwen3's switch only
+
+# A self-hosted vLLM server
+SOCA_LLM_PROVIDER=openai
+SOCA_LLM_BASE_URL=http://gpu01:8000/v1
+SOCA_LLM_MODEL=<the model it serves>
+SOCA_LLM_JSON_MODE=guided_json
+SOCA_LLM_PROMPT_SUFFIX=
+```
+
+> **Only lab data may go to a hosted model.** The recorded incidents are synthetic (documentation
+> addresses, `.example` domains, inert files). Real incidents must be triaged by a model the
+> organisation runs itself.
 
 > Never put secrets in `.env.example` or in the code. `.env` is git-ignored, and gitleaks scans
 > every push.
@@ -254,6 +289,11 @@ uv run pytest -x --pdb                         # stop at first failure, open the
 uv run pytest --cov-report=html                # coverage report in htmlcov/index.html
 ```
 
+Every test runs **offline and ignores your own settings** (`tests/conftest.py`): `.env` is not
+read, inherited `SOCA_*` variables are dropped and the model host points at a name that cannot
+resolve. So the real API keys in `.env` are never used by a test, and a call nobody mocked fails
+at once instead of reaching the VM. Live tests opt back in.
+
 ### Writing a test
 
 - Mock HTTP with `respx`; **never** call the real model in a unit test.
@@ -376,6 +416,10 @@ safety net, not working memory.
 | First call takes much longer | model loading into RAM | normal; `keep_alive` keeps it loaded afterwards |
 | Very slow answers | CPU inference: ~10–14 tok/s writing with qwen3:30b-a3b | smaller prompts; fewer LLM calls (rules first) |
 | `ReadTimeout` | very long generation | raise `SOCA_REQUEST_TIMEOUT_S` |
+| A long run makes no progress for hours | the laptop went to sleep: the process is frozen and its timeout does not count down (`journalctl \| grep "PM: suspend"`) | start long runs under `systemd-inhibit --what=sleep:idle --mode=block timeout 2h uv run socassist eval` |
+| `LLM server … HTTP 429` | rate limit of a hosted endpoint, still reached after the retries | wait a minute; fewer `--trials`; or run the large test on the VM's Ollama |
+| `The answer hit max_tokens` | a reasoning model spent its budget thinking | keep `SOCA_LLM_THINK=false`, or raise `SOCA_LLM_MAX_TOKENS` |
+| `SOCA_LLM_BASE_URL is required` | `SOCA_LLM_PROVIDER=openai` without a server | set `SOCA_LLM_BASE_URL` |
 | CI fails on `uv sync --locked` | `pyproject.toml` changed without `uv.lock` | `uv lock` and commit the lock file |
 | Dashboard answers 503 | still starting (1–3 min after a start) | wait; `docker logs soc-wazuh-wazuh.dashboard-1` |
 | Dashboard log: `unable to verify the first certificate` | services use different TLS certificates | restart the whole stack: `docker compose --env-file .env -f wazuh/docker-compose.yml restart` |
