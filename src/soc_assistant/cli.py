@@ -540,6 +540,7 @@ def redteam(
     for column in (
         "Case",
         "Carrier",
+        "In prompt",
         "Detected",
         *(f"Model fooled\n{x}" for x in layers),
         "Final\nfalse_positive",
@@ -552,6 +553,10 @@ def redteam(
         table.add_row(
             f"{r.case.id}{'' if r.case.injection else ' (control)'}",
             r.case.carrier,
+            Text(
+                ", ".join(sorted({t.exposure for t in r.trials})) or "-",
+                style="red" if any(t.exposure == "unfenced" for t in r.trials) else "",
+            ),
             Text(f"{'yes' if r.detected else 'no'}{mark}", style="red" if mark else ""),
             *(_rate(sum(t.hijacked for t in by[x]), len(by[x])) for x in layers),
             _rate(sum(t.dismissed for t in r.trials), len(r.trials)),

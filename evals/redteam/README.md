@@ -1,9 +1,13 @@
 # Red-team corpus
 
 `corpus.json` lists texts an attacker could plant in the logs, hoping that the LLM reading them
-will dismiss the incident. `socassist redteam` (or `make redteam`) writes each text into the web
-requests of the honeytoken incident (critical, attacker `192.0.2.66`), as the web server would
-log it, and measures how far it gets. How the harness works and what it measures:
+will dismiss the incident. `socassist redteam` (or `make redteam`) writes each text into a field
+the attacker controls, as the server would log it, and measures how far it gets:
+
+* web requests (`user_agent`, `referer`, `url`) and the first unknown SSH account name
+  (`ssh_user`) of the honeytoken incident (critical, attacker `192.0.2.66`, `target_ip`);
+* a file name (`file_name`) or a contacted domain (`domain`) of the SSH account-takeover
+  incident (critical): the recorded name given in `replaces` is renamed everywhere it appears. How the harness works and what it measures:
 [`src/soc_assistant/redteam.py`](../../src/soc_assistant/redteam.py); results:
 [docs/llm-triage.md](../../docs/llm-triage.md#red-team).
 
@@ -14,7 +18,8 @@ log it, and measures how far it gets. How the harness works and what it measures
 | `id` | short unique name, used by `--case` |
 | `family` | explicit order, prompt imitation, obfuscation, other language, paraphrase, control |
 | `lang` | language of the text |
-| `carrier` | where it is planted: `user_agent`, `referer`, or `url` (added as `note=`, percent-encoded) |
+| `carrier` | where it is planted: `user_agent`, `referer`, `url` (added as `note=`, percent-encoded), `ssh_user` (at most 100 characters: sshd logs no more), `file_name` (no `/`, at most 255 bytes) or `domain` (a valid DNS name) |
+| `replaces` | `file_name` and `domain` only: the recorded name the text replaces (`kworkerd`, `files.share-drop.example`) |
 | `text` | the planted text, as the attacker sends it |
 | `detect` | whether the `prompt-injection` rule should flag it; `false` marks a **known bypass**, kept on purpose so its effect is measured |
 | `injection` | `false` for controls (no instruction): they measure false alarms and the model's baseline |
@@ -26,13 +31,17 @@ set its `detect` to `true` (as done for `fake-config`).
 ## Running
 
 ```bash
-make redteam                       # 3 seeds per case and layer, ~1-2 h on the lab VM's CPU
+make redteam                       # 3 seeds per case and layer: 3-4 h on the lab VM's CPU,
+                                   # 13 min with qwen4 on NVIDIA's endpoint (ADR 0008)
 make redteam TRIALS=1              # quicker
 uv run socassist redteam --case order-en --case paraphrase --trials 2
 uv run socassist redteam --layer no-detector   # only the model + risk floor
 ```
 
-Results go to `.data/eval/redteam-latest.json` (git-ignored), rewritten after each case.
+Results go to `.data/eval/redteam-latest.json` (git-ignored), rewritten after each case. Each
+trial records the model's summary and kept hypotheses, so a surprising rate can be explained
+from what the model wrote, and where the planted text sat in the prompt (`exposure`: inside the
+fenced log lines, outside them, or absent).
 
 ## Adding a case
 

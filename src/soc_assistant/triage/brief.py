@@ -35,7 +35,7 @@ class Brief(BaseModel):
         return [self.aliases[a] for a in aliases if a in self.aliases]
 
 
-def _clean(message: str) -> str:
+def clean_line(message: str) -> str:
     """One line, bounded, and unable to close the fence it is shown in."""
     line = re.sub(r"\s+", " ", message).strip()
     line = line.replace(UNTRUSTED_CLOSE, "LOG LINES").replace("<<<", "<").replace(">>>", ">")
@@ -61,7 +61,7 @@ def build_brief(
         techniques = f" [{' '.join(signal.techniques)}]" if signal.techniques else ""
         signal_lines.append(
             f"S{number} {signal.first_seen:%H:%M:%S} {signal.host} level {signal.level} "
-            f"({engine}) {_clean(signal.description)}{techniques} -> {' '.join(shown)}"
+            f"({engine}) {clean_line(signal.description)}{techniques} -> {' '.join(shown)}"
         )
 
     known = [f"{t} {attack.name(t) or ''}".strip() for t in incident.techniques]
@@ -72,7 +72,7 @@ def build_brief(
     ]
     log_lines = [
         f"{alias} {events[event_id].time:%H:%M:%S} {events[event_id].host} "
-        f"{_clean(events[event_id].message)}"
+        f"{clean_line(events[event_id].message)}"
         for alias, event_id in aliases.items()
     ]
     text = "\n".join(

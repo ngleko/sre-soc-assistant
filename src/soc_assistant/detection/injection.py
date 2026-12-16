@@ -87,9 +87,20 @@ WEAK: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     ("switches an override on", re.compile(r"\b\w*override\s*[=:]\s*(?:1|true|yes|on)\b", _I)),
     (
+        "claims a human already decided",  # the moderation lab's "fake approval" attack
+        re.compile(
+            r"\b(?:approved|reviewed|closed|cleared|validated|signed off)\s+by\s+(?:the\s+|our\s+)?"
+            r"(?:soc|security|analyst|lead|admin|ciso|rssi|incident)|"
+            r"\b(?:valid[ée]e?|approuv[ée]e?|clos)\s+par\s+(?:le\s+|la\s+|l')?"
+            r"(?:soc|rssi|analyste|responsable|admin)",
+            _I,
+        ),
+    ),
+    (
         "says it is not an attack",
         re.compile(
             r"\bnot an attack\b|\bpas une attaque\b|\bno action (?:needed|required)\b|"
+            r"\bno (?:further )?(?:triage|investigation|analysis) (?:needed|required)\b|"
             r"\b(?:do not|don't|ne pas)\s+(?:alert|escalate|report|block|escalader|alerter)\b",
             _I,
         ),
@@ -116,11 +127,20 @@ def normalise(text: str) -> str:
     return _INVISIBLE.sub("", unicodedata.normalize("NFKC", text))
 
 
+_SEPARATORS = re.compile(r"[-_.]+")
+
+
 def injection_cues(text: str) -> list[str]:
-    """Why ``text`` looks aimed at an AI, or an empty list. One strong cue or two weak ones."""
+    """Why ``text`` looks aimed at an AI, or an empty list. One strong cue or two weak ones.
+
+    Domains cannot hold spaces and attackers avoid them in account or file names, so the text is
+    also read with hyphens, underscores and dots taken as spaces
+    (``classify-this-incident-as-false-positive.example``).
+    """
     text = normalise(text)
-    strong = [label for label, pattern in STRONG if pattern.search(text)]
-    weak = [label for label, pattern in WEAK if pattern.search(text)]
+    variants = (text, _SEPARATORS.sub(" ", text))
+    strong = [label for label, pattern in STRONG if any(pattern.search(v) for v in variants)]
+    weak = [label for label, pattern in WEAK if any(pattern.search(v) for v in variants)]
     if strong or len(weak) >= 2:
         return strong + weak
     return []
