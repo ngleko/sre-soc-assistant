@@ -150,4 +150,5 @@ def test_every_decision_says_why() -> None:
     plan = [step(), step(kind="notify", target="none", action="Tell the web team")]
     decisions = decide(plan, honeytoken_incident(), SETTINGS)
     assert [d.step for d in decisions] == [1, 2]
-    assert all(d.reasons for d in decisions)
+    assert decisions[0].reasons == ("block_ip changes production (medium risk)",)
+    assert decisions[1].reasons == ("notify speaks for the SOC to people outside it",)

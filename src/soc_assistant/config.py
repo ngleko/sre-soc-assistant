@@ -191,6 +191,16 @@ class Settings(BaseSettings):
         "different approvers. JSON list, values or kind:value.",
     )
 
+    audit_key: SecretStr | None = Field(
+        default=None,
+        description="Key for the audit log's HMAC chain, kept outside the repository and the "
+        "data directory: without it, a rewritten log cannot be made to verify.",
+    )
+
+    @property
+    def audit_path(self) -> Path:
+        return self.data_dir / "audit.jsonl"
+
     @property
     def pseudonymising(self) -> bool:
         if self.llm_pseudonymise == "auto":
@@ -207,6 +217,7 @@ class Settings(BaseSettings):
                 self.virustotal_api_key,
                 self.abuseipdb_api_key,
                 self.malwarebazaar_api_key,
+                self.audit_key,
             )
             if v is not None
         ]

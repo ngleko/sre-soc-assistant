@@ -30,3 +30,39 @@ reimage.
 steps): no step denied (the model put evidence collection first every time), 16 `auto`, 36
 `approval`, 12 `two_person`, so about **5 human decisions per incident**. That number is the
 one to watch against approval fatigue.
+
+## 2. Audit log (`response/audit.py`)
+
+`.data/audit.jsonl` records, one JSON object per line and never rewritten: who (`assistant`,
+or the analyst's name), what (`triage`, `case.closed`, and with the next steps every approval,
+rejection and execution), on which incident, and the details. A triage entry holds the model,
+the **prompt version** (a hash of every prompt template, so a decision can be traced to the
+exact instructions the model had), the classification, the plan with the policy's decision and
+reasons for each step, the grounding score and the guardrail notes.
+
+Each entry holds the hash of the previous one. `socassist audit verify` recomputes the chain
+and names the first broken line: a changed decision ("reject" turned into "approve"), a removed,
+reordered or replayed entry, a garbled line. `tests/test_audit.py` tries each.
+
+A chain alone does not stop someone who rewrites the **whole** file: they can rebuild every
+hash. Two answers, both outside the file:
+
+* `SOCA_AUDIT_KEY`: the hashes become HMAC-SHA256 with a key kept out of the repository and
+  of the data directory. A log rebuilt without the key does not verify (tested);
+* `socassist audit head` prints the last hash; write it down elsewhere (a ticket, a chat
+  message). A log that no longer reaches that hash was rewritten.
+
+Strings are scanned for secrets before they are written, with the same rules as the output
+guardrails plus the deployment's own secrets: the log is evidence, and evidence gets copied into
+reports.
+
+```bash
+uv run socassist audit show [-i INC-…]   # oldest first
+uv run socassist audit verify            # exit 1 and the broken line if the chain is broken
+uv run socassist audit head              # the hash to keep elsewhere
+uv run socassist case close CASE-… --root-cause "…" --resolution "…" --by alice
+```
+
+Tried on a real triage (Qwen4, honeytoken incident): one `triage` entry, 7 steps, 3 `auto`
+(searches), 4 `approval` (block the address, fix the endpoint, rotate the secrets, notify),
+chain intact.

@@ -13,6 +13,7 @@ The model proposes; it never executes anything (ADR 0004), and grounding decides
 
 from __future__ import annotations
 
+import hashlib
 import re
 import time
 from collections import Counter
@@ -137,6 +138,13 @@ kind:value as in the entity list, or none for notify), one concrete action namin
 target, the source runbook section, the evidence aliases that motivate it, and the risk of \
 the action itself for production. Preserve evidence before anything destructive. Do not \
 repeat a step."""
+
+
+# Changes whenever a prompt does: recorded with each triage so a decision can be traced to the
+# exact instructions the model was given.
+PROMPT_VERSION = hashlib.sha256(
+    "\n".join([SYSTEM, ANALYSIS_TASK, MAPPING_TASK, VERIFY_SYSTEM, VERIFY_TASK, PLAN_TASK]).encode()
+).hexdigest()[:12]
 
 
 class StructuredLLM(Protocol):

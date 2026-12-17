@@ -116,7 +116,8 @@ loop, analyst messages or an executor moved to phase 5, where they become possib
 Plan, in this order ([response.md](response.md) documents each step as it lands):
 
 1. Policy engine: `auto` / `approval` / `two_person` / `deny` per proposed action ✅
-2. Hash-chained, append-only audit log, `socassist audit verify`.
+2. Hash-chained, append-only audit log, `socassist audit verify` ✅ (HMAC with `SOCA_AUDIT_KEY`,
+   triages and case closures recorded).
 3. Read-only tools bound to the incident's scope, their output fenced and pseudonymised, with a
    call budget; red team extended to injections in tool output.
 4. LangGraph graph with a human checkpoint per action and a SQLite checkpointer.

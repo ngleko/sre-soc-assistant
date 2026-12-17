@@ -7,6 +7,7 @@ from typer.testing import CliRunner
 from soc_assistant import __version__
 from soc_assistant.cli import app
 from soc_assistant.config import get_settings
+from soc_assistant.response import audit_log
 
 runner = CliRunner()
 
@@ -169,8 +170,20 @@ def test_case_memory_commands(monkeypatch, tmp_path: Path) -> None:  # type: ign
         app, ["case", "close", "CASE-2026-0402", "--root-cause", "x", "--resolution", "y"]
     )
     missing = runner.invoke(app, ["case", "show", "CASE-nope"])
+    entries = audit_log(get_settings()).entries()
     get_settings.cache_clear()
     assert refused.exit_code == missing.exit_code == 1
+    # The triage and the closure are both in the audit log, with who and the policy's decisions.
+    assert [(e.event, e.incident_id) for e in entries] == [
+        ("triage", target),
+        ("case.closed", target),
+    ]
+    plan = entries[0].data["plan"]
+    assert plan
+    assert all(step["policy"] in {"auto", "approval", "two_person", "deny"} for step in plan)
+    assert entries[0].data["prompt_version"]
+    assert entries[1].actor
+    assert entries[1].data["root_cause"] == "path traversal"
 
 
 def test_kb_seal_and_verify(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]

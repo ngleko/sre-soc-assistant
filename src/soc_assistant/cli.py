@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import getpass
 import json
 import time
 from pathlib import Path
@@ -27,13 +28,18 @@ from soc_assistant.logging import configure_logging
 from soc_assistant.pipeline import Detection, detect
 from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
 from soc_assistant.redteam import run as run_redteam
+from soc_assistant.response import audit_log, decide
 from soc_assistant.triage import Triage, Triager
+from soc_assistant.triage.engine import PROMPT_VERSION
+from soc_assistant.triage.schemas import Step
 
 app = typer.Typer(help="SRE/SOC incident-response assistant.", no_args_is_help=True)
 kb_app = typer.Typer(help="Knowledge base: runbooks + ATT&CK, hybrid retrieval.")
 app.add_typer(kb_app, name="kb")
 case_app = typer.Typer(help="Case memory: triaged incidents and how analysts resolved them.")
 app.add_typer(case_app, name="case")
+audit_app = typer.Typer(help="Audit log: every triage and decision, hash-chained.")
+app.add_typer(audit_app, name="audit")
 console = Console()
 err = Console(stderr=True)  # warnings and progress: stdout stays clean for --json
 
@@ -384,7 +390,43 @@ def _triage_all(
                 store.save(
                     open_case(incident, triaged.summary, triaged.classification, triaged.techniques)
                 )
+                _audit_triage(settings, incident, triaged)
     return out
+
+
+def _audit_triage(settings: Settings, incident: Incident, triage: Triage) -> None:
+    """Record the triage and the policy's decision on each step of its plan."""
+    steps = [Step(**s.model_dump(include=set(Step.model_fields))) for s in triage.plan]
+    decisions = decide(steps, incident, settings)
+    audit_log(settings).append(
+        "assistant",
+        "triage",
+        incident.id,
+        {
+            "model": triage.model,
+            "prompt_version": PROMPT_VERSION,
+            "classification": triage.classification,
+            "classification_llm": triage.classification_llm,
+            "techniques": list(triage.techniques),
+            "plan": [
+                {
+                    "step": d.step,
+                    "phase": s.phase,
+                    "kind": s.kind,
+                    "target": s.target,
+                    "risk": s.risk,
+                    "action": s.action,
+                    "policy": d.decision,
+                    "reasons": list(d.reasons),
+                }
+                for s, d in zip(steps, decisions, strict=True)
+            ],
+            "grounding": f"{triage.grounding.checked - len(triage.grounding.dropped)}/"
+            f"{triage.grounding.checked}",
+            "guardrail_notes": triage.guardrail_notes,
+            "injection_warning": triage.injection_warning,
+        },
+    )
 
 
 def _triage_tree(incident: Incident, triage: Triage) -> Tree:
@@ -721,10 +763,14 @@ def case_close(
         Literal["true_positive", "false_positive", "undetermined"] | None,
         typer.Option(help="Final classification, if it differs from the triage."),
     ] = None,
+    by: Annotated[
+        str | None, typer.Option(help="Who closes it (recorded in the audit log).")
+    ] = None,
 ) -> None:
     """Close a case with what an analyst confirmed: future triages will learn from it."""
+    settings = get_settings()
     try:
-        case = _case_store(get_settings()).close(
+        case = _case_store(settings).close(
             case_id,
             root_cause=root_cause,
             resolution=resolution,
@@ -734,4 +780,61 @@ def case_close(
     except (KeyError, ValueError) as exc:
         console.print(Text(f"Cannot close {case_id}: {exc}", style="red"))
         raise typer.Exit(1) from exc
+    audit_log(settings).append(
+        by or getpass.getuser(),
+        "case.closed",
+        case.incident_id,
+        {
+            "case": case.id,
+            "classification": case.classification,
+            "root_cause": root_cause,
+            "resolution": resolution,
+            "lessons": lessons,
+        },
+    )
     console.print(f"{case.id} closed; it will be offered to similar future triages.")
+
+
+@audit_app.command("verify")
+def audit_verify() -> None:
+    """Check that no audit entry was changed, removed or reordered."""
+    settings = get_settings()
+    check = audit_log(settings).verify()
+    if check.ok:
+        keyed = "HMAC" if settings.audit_key else "SHA-256, no SOCA_AUDIT_KEY"
+        console.print(f"[green]ok[/]: {check.entries} entries, chain intact ({keyed})")
+        console.print(f"head {check.head}", soft_wrap=True)
+        return
+    err.print(
+        f"[red]audit log broken at line {check.line}[/]: {check.problem} "
+        f"({check.entries} entries verified before it)"
+    )
+    raise typer.Exit(1)
+
+
+@audit_app.command("head")
+def audit_head() -> None:
+    """Print the last hash: write it down elsewhere to detect a rewritten log later."""
+    console.print(audit_log(get_settings()).verify().head, soft_wrap=True)
+
+
+@audit_app.command("show")
+def audit_show(
+    incident: Annotated[
+        str | None, typer.Option("--incident", "-i", help="Only this incident.")
+    ] = None,
+) -> None:
+    """List audit entries, oldest first."""
+    table = Table(title="Audit log")
+    for column in ("#", "Time (UTC)", "Actor", "Event", "Incident", "Summary"):
+        table.add_column(column)
+    for e in audit_log(get_settings()).entries():
+        if incident and e.incident_id != incident:
+            continue
+        summary = (
+            f"{e.data.get('classification', '')} · {len(e.data.get('plan', []))} step(s)"
+            if e.event == "triage"
+            else str(e.data.get("case", ""))
+        )
+        table.add_row(str(e.seq), e.time[:19], e.actor, e.event, e.incident_id or "", Text(summary))
+    console.print(table)

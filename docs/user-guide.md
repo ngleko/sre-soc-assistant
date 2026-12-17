@@ -121,6 +121,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_TRIAGE_VERIFY_TECHNIQUES` | `true` | Check each technique the LLM adds with a second, short call |
 | `SOCA_TRIAGE_OFFER_RULE_VARIANTS` | `false` | Also offer the LLM other sub-techniques of techniques the rules found (almost always wrong in the evaluations) |
 | `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` | `medium` | Highest rule severity the LLM may call a false positive; above it the answer becomes `undetermined` for an analyst |
+| `SOCA_AUDIT_KEY` | — | Key of the audit log's HMAC chain; keep it outside the repository and `.data` ([response.md](response.md)) |
 | `SOCA_RESPONSE_TWO_PERSON_TARGETS` | `[]` | JSON list of crown jewels: any change on them needs two different approvers ([response.md](response.md)) |
 | `SOCA_RESPONSE_PROTECTED_TARGETS` | `[]` | JSON list of hosts, addresses or accounts no proposed step may act on, e.g. `["wazuh-manager", "host:jump-01"]` |
 
@@ -261,6 +262,7 @@ uv run socassist triage -f tests/fixtures/wazuh -i INC-0794e275 --json
 make eval                         # every lab incident, scored against the ground truth
 uv run socassist case list        # triages are saved as open cases (--no-save to skip)
 uv run socassist case close CASE-0794e275 --root-cause "..." --resolution "..."
+uv run socassist audit verify     # every triage and closure, hash-chained
 ```
 
 Reading a triage: the summary and hypotheses cite log lines by alias (`E3`; `--json` gives the

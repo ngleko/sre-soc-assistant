@@ -114,4 +114,6 @@ def _decide(
         reasons.append(f"{step.target} is listed in SOCA_RESPONSE_TWO_PERSON_TARGETS")
     if reasons:
         return "two_person", reasons
+    if step.kind == "notify":
+        return "approval", ["notify speaks for the SOC to people outside it"]
     return "approval", [f"{step.kind} changes production ({step.risk} risk)"]

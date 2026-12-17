@@ -67,6 +67,9 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- Hash-chained audit log (`.data/audit.jsonl`, `socassist audit show|verify|head`): every
+  triage (model, prompt version, plan with the policy's decisions) and every case closure (who,
+  `--by`), secrets masked; HMAC chain with `SOCA_AUDIT_KEY`.
 - Policy engine (`response/policy.py`, phase 5): each proposed action is `auto` (read-only,
   evidence), `approval`, `two_person` (cuts off or rebuilds a machine, high risk, privileged
   account, crown jewel from `SOCA_RESPONSE_TWO_PERSON_TARGETS`) or `deny` (outside the
