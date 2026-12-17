@@ -61,7 +61,13 @@ configuration management that rewrites iptables on every run will lose them: exc
 
 ```bash
 sudo install -o root -g wazuh -m 0750 soc-response /var/ossec/active-response/bin/soc-response
+sudo install -o root -g wazuh -m 0660 /dev/null /var/ossec/logs/soc-response.log
+sudo systemctl restart wazuh-agent
 ```
+
+Create the empty log **before** the agent watches it: a file that appears later is opened at its
+end, and the report of the first action, written as the file is created, would be lost (the
+action would run but never be confirmed).
 
 Use your usual deployment tool (Ansible, Salt, a package) for a fleet; the file is
 `lab/targets/agent/soc-response` in this repository. Check it is the same everywhere:

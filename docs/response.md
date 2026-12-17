@@ -236,6 +236,12 @@ The executor trusts nothing in the action it is handed, nor in the undo it recor
 Action statuses after execution: `executed`, `failed`, `manual`, `skipped` (the last policy check
 refused it), `rolled_back`.
 
+**Measured on the lab** (Wazuh 4.14, two agents, the real executor through the manager API, the
+confirmations read with the read-only indexer account): the five actions and their four undos
+all confirmed by the agents, 13 to 25 s each (the agent's log, the manager's rule and the
+indexer's refresh are most of it); the hosts back to their original state afterwards (no rule
+left, the account's expiry restored, the file back with its mode, the evidence archive kept).
+
 ### 5.3 Agent side
 
 The `soc-response` script (`lab/targets/agent/soc-response`) is a POSIX shell script for Linux

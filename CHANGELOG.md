@@ -251,3 +251,11 @@ All notable changes to this project are documented here. The format follows
 - `socassist doctor [--probe]` end-to-end backend check; `scripts/tunnel.sh` SSH tunnel helper.
 - Documentation: architecture, roadmap, five ADRs, audit of the hackathon prototype,
   and a tech-stack guide explaining every tool.
+
+### Fixed
+- The executor looked agents up with the API's `name` filter, which matches nothing when given
+  several names: it now uses the query language (`q=name=a,name=b`). Found on the first live run.
+- The first action on a fresh agent was never confirmed: the agent opened `soc-response.log` at
+  its end once the script had created it. The log is now created at install.
+- `lab/scripts/upgrade-targets.sh` stopped on its second run (a `chmod` on keys owned by the
+  container's user), before rebuilding anything.

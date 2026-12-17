@@ -12,9 +12,11 @@ for host in srv-ssh-01 srv-web-01; do
   if [ ! -s "${keys}" ]; then
     mkdir -p "$(dirname "${keys}")"
     docker cp "soc-targets-${host}-1:/var/ossec/etc/client.keys" "${keys}"
+    chmod 600 "${keys}"
     echo "Saved ${host}'s enrolment key to ${keys#"${LAB_DIR}"/}"
   fi
-  chmod 600 "${keys}"
+  # Later runs: the key already belongs to the container's wazuh user (set below), so it is
+  # left as it is (a chmod here would fail, and stop the script before the rebuild).
 done
 # The key file is read by the agent's wazuh user inside the container (uid of the image).
 uid="$(docker run --rm --entrypoint id wazuh/wazuh-agent:4.14.11 -u wazuh)"

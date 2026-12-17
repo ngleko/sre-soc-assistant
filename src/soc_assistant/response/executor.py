@@ -204,9 +204,14 @@ class WazuhActiveResponse:
 
     def _agents(self, token: str, hosts: tuple[str, ...]) -> dict[str, str]:
         """Active agent id by name, for the incident's hosts (never the manager, 000)."""
+        # The API's "name" filter takes one name (a list silently matches nothing): the query
+        # language does an OR. Names that are not plain host names cannot reach the query.
+        names = [h for h in hosts if _HOST.fullmatch(h)]
+        if not names:
+            return {}
         response = self._http.get(
             "/agents",
-            params={"name": ",".join(hosts), "select": "id,name,status"},
+            params={"q": ",".join(f"name={h}" for h in names), "select": "id,name,status"},
             headers={"Authorization": f"Bearer {token}"},
         )
         response.raise_for_status()

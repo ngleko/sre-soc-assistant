@@ -7,3 +7,6 @@ RUN dnf install -y --setopt=install_weak_deps=False \
     && dnf clean all \
     && (id deploy >/dev/null 2>&1 || useradd -M -u 1000 -s /bin/bash deploy)
 COPY --chown=root:wazuh --chmod=0750 soc-response /var/ossec/active-response/bin/soc-response
+# The log must exist before the agent starts: a file that appears later is opened at its end, and
+# the first action's report (written as the file is created) would never reach the manager.
+RUN install -o root -g wazuh -m 0660 /dev/null /var/ossec/logs/soc-response.log

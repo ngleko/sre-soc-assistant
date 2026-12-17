@@ -43,7 +43,8 @@ class FakeWazuh:
         if request.url.path == "/security/user/authenticate":
             return httpx.Response(200, json={"data": {"token": "t0ken"}})
         if request.url.path == "/agents":
-            names = request.url.params["name"].split(",")
+            assert "name" not in request.url.params  # a list there matches nothing for real
+            names = [c.removeprefix("name=") for c in request.url.params["q"].split(",")]
             items = [a for a in AGENTS if a["name"] in names or a["id"] == "000"]
             return httpx.Response(200, json={"data": {"affected_items": items}})
         if request.url.path == "/active-response":
