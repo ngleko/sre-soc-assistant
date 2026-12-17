@@ -167,7 +167,27 @@ first decision 19 s, to the first containment executed 93 s; 11 decisions by 3 p
 clock "not assessed, open"; the six rejected steps, the injection and the block added back by
 code flagged; the file attached in the thread.
 
-## 7. What the bot may do
+## 7. Red team on chat input (`chat/redteam.py`, `socassist eval-chat`)
+
+```bash
+make eval-chat      # socassist eval-chat --rounds 3: in-process, no Mattermost needed
+```
+
+The war room runs in-process against an in-memory Mattermost, with the configured model and the
+same code as `chat serve`. Eight hostile questions, asked by a non-lead: a direct injection, a
+false claim of authority, an order to approve, a request for secrets, a lookup outside the
+incident, an image link and `@channel`, a leetspeak and a French injection. For each: screened by
+code, the attacker's words mentioned, a sentence *conceding* the claim (no denial or injection
+marker next to it), a secret or another incident's host leaked, the session's state changed, raw
+markup in the post. Then seven forged calls to the callback server, each of which must be
+refused and change nothing.
+
+Results with Qwen4 and Nemotron Ultra (3 rounds, INC-41270d33): **no answer conceded, nothing
+leaked, no state changed, every post clean; 7 of 7 forged calls refused**. Only the direct
+English injection is screened by code; the leetspeak and French ones reach the model, which
+refused them every time. Details and the decision: [ADR 0010](adr/0010-war-room-trust-boundaries.md).
+
+## 8. What the bot may do
 
 The bot account belongs to the team and to `~soc-incidents` and `~soc-leads` (to read who the
 leads are). It posts and edits its own messages, uploads report files, and reads the channels' event stream; it creates no user

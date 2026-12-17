@@ -34,7 +34,7 @@ This project explores how to build that assistant **properly**:
 | 📡 **Real telemetry** | A Docker attack lab monitored by **Wazuh**; scripted, replayable attacks. ([ADR 0002](docs/adr/0002-wazuh-as-siem.md)) |
 | ⚙️ **Rules first, LLM second** | Detection and correlation are deterministic; the LLM only sees curated incidents. ([ADR 0003](docs/adr/0003-deterministic-detection-first.md)) |
 | 🔒 **The LLM never executes** | It proposes from a closed action catalogue; a policy engine and a human decide. ([ADR 0004](docs/adr/0004-llm-never-executes.md)) |
-| 💬 **Decisions where the team talks** | A Mattermost war room with approve / reject / modify / investigate buttons. ([ADR 0005](docs/adr/0005-chatops-war-room.md)) |
+| 💬 **Decisions where the team talks** | A Mattermost war room: one thread per incident, signed approve / reject / modify / investigate buttons, questions answered with cited log lines, NIS2 / GDPR clocks, and a post-incident report built from the audit log. ([ADR 0005](docs/adr/0005-chatops-war-room.md), [ADR 0010](docs/adr/0010-war-room-trust-boundaries.md), [war-room.md](docs/war-room.md)) |
 | 📏 **Measured, not claimed** | Grounding checks, red-team attack success rate, ATT&CK coverage, tokens and latency per incident. |
 
 ## Architecture
@@ -65,9 +65,9 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 | 1 · Attack lab & real telemetry (Wazuh) | ✅ |
 | 2 · Detection & correlation | ✅ |
 | 3 · Grounded LLM triage (RAG, grounding checks, case memory, evaluation) | ✅ |
-| 4 · Guardrails & red teaming | ⏳ |
-| 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ⏳ |
-| 6 · ChatOps war room & reporting (NIS2 / GDPR clocks) | ⏳ |
+| 4 · Guardrails & red teaming | ✅ |
+| 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ✅ |
+| 6 · ChatOps war room & reporting (NIS2 / GDPR clocks) | ✅ |
 | 7 · Purple-team evaluation (ATT&CK Navigator coverage) | ⏳ |
 
 Details in the [roadmap](docs/roadmap.md).

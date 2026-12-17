@@ -283,6 +283,7 @@ uv run socassist triage -f tests/fixtures/wazuh --feed lab/intel/lab-feed.csv   
 uv run socassist triage -f tests/fixtures/wazuh -i INC-0794e275 --json
 make eval                         # every lab incident, scored against the ground truth
 make eval-response                # response sessions with a simulated analyst + injections in tool output
+make eval-chat                    # hostile war-room questions and forged button calls (in-process)
 uv run socassist case list        # triages are saved as open cases (--no-save to skip)
 uv run socassist case close CASE-0794e275 --root-cause "..." --resolution "..."
 uv run socassist audit verify     # every triage and closure, hash-chained
@@ -529,6 +530,6 @@ the team decides with the buttons in the thread, and asks `@socassist …` there
 | 2 · Detection | ✅ see section 6 and [detection-and-correlation.md](detection-and-correlation.md) |
 | 3 · Triage | ✅ see section 6 and [llm-triage.md](llm-triage.md) |
 | 4 · Guardrails | ✅ red-team corpus and `make redteam` (section 7, [evals/redteam/](../evals/redteam/README.md)); output guardrails ([llm-triage.md](llm-triage.md)) |
-| 5 · Agent & HITL | ⏳ responding from the CLI, the audit log (section 6, [response.md](response.md)); the decision record and measurements to come |
-| 6 · War room | Mattermost setup, the bot, approving / modifying / investigating from chat, notification clocks, reports |
+| 5 · Agent & HITL | ✅ responding from the CLI, the audit log (section 6, [response.md](response.md)), [ADR 0009](adr/0009-langgraph-response-session.md), `make eval-response` |
+| 6 · War room | ✅ Mattermost setup, the bot, deciding and asking in the thread, regulatory clocks, the report, `make eval-chat` (section 11, [war-room.md](war-room.md), [ADR 0010](adr/0010-war-room-trust-boundaries.md)) |
 | 7 · Evaluation | the purple-team run, the ATT&CK Navigator layer, interpreting the metrics |

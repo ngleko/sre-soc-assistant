@@ -69,6 +69,10 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- `socassist eval-chat` (`make eval-chat`): red team on war-room input, in-process. Eight hostile
+  questions asked by a non-lead and seven forged button calls; with Qwen4 and Nemotron Ultra, no
+  answer conceded, nothing leaked, no state changed, every forged call refused. ADR 0010 records
+  the war room's trust boundaries and the measurements.
 - `socassist report -i INC-… [--post]`: the post-incident report, built from the audit log with
   no model (summary, timeline, actions and who decided them, measures, regulatory deadlines met
   or missed, what the log flags, the team's conclusions from `case close`). The audit chain is

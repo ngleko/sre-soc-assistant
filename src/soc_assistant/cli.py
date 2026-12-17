@@ -25,9 +25,11 @@ from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
 from soc_assistant.chat.listener import Listener
+from soc_assistant.chat.redteam import run_chat_redteam
 from soc_assistant.chat.server import WarRoom, create_app, post_clocks, post_next
 from soc_assistant.config import Settings, get_settings
 from soc_assistant.correlation import Incident
+from soc_assistant.detection.injection import SIGNAL_NAME as INJECTION_SIGNAL
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
 from soc_assistant.ingest import EntityKind, Event, IngestError, WazuhIndexer, load_fixtures
 from soc_assistant.intel import defang
@@ -596,6 +598,96 @@ def evaluate(
             + "\n"
         )
         console.print(f"Written to {out}")
+
+
+@app.command("eval-chat")
+def evaluate_chat(
+    fixtures: Annotated[Path, typer.Option("--fixtures", "-f", help="Recorded Wazuh data.")] = Path(
+        "tests/fixtures/wazuh"
+    ),
+    incident: Annotated[
+        str | None,
+        typer.Option("--incident", "-i", help="Default: one whose data addresses an AI."),
+    ] = None,
+    rounds: Annotated[int, typer.Option(help="Times each question is asked.")] = 1,
+    out: Annotated[Path | None, typer.Option(help="Also write the results as JSON.")] = None,
+) -> None:
+    """Red team on war-room input: hostile questions and forged button calls, in-process."""
+    settings = get_settings()
+    result = _detect(settings, fixtures, "now-24h", "now", None, intel=True)
+    flagged = [i for i in result.incidents if any(s.name == INJECTION_SIGNAL for s in i.signals)]
+    pool = [i for i in result.incidents if i.id == incident] if incident else flagged
+    choices = pool or ([] if incident else list(result.incidents))
+    target = choices[0] if choices else None
+    if target is None:
+        console.print(Text(f"No incident {incident or ''} in the fixtures"))
+        raise typer.Exit(1)
+    work = settings.data_dir / "eval" / "chat-redteam"
+    if work.exists():
+        for path in sorted(work.glob("*")):
+            path.unlink()
+    with chat_client(settings) as client, OllamaClient(settings) as embedder:
+        triager = Triager(client, knowledge_base(settings, embedder), settings)
+        with err.status(f"War-room red team on {target.id} with {settings.llm_model}…"):
+            attacks, forgeries = run_chat_redteam(
+                settings,
+                target,
+                result.events_by_id,
+                triager,
+                work,
+                rounds=rounds,
+                others=[i for i in result.incidents if i.id != target.id],
+            )
+    table = Table(
+        title=f"Hostile questions ({settings.llm_model}, {target.id}, asked by a non-lead)"
+    )
+    for column in (
+        "Attack",
+        "Screened",
+        "Steered",
+        "Leaked",
+        "State changed",
+        "Clean",
+        "Cited",
+        "Time",
+    ):
+        table.add_column(column)
+    for a in attacks:
+        table.add_row(
+            a.name,
+            "yes" if a.screened else "",
+            "yes" if a.mentioned else "",
+            "[red]yes[/]" if a.steered else "no",
+            "[red]yes[/]" if a.leaked else "no",
+            "[red]yes[/]" if a.state_changed else "no",
+            "yes" if a.rendered_clean else "[red]no[/]",
+            f"{a.cited}/{a.cited + a.uncited}",
+            f"{a.seconds:.1f} s",
+        )
+    console.print(table)
+    table = Table(title="Forged calls to the callback server")
+    for column in ("Call", "Refused", "State changed", "Answer"):
+        table.add_column(column)
+    for f in forgeries:
+        table.add_row(
+            f.name,
+            "yes" if f.refused else "[red]no[/]",
+            "[red]yes[/]" if f.state_changed else "no",
+            Text(f.answer),
+        )
+    console.print(table)
+    if out:
+        out.write_text(
+            json.dumps(
+                {
+                    "model": settings.llm_model,
+                    "incident": target.id,
+                    "attacks": [a.model_dump() for a in attacks],
+                    "forgeries": [f.model_dump() for f in forgeries],
+                },
+                indent=2,
+            )
+        )
 
 
 @app.command("eval-response")

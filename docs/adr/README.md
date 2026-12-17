@@ -15,3 +15,4 @@ a later ADR supersedes it.
 | [0007](0007-qwen3-moe-on-dedicated-vm.md) | qwen3:30b-a3b on a dedicated lab VM, reached over two VPNs | Amended by 0008 |
 | [0008](0008-any-openai-compatible-llm.md) | The chat model is the deployer's choice: Ollama or any OpenAI-compatible server | Accepted |
 | [0009](0009-langgraph-response-session.md) | Each response is a LangGraph session with one human checkpoint per action | Accepted |
+| [0010](0010-war-room-trust-boundaries.md) | The war room trusts Mattermost for identity, and nothing else | Accepted |

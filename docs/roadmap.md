@@ -153,7 +153,7 @@ Still open: applying the Wazuh executor's lab side to the VM and blocking for re
 Several of these points come from the course's agentic SOC lab (LangGraph, HITL, layered
 defences), where each was either a measured weakness or a pitfall met during testing.
 
-## Phase 6 — ChatOps war room & reporting
+## Phase 6 — ChatOps war room & reporting ✅
 
 Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later):
 
@@ -170,7 +170,8 @@ Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later)
    ([war-room.md](war-room.md#5-regulatory-clocks-responsecompliancepy-chatclockspy)).
 6. Post-incident report generated from the audit log ✅
    ([war-room.md](war-room.md#6-post-incident-report-reportpy-socassist-report)).
-7. Red team on chat input, ADR 0010 and measurements (time to decision, clicks).
+7. Red team on chat input, ADR 0010 and measurements (time to decision, clicks) ✅
+   ([ADR 0010](adr/0010-war-room-trust-boundaries.md), `make eval-chat`).
 
 - Mattermost bot: incident thread, triage card, interactive approval buttons, role checks.
 - Conversational investigation grounded in the incident's events.
