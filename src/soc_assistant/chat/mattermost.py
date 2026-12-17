@@ -55,13 +55,26 @@ class Mattermost:
         message: str,
         root_id: str | None = None,
         props: dict[str, Any] | None = None,
+        file_ids: list[str] | None = None,
     ) -> dict[str, Any]:
         body: dict[str, Any] = {"channel_id": channel_id, "message": message}
         if root_id:
             body["root_id"] = root_id
         if props:
             body["props"] = props
+        if file_ids:
+            body["file_ids"] = file_ids
         return dict(self._call("POST", "/posts", json=body))
+
+    def upload(self, channel_id: str, name: str, content: bytes) -> str:
+        """A file for a post (``post(..., file_ids=[...])``); returns its id."""
+        answer = self._call(
+            "POST",
+            "/files",
+            data={"channel_id": channel_id},
+            files={"files": (name, content, "text/markdown")},
+        )
+        return str(answer["file_infos"][0]["id"])
 
     def update(self, post_id: str, message: str, props: dict[str, Any] | None = None) -> None:
         body: dict[str, Any] = {"id": post_id, "message": message}

@@ -97,7 +97,11 @@ class Room:
 
     def buttons(self) -> dict[str, dict[str, Any]]:
         """The buttons of the latest checkpoint post, by decision."""
-        last = next(p for p in reversed(self.chat.posts) if p["props"])
+        last = next(
+            p
+            for p in reversed(self.chat.posts)
+            if p["props"] and not p["message"].startswith("#### ⏱")
+        )
         return {a["id"]: a for a in last["props"]["attachments"][0]["actions"]}
 
     def click(self, button: str, user: str = "u-alice", **changes: Any) -> Any:

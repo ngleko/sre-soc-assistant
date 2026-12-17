@@ -168,7 +168,8 @@ Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later)
    ([war-room.md](war-room.md#4-questions-in-the-thread-chatlistenerpy-triageranswer)).
 5. NIS2 and GDPR clocks with a checklist and reminders ✅
    ([war-room.md](war-room.md#5-regulatory-clocks-responsecompliancepy-chatclockspy)).
-6. Post-incident report generated from the audit log.
+6. Post-incident report generated from the audit log ✅
+   ([war-room.md](war-room.md#6-post-incident-report-reportpy-socassist-report)).
 7. Red team on chat input, ADR 0010 and measurements (time to decision, clicks).
 
 - Mattermost bot: incident thread, triage card, interactive approval buttons, role checks.

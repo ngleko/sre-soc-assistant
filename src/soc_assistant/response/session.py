@@ -102,6 +102,7 @@ def record_triage(audit: AuditLog, incident: Incident, triage: Triage, settings:
             "prompt_version": PROMPT_VERSION,
             "classification": triage.classification,
             "classification_llm": triage.classification_llm,
+            "summary": triage.summary,
             "techniques": list(triage.techniques),
             "plan": [
                 {

@@ -69,6 +69,11 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- `socassist report -i INC-… [--post]`: the post-incident report, built from the audit log with
+  no model (summary, timeline, actions and who decided them, measures, regulatory deadlines met
+  or missed, what the log flags, the team's conclusions from `case close`). The audit chain is
+  checked first and stated; model and attacker text is escaped; the report's SHA-256 is logged;
+  `--post` attaches it to the incident's thread. The triage audit entry now keeps the summary.
 - Regulatory clocks in the incident thread: NIS2 (early warning 24 h, notification 72 h, final
   report one month later) and GDPR (authority 72 h, people concerned without undue delay), with
   the reasons each may apply and what each report contains. Only a lead decides whether a text

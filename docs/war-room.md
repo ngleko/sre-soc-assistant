@@ -134,10 +134,43 @@ significant incident") and the GDPR (T1190, Credential Access) with five deadlin
 *NIS2 applies* was refused ("taken by a lead"), carol's recorded, then *early warning sent* and
 *GDPR applies*; the post and its buttons followed each decision.
 
-## 6. What the bot may do
+## 6. Post-incident report (`report.py`, `socassist report`)
+
+```bash
+uv run socassist report -i INC-41270d33 -f tests/fixtures/wazuh          # .data/reports/<id>.md
+uv run socassist report -i INC-41270d33 -f tests/fixtures/wazuh --post   # also in the thread
+```
+
+No model writes the report: it is built from the audit log, so it is as trustworthy as the log,
+and the log is checked first (its hash chain, stated on the report's first line, "CHAIN BROKEN"
+if an entry was changed, removed or inserted). Sections:
+
+1. **Summary**: severity, classification, detected activity, hosts, ATT&CK, the triage summary
+   and injection warning.
+2. **Timeline**: every entry for the incident, in words ("approval 1 given, another needed",
+   "modified, now pending", questions, regulatory decisions and reminders).
+3. **Response actions**: each step's outcome, who decided it, what the executor reported.
+4. **Measures**: time to the first and the last human decision and to the first containment
+   executed (from the thread opening), decisions per person, questions asked.
+5. **Regulatory notifications**: each report's due time, when it was sent and by whom, on time,
+   late or overdue.
+6. **Lessons learned**: what the log flags (steps rejected, not executed as planned, data that
+   addressed an AI, blocks added back by code, uncited answers, missed deadlines), then the
+   team's conclusions: left to write, or taken from `socassist case close` when it was run.
+
+Text from the model or the attacker is escaped as in the chat: a Markdown viewer would otherwise
+load an attacker's image link. The report's SHA-256 is an audit entry (`report`), so a copy can
+be checked against the log later. `--post` attaches the file to the incident's thread.
+
+**Checked live** on INC-41270d33 (the war-room run above): 21 entries, chain intact; time to the
+first decision 19 s, to the first containment executed 93 s; 11 decisions by 3 people; the GDPR
+clock "not assessed, open"; the six rejected steps, the injection and the block added back by
+code flagged; the file attached in the thread.
+
+## 7. What the bot may do
 
 The bot account belongs to the team and to `~soc-incidents` and `~soc-leads` (to read who the
-leads are). It posts and edits its own messages and reads the channels' event stream; it creates no user
+leads are). It posts and edits its own messages, uploads report files, and reads the channels' event stream; it creates no user
 and changes no setting. Its
 token is `SOCA_CHAT_TOKEN` (the `MM_BOT_TOKEN` of `lab/mattermost/.env`), counted among the
 deployment's secrets, so it is redacted if it ever shows up in model text.

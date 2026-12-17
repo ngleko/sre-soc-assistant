@@ -37,6 +37,8 @@ from soc_assistant.logging import configure_logging
 from soc_assistant.pipeline import Detection, detect
 from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
 from soc_assistant.redteam import run as run_redteam
+from soc_assistant.report import REPORT_EVENT, build_report
+from soc_assistant.report import digest as report_digest
 from soc_assistant.response import audit_log
 from soc_assistant.response.executor import ExecutorError, executor_for
 from soc_assistant.response.measure import run_sessions, run_tool_injection
@@ -1294,3 +1296,62 @@ def chat_serve(
             )
         finally:
             listener.stop.set()
+
+
+@app.command()
+def report(
+    incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
+    fixtures: FixturesOpt = None,
+    since: SinceOpt = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+    out: Annotated[
+        Path | None, typer.Option("--out", "-o", help="Default: .data/reports/<id>.md.")
+    ] = None,
+    post: Annotated[
+        bool, typer.Option("--post", help="Also attach it to the incident's war-room thread.")
+    ] = False,
+) -> None:
+    """Write the post-incident report from the audit log (no model involved)."""
+    settings = get_settings()
+    result = _detect(settings, fixtures, since, until, None, intel=False)
+    found = next((i for i in result.incidents if i.id == incident), None)
+    if found is None:
+        console.print(
+            Text(f"No incident {incident} in this window (use the same --since/--fixtures)")
+        )
+        raise typer.Exit(1)
+    log = audit_log(settings)
+    check = log.verify()
+    text = build_report(found, log.entries(), check, settings, datetime.now(UTC))
+    path = out or settings.data_dir / "reports" / f"{incident}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    sha = report_digest(text)
+    entry: dict[str, Any] = {"sha256": sha, "path": str(path), "chain_ok": check.ok}
+    console.print(f"Report: {path} (sha256 {sha[:16]}…)")
+    if not check.ok:
+        console.print(Text(f"The audit chain is broken: {check.problem}", style="red"))
+    if post:
+        threads = _threads(settings)
+        root = threads.get(incident)
+        if root is None:
+            console.print(Text(f"{incident} has no war-room thread", style="red"))
+            raise typer.Exit(1)
+        try:
+            with Mattermost(settings) as chat:
+                channel = chat.channel_id()
+                file_id = chat.upload(channel, f"{incident}-report.md", text.encode())
+                chat.post(
+                    channel,
+                    f"📄 Post-incident report for {incident}, built from the audit log "
+                    f"(sha256 `{sha[:16]}`). The team's conclusions are to write: "
+                    "`socassist case close` records them.",
+                    root_id=root,
+                    file_ids=[file_id],
+                )
+        except ChatError as exc:
+            console.print(Text(f"War room not ready: {exc}", style="red"))
+            raise typer.Exit(1) from exc
+        entry["posted"] = True
+        console.print("Attached to the incident's thread.")
+    log.append(getpass.getuser(), REPORT_EVENT, incident, entry)

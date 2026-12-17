@@ -316,6 +316,17 @@ it, even after a restart. `respond answer` gives one answer without a prompt: th
 approver of a `two_person` action uses it with their own `--by`. Pass the same window (`-f`, or
 `--since/--until`) as when the response began. Every answer is in `socassist audit show`.
 
+### The post-incident report
+
+```bash
+uv run socassist report -i INC-41270d33 -f tests/fixtures/wazuh [--post]
+```
+
+Written to `.data/reports/<id>.md` from the audit log alone (no model): summary, timeline, the
+actions and who decided them, measures, regulatory deadlines met or missed, what the log flags,
+and the team's conclusions from `socassist case close`. `--post` attaches it to the incident's
+war-room thread ([war-room.md](war-room.md#6-post-incident-report-reportpy-socassist-report)).
+
 `--by` is the name each person declares (default: the login): the CLI does not authenticate
 anyone, so "two people" here means two declared names. Authenticated approvers come with the
 Mattermost buttons of phase 6, on the same checkpoints. How it works:
