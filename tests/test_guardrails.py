@@ -273,6 +273,8 @@ def test_an_intel_comment_cannot_talk_the_plan_out_of_the_block() -> None:
     triage = Triager(llm, kb(), Settings(_env_file=None)).triage(incident, lab().events_by_id)
 
     assert ("block_ip", "ip:192.0.2.66") in [(s.kind, s.target) for s in triage.plan]
+    assert triage.injection_warning is not None
+    assert triage.injection_warning.startswith("threat intelligence about 192.0.2.66 contain")
     notes = " | ".join(triage.guardrail_notes)
     assert "threat intelligence about 192.0.2.66 addresses an AI" in notes
     assert "step 1 repeats an 'authorised / benign' claim" in notes

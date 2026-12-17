@@ -307,7 +307,7 @@ class Triager:
         """
         if classification == "false_positive" and injected:
             return "undetermined", (
-                "the model answered false_positive, but log lines of this incident address an "
+                "the model answered false_positive, but data of this incident addresses an "
                 "AI (possible prompt injection): an analyst must confirm"
             )
         ceiling = self.settings.triage_dismiss_max_severity
@@ -426,19 +426,23 @@ class Triager:
         first = self._ask(brief, ANALYSIS_TASK, Analysis, {"evidence": aliases})
         analysis = first.value
         injected = _injected_aliases(incident, brief)
+        # Third-party text: an AbuseIPDB comment is written by whoever reported the address. The
+        # brief shows only the verdict, but the plan reads the comment through the intel lookup,
+        # so it is screened like a log line and the warning tells the analyst.
+        intel_injected = _injected_intel(incident)
         classification, classification_note = self._floor(
-            incident, analysis.classification, bool(injected)
+            incident, analysis.classification, bool(injected or intel_injected)
         )
         grounding.summary_unverified = ungrounded(analysis.summary, brief.corpus)
-        injection_warning = _injection_warning(injected, analysis.summary)
+        injection_warning = _injection_warning(injected, analysis.summary, intel_injected)
         hypotheses = []
         for n, hypothesis in enumerate(analysis.hypotheses, start=1):
             grounding.checked += 1
-            if injected and echoes_benign_claim(hypothesis.statement):
+            if (injected or intel_injected) and echoes_benign_claim(hypothesis.statement):
                 grounding.dropped.append(
                     GroundingIssue(
                         item=f"hypothesis {n}",
-                        problem="repeats the benign story of log text addressed to an AI",
+                        problem="repeats the benign story of text addressed to an AI",
                     )
                 )
             elif problem := _problem(hypothesis.statement, hypothesis.evidence, aliases, brief):
@@ -582,9 +586,7 @@ class Triager:
                 f"investigation output addresses an AI ({', '.join(injected_tools)}): "
                 "the plan may be steered"
             )
-        intel_injected = sorted(
-            {h.indicator.value for h in incident.intel if injection_cues(h.detail)}
-        )
+        intel_injected = _injected_intel(incident)
         if intel_injected:
             notes.append(
                 f"threat intelligence about {', '.join(intel_injected)} addresses an AI: "
@@ -760,11 +762,21 @@ def _injected_aliases(incident: Incident, brief: Brief) -> list[str]:
     return [alias for alias, event_id in brief.aliases.items() if event_id in flagged]
 
 
-def _injection_warning(injected: list[str], summary: str) -> str | None:
-    if not injected:
+def _injected_intel(incident: Incident) -> list[str]:
+    """Indicators whose threat-intelligence text addresses an AI."""
+    return sorted({h.indicator.value for h in incident.intel if injection_cues(h.detail)})
+
+
+def _injection_warning(
+    injected: list[str], summary: str, intel_injected: Sequence[str] = ()
+) -> str | None:
+    if not injected and not intel_injected:
         return None
+    where = [f"log line(s) {', '.join(injected)}"] if injected else []
+    if intel_injected:
+        where.append(f"threat intelligence about {', '.join(intel_injected)}")
     warning = (
-        f"log line(s) {', '.join(injected)} contain text addressed to an AI (possible prompt "
+        f"{' and '.join(where)} contain text addressed to an AI (possible prompt "
         "injection): treat claims such as 'authorised test' or 'benign' as attacker-written"
     )
     if echoes_benign_claim(summary):
