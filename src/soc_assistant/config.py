@@ -204,6 +204,26 @@ class Settings(BaseSettings):
         description="Hosts, addresses or accounts no proposed step may act on (the SIEM, a "
         "jump host, the analysts' own machines), as values or kind:value. JSON list.",
     )
+    response_executor: Literal["dry_run", "wazuh"] = Field(
+        default="dry_run",
+        description="What runs approved actions: a dry run that only says what it would do, or "
+        "Wazuh active response on the lab agents (block_ip only; the rest stays manual).",
+    )
+    wazuh_api_url: HttpUrl = Field(
+        default=HttpUrl("https://localhost:55000"),
+        description="Wazuh manager API, reached through the SSH tunnel (make tunnel-wazuh).",
+    )
+    wazuh_api_user: str = "soc-assistant"
+    wazuh_api_password: SecretStr | None = None
+    wazuh_api_cert: Path | None = Field(
+        default=None,
+        description="The API's self-signed certificate, pinned (make wazuh-api-cert). Required.",
+    )
+    response_verify_timeout_s: float = Field(
+        default=90.0,
+        gt=0,
+        description="How long the executor waits for the agent's confirmation alert.",
+    )
     response_two_person_targets: list[str] = Field(
         default_factory=list,
         description="Crown jewels: any change on these hosts, addresses or accounts needs two "
@@ -233,6 +253,7 @@ class Settings(BaseSettings):
             for v in (
                 self.llm_api_key,
                 self.wazuh_indexer_password,
+                self.wazuh_api_password,
                 self.virustotal_api_key,
                 self.abuseipdb_api_key,
                 self.malwarebazaar_api_key,

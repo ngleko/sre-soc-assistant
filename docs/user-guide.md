@@ -99,6 +99,12 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_WAZUH_INDEXER_PASSWORD` | *(none)* | Indexer password: set it in your shell, never in a committed file |
 | `SOCA_WAZUH_CA_CERT` | *(none)* | CA used to verify the indexer certificate (`make wazuh-ca` → `.lab/wazuh-root-ca.pem`) |
 | `SOCA_WAZUH_TLS_SERVER_NAME` | *(none)* | Name in the certificate when reached through a tunnel (`wazuh.indexer` in the lab) |
+| `SOCA_RESPONSE_EXECUTOR` | `dry_run` | `wazuh`: run approved `block_ip` steps on the lab agents ([response.md](response.md#5-executors-responseexecutorpy)) |
+| `SOCA_WAZUH_API_URL` | `https://localhost:55000` | Wazuh manager API, through `make tunnel-wazuh` |
+| `SOCA_WAZUH_API_USER` | `soc-assistant` | The executor's least-privilege API account (`lab/scripts/create-api-user.sh`) |
+| `SOCA_WAZUH_API_PASSWORD` | *(none)* | Its password (`WAZUH_SOC_API_PASSWORD` of lab/.env) |
+| `SOCA_WAZUH_API_CERT` | *(none)* | The API's pinned certificate (`make wazuh-api-cert` → `.lab/wazuh-api.pem`) |
+| `SOCA_RESPONSE_VERIFY_TIMEOUT_S` | `90` | Wait for every agent's confirmation alert |
 | `SOCA_WAZUH_VERIFY_TLS` | `true` | Turn TLS verification off (avoid; use the CA instead) |
 | `SOCA_INTERNAL_NETWORKS` | RFC 1918 + loopback | JSON list of our networks; addresses outside are "external" |
 | `SOCA_MIN_ALERT_LEVEL` | `3` | Wazuh alerts below this level are ignored |

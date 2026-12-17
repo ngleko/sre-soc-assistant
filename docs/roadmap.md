@@ -123,7 +123,7 @@ Plan, in this order ([response.md](response.md) documents each step as it lands)
    plan; tool-output red team run as an experiment, a `tool_output` carrier in the corpus to come).
 4. LangGraph graph with a human checkpoint per action and a SQLite checkpointer ✅.
 5. Executor: dry-run by default; Wazuh Active Response in the lab, `block_ip` first, with
-   rollback.
+   rollback ✅ (code, lab image and rules written and tested; not yet applied to the VM).
 6. Approvals from the command line first; the Mattermost buttons of phase 6 plug into the
    same checkpoint.
 7. ADR 0009 (LangGraph, checkpointing) and measurements: approvals per incident, time, red

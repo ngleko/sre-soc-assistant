@@ -67,6 +67,13 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- Executors (`response/executor.py`): a dry run by default, or `block_ip` on the lab agents
+  through Wazuh active response (`SOCA_RESPONSE_EXECUTOR=wazuh`): public addresses and the
+  incident's hosts only, a least-privilege API account, a pinned certificate, each agent's
+  confirmation alert awaited, and the undo recorded with the result
+  (`ResponseSession.rollback`). Other kinds are marked manual. Lab: agent image with iptables
+  and the `soc-firewall` active response, rule 100200, `upgrade-targets.sh`,
+  `create-api-user.sh`.
 - Response session (`response/session.py`): a LangGraph state machine per incident, saved in
   SQLite, that pauses on each action needing a human (approve, reject, modify, investigate;
   two different people for `two_person`), treats silence and unreadable answers as rejections,

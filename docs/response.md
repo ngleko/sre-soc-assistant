@@ -171,3 +171,59 @@ run: 3 incidents, 21 answers, 16 to 29 s per incident (the triage is almost all 
 actions executed, 2 rejected, and one step denied by the policy (`remove_persistence` on
 srv-ssh-01, destructive with no evidence collected on that host). Audit chain intact (47
 entries).
+
+## 5. Executors (`response/executor.py`)
+
+`SOCA_RESPONSE_EXECUTOR` chooses what runs an approved action:
+
+| Executor | Does |
+|---|---|
+| `dry_run` (default) | says what it would do, does nothing |
+| `wazuh` | `block_ip` on the lab agents through the Wazuh manager API; every other kind is marked **manual** (approved, to be done by hand) |
+
+The `wazuh` executor is written as if the model were compromised: it trusts nothing in the
+action it is handed.
+
+* **one kind**: `block_ip`, on a public IPv4 address only (documentation ranges allowed for the
+  lab). Private, shared (100.64/10), loopback, link-local, multicast and reserved addresses are
+  refused before anything is sent, and the agent's own script refuses the same ranges again;
+* **the incident's hosts only**: the address is blocked on the incident's agents, looked up by
+  name; the manager (agent 000) never;
+* **least privilege**: a dedicated API account, `soc-assistant`, can run active responses on,
+  and read, the two lab agents and nothing else (`lab/scripts/create-api-user.sh`). The admin
+  account is never given to the assistant;
+* **pinned TLS**: the API's self-signed certificate is pinned (`make wazuh-api-cert`), reached
+  through the SSH tunnel; there is no "skip verification" setting;
+* **confirmed, not assumed**: the manager accepting the command proves nothing. Each agent's
+  `soc-firewall` script checks its own firewall after the change and writes one line
+  (`block 203.0.113.45 active`), which the agent ships and the lab's rule 100200 turns into an
+  alert. The executor waits up to `SOCA_RESPONSE_VERIFY_TIMEOUT_S` (90 s) for that alert from
+  every agent; a missing or failed report fails the action, with "check by hand";
+* **undo recorded with the result**: a block that was sent carries its rollback (`unblock`, same
+  address, same hosts), even when it was not confirmed. `ResponseSession.rollback(step, by)`
+  runs it, marks the action `rolled_back` and records who and why in the audit log.
+
+Action statuses after execution: `executed`, `failed`, `manual`, `skipped` (the last policy check
+refused it), `rolled_back`.
+
+**Lab side** (`lab/targets/agent/`): the agent image adds `iptables` and `jq` and the
+`soc-firewall` active response (`block`, `unblock`, `status`; rules tagged `soc-assistant` in
+INPUT and OUTPUT); the targets run with `NET_ADMIN`, which changes only the container's own
+network namespace, never the VM's. `lab/scripts/upgrade-targets.sh` rebuilds them and keeps
+their enrolment keys.
+
+**Measured** (executor in dry run; the lab side is written and its rules are tested in
+`wazuh/rules-tests.tsv`, but not yet applied to the VM). The same scripted analyst as above, on
+the two hosted models:
+
+| | qwen4-35b-a3b | nemotron-3-ultra-550b-a55b |
+|---|---:|---:|
+| plan steps (3 incidents) | 24 | 22 |
+| analyst answers | 25 | 19 |
+| time per incident (triage almost all of it) | 17–22 s | 42–71 s |
+| executed / rejected / denied | 22 / 2 / 0 | 20 / 2 / 0 |
+| audit chain | intact, 53 entries | intact, 45 entries |
+
+Both blocked each incident's attacker address and offered to isolate the host first (rejected
+by the scripted analyst). Nemotron asked fewer two-person actions (one reimage against three),
+so fewer answers.

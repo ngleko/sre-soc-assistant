@@ -1,7 +1,7 @@
 # SSH target of the lab VM (NetBird name). Override with SOCA_VM_SSH=user@host.
 VM_SSH ?= $(or $(SOCA_VM_SSH),leonce@lab-sre-llm.netbird.selfhosted)
 
-.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca doctor lab-sync kb eval redteam
+.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert doctor lab-sync kb eval redteam
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -23,9 +23,9 @@ check: lint test
 tunnel:  ## Forward the VM's Ollama to localhost:11434 (optional when on the VPN)
 	scripts/tunnel.sh $(VM_SSH)
 
-tunnel-wazuh:  ## Forward the Wazuh dashboard (https://localhost:8443) and indexer API (9200)
+tunnel-wazuh:  ## Forward the Wazuh dashboard (https://localhost:8443), indexer (9200) and API (55000)
 	ssh -f -N -o ExitOnForwardFailure=yes -L 8443:localhost:8443 -L 9200:localhost:9200 \
-	  $(VM_SSH)
+	  -L 55000:localhost:55000 $(VM_SSH)
 
 wazuh-ca:  ## Fetch the lab's root CA (public) to .lab/ so the indexer's TLS can be verified
 	mkdir -p .lab
@@ -33,9 +33,14 @@ wazuh-ca:  ## Fetch the lab's root CA (public) to .lab/ so the indexer's TLS can
 	  'sudo cat ~/sre-soc-assistant/lab/wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem' \
 	  > .lab/wazuh-root-ca.pem
 
+wazuh-api-cert:  ## Fetch the Wazuh API's self-signed certificate (public) to .lab/ to pin it
+	mkdir -p .lab
+	ssh $(VM_SSH) 'docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt' \
+	  > .lab/wazuh-api.pem
+
 lab-sync:  ## Copy lab/ to the VM (secrets, certificates and runtime data are never copied)
 	rsync -a --exclude .env --exclude wazuh_indexer_ssl_certs/ --exclude internal_users.yml \
-	  --exclude config/wazuh_dashboard/wazuh.yml --exclude runtime/ --exclude captures/ --exclude recordings/ --exclude runtime.archive/ \
+	  --exclude config/wazuh_dashboard/wazuh.yml --exclude runtime/ --exclude agent-keys/ --exclude captures/ --exclude recordings/ --exclude runtime.archive/ \
 	  lab/ $(VM_SSH):~/sre-soc-assistant/lab/
 
 doctor:  ## Check the LLM backend end to end

@@ -1,0 +1,64 @@
+#!/bin/sh
+# Wazuh active response run on a lab agent: block or unblock one public IPv4 address.
+# The request arrives as one JSON line on stdin (Wazuh 4.x protocol); the action is the first
+# extra argument (block | unblock | status), the address is alert.data.srcip.
+# Each run writes one syslog line to /var/log/lab/soc-firewall.log, which the agent ships and
+# the manager's rule 100200 turns into an alert: that alert is how the executor checks the
+# result. The script refuses private, reserved and lab addresses whatever the caller says.
+set -u
+LOG=/var/log/lab/soc-firewall.log
+TAG=soc-assistant
+
+log() {
+  printf '%s %s soc-firewall[%s]: %s\n' "$(date '+%b %e %H:%M:%S')" "$(hostname)" "$$" "$1" >>"$LOG"
+}
+
+read -r INPUT || INPUT=""
+ACTION=$(printf '%s' "$INPUT" | jq -r '.parameters.extra_args[0] // empty' 2>/dev/null)
+IP=$(printf '%s' "$INPUT" | jq -r '.parameters.alert.data.srcip // empty' 2>/dev/null)
+
+valid_public_ipv4() {
+  printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 1
+  for octet in $(printf '%s' "$1" | tr '.' ' '); do
+    [ "$octet" -le 255 ] || return 1
+  done
+  case "$1" in
+    0.* | 10.* | 127.* | 169.254.* | 192.168.* | 255.*) return 1 ;;
+    172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) return 1 ;;
+    100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 1 ;;
+    22[4-9].* | 23[0-9].* | 24[0-9].* | 25[0-4].*) return 1 ;;
+  esac
+  return 0
+}
+
+present() {
+  iptables -C INPUT -s "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null &&
+    iptables -C OUTPUT -d "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null
+}
+
+if ! valid_public_ipv4 "$IP"; then
+  log "$ACTION refused: not a public IPv4 address"
+  exit 1
+fi
+
+case "$ACTION" in
+  block)
+    iptables -C INPUT -s "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null ||
+      iptables -I INPUT -s "$IP" -m comment --comment "$TAG" -j DROP
+    iptables -C OUTPUT -d "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null ||
+      iptables -I OUTPUT -d "$IP" -m comment --comment "$TAG" -j DROP
+    if present; then log "block $IP active"; else log "block $IP failed"; exit 1; fi
+    ;;
+  unblock)
+    while iptables -D INPUT -s "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null; do :; done
+    while iptables -D OUTPUT -d "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null; do :; done
+    if present; then log "unblock $IP failed"; exit 1; else log "unblock $IP removed"; fi
+    ;;
+  status)
+    if present; then log "status $IP active"; else log "status $IP absent"; fi
+    ;;
+  *)
+    log "$ACTION refused: unknown action"
+    exit 1
+    ;;
+esac

@@ -34,6 +34,7 @@ lab/wazuh/config/.certs-generated
 lab/wazuh/config/wazuh_indexer/internal_users.yml
 lab/wazuh/config/wazuh_dashboard/wazuh.yml
 lab/runtime/
+lab/agent-keys/
 lab/captures/
 lab/recordings/
 lab/runtime.archive/

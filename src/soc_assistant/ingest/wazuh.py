@@ -212,6 +212,29 @@ class WazuhIndexer:
                 return docs
             query["search_after"] = hits[-1]["sort"]
 
+    def rule_alerts(self, rule_ids: Sequence[str], since: str) -> list[dict[str, Any]]:
+        """Alerts of the given rules since ``since``, newest first (at most one page)."""
+        query = {
+            "size": 100,
+            "sort": [{"timestamp": "desc"}],
+            "query": {
+                "bool": {
+                    "filter": [
+                        {"range": {"timestamp": {"gte": since}}},
+                        {"terms": {"rule.id": list(rule_ids)}},
+                    ]
+                }
+            },
+        }
+        try:
+            response = self._http.post(
+                "/wazuh-alerts-*/_search", json=query, extensions=self._extensions
+            )
+            response.raise_for_status()
+        except httpx.HTTPError as exc:
+            raise IngestError(f"Wazuh indexer query failed: {exc}") from exc
+        return [hit["_source"] for hit in response.json()["hits"]["hits"]]
+
     def fetch(self, since: str, until: str = "now") -> list[Event]:
         normaliser = Normaliser(self._settings.internal_networks)
         docs = self.search("wazuh-archives-*", since, until)

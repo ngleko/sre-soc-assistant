@@ -5,10 +5,17 @@
 # Fixed addresses keep replayed logs (e.g. proxy client IPs) consistent with reality.
 name: soc-targets
 
+# The agent image adds iptables, jq and the soc-firewall active response (agent/Dockerfile).
+# NET_ADMIN lets that script change the container's own firewall, nothing else: each container
+# has its own network namespace, so a block on srv-web-01 does not touch the VM or the other
+# target. The enrolment key is kept outside the container (lab/agent-keys/, never committed), so
+# recreating a target keeps its agent id.
 x-agent: &agent
-  image: wazuh/wazuh-agent:4.14.11
+  build: ./agent
+  image: soc-lab/wazuh-agent:4.14.11-soc1
   restart: unless-stopped
   mem_limit: 256m
+  cap_add: [NET_ADMIN]
   environment: &agent-env
     WAZUH_MANAGER_SERVER: wazuh.manager
     WAZUH_AGENT_GROUP: default
@@ -29,6 +36,7 @@ services:
       - ../runtime/srv-ssh-01/logs:/var/log/lab
       - ../runtime/srv-ssh-01/app:/srv/app
       - ../runtime/srv-ssh-01/ssh:/home/deploy/.ssh
+      - ../agent-keys/srv-ssh-01/client.keys:/var/ossec/etc/client.keys
 
   srv-web-01:
     <<: *agent
@@ -44,6 +52,7 @@ services:
       - ../runtime/srv-web-01/logs:/var/log/lab
       - ../runtime/srv-web-01/app:/srv/app
       - ../runtime/srv-web-01/ssh:/home/deploy/.ssh
+      - ../agent-keys/srv-web-01/client.keys:/var/ossec/etc/client.keys
 
 networks:
   soclab:

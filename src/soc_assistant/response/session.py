@@ -34,7 +34,7 @@ os.environ["LANGCHAIN_TRACING_V2"] = "false"
 import sqlite3
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime, timedelta
-from typing import Any, Literal, Protocol, TypedDict
+from typing import Any, Literal, TypedDict
 
 from langgraph.checkpoint.sqlite import SqliteSaver
 from langgraph.graph import END, START, StateGraph
@@ -46,12 +46,23 @@ from soc_assistant.correlation import Incident
 from soc_assistant.detection.injection import injection_cues
 from soc_assistant.ingest import Event
 from soc_assistant.response.audit import AuditLog
+from soc_assistant.response.executor import DryRun, Executor
 from soc_assistant.response.policy import decide
 from soc_assistant.triage import Triage, Triager
 from soc_assistant.triage.engine import PROMPT_VERSION
 from soc_assistant.triage.schemas import Step
 
-Status = Literal["pending", "approved", "rejected", "denied", "executed", "failed", "skipped"]
+Status = Literal[
+    "pending",
+    "approved",
+    "rejected",
+    "denied",
+    "executed",
+    "failed",
+    "skipped",
+    "manual",
+    "rolled_back",
+]
 _STEP_FIELDS = ("phase", "kind", "target", "action", "source", "evidence", "risk")
 
 
@@ -64,21 +75,6 @@ class Review(BaseModel):
     target: str | None = None  # modify
     action: str | None = None  # modify
     question: str | None = None  # investigate
-
-
-class Executor(Protocol):
-    def run(self, action: Mapping[str, Any], incident: Incident) -> dict[str, Any]: ...
-
-
-class DryRun:
-    """Says what would be done and does nothing: the default executor."""
-
-    def run(self, action: Mapping[str, Any], incident: Incident) -> dict[str, Any]:
-        return {
-            "ok": True,
-            "dry_run": True,
-            "detail": f"dry run: would {action['kind']} {action['target']}",
-        }
 
 
 class ResponseState(TypedDict, total=False):
@@ -189,6 +185,36 @@ class ResponseSession:
         value = review.model_dump() if isinstance(review, Review) else dict(review)
         self.app.invoke(Command(resume=value), self.config)
         return self.pending()
+
+    def rollback(self, step: int, by: str, note: str = "") -> dict[str, Any]:
+        """Undo an action the executor ran (or sent without confirmation), and record it."""
+        state = self.state()
+        if not state.get("finished"):
+            raise ValueError(f"the response to {self.incident.id} has not run yet")
+        actions = [dict(a) for a in state["actions"]]
+        action = next((a for a in actions if a["step"] == step), None)
+        undo = (action or {}).get("result", {}) or {}
+        if action is None or "rollback" not in undo or action["status"] == "rolled_back":
+            raise ValueError(f"step {step} of {self.incident.id} has nothing to undo")
+        result = self.executor.undo(undo["rollback"], self.incident)
+        if result.get("ok"):
+            action["status"] = "rolled_back"
+        action["undo"] = result
+        self.audit.append(
+            by,
+            "rollback",
+            self.incident.id,
+            {
+                "step": step,
+                "kind": action["kind"],
+                "target": action["target"],
+                "ok": bool(result.get("ok")),
+                "detail": result.get("detail"),
+                "note": note,
+            },
+        )
+        self.app.update_state(self.config, {"actions": actions}, as_node="execute")
+        return result
 
     def state(self) -> ResponseState:
         return self.app.get_state(self.config).values  # type: ignore[return-value]
@@ -427,7 +453,13 @@ class ResponseSession:
             else:
                 result = self.executor.run(action, self.incident)
                 action["result"] = result
-                action["status"] = "executed" if result.get("ok") else "failed"
+                action["status"] = (
+                    "executed"
+                    if result.get("ok")
+                    else "manual"
+                    if result.get("manual")
+                    else "failed"
+                )
                 if action["status"] == "executed" and action["kind"] == "collect_evidence":
                     collected.append(_step(action))
             self.audit.append(

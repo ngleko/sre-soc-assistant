@@ -102,6 +102,19 @@ The manager copies its mounted configuration only when the container is **create
 plain restart keeps the old rules: always use `reload-rules.sh`. Recreating the manager
 container also resets event archiving; re-run `bootstrap.sh` afterwards.
 
+## The SOC assistant's executor (active response)
+
+```bash
+scripts/upgrade-targets.sh   # once: rebuild the targets with iptables, jq and soc-firewall (keeps agent ids)
+scripts/reload-rules.sh      # rule 100200: what soc-firewall did, confirmed by alert
+scripts/create-api-user.sh   # API user soc-assistant: active response + read on agents 001, 002 only
+```
+
+Then on the laptop: `make tunnel-wazuh` (now also forwards the API, 55000), `make wazuh-api-cert`,
+and set `SOCA_RESPONSE_EXECUTOR=wazuh`, `SOCA_WAZUH_API_PASSWORD` (the `WAZUH_SOC_API_PASSWORD`
+of lab/.env) and `SOCA_WAZUH_API_CERT=.lab/wazuh-api.pem`. Check a block by hand with
+`docker exec soc-targets-srv-web-01-1 iptables -S | grep soc-assistant`.
+
 ## Recording offline fixtures
 
 ```bash
@@ -123,6 +136,7 @@ documentation addresses and `.example` domains (checked before committing).
 | `.env` (generated passwords, mode 600) | **never** |
 | `wazuh/config/wazuh_indexer_ssl_certs/`, rendered `internal_users.yml` and `wazuh.yml` | **never** |
 | `runtime/`, `runtime.archive/`, `recordings/`, `captures/` | no, local to the VM or laptop |
+| `agent-keys/` (agents' enrolment keys) | **never** |
 
 ## Stop and reset
 

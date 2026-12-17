@@ -5,3 +5,7 @@
 100110	Dec  7 03:22:44 srv-web-01 CRON[4321]: (www-data) CMD (/srv/app/.cache/updater --quiet >/dev/null 2>&1)
 100110	Dec  7 03:19:20 srv-ssh-01 CRON[4322]: (deploy) CMD (/srv/app/.cache/kworkerd -B --donate-level 0)
 none	Dec  7 03:30:01 srv-web-01 CRON[4323]: (root) CMD (/usr/lib/php/sessionclean)
+100200	Dec 17 04:30:00 srv-web-01 soc-firewall[812]: block 203.0.113.45 active
+100200	Dec 17 04:31:00 srv-web-01 soc-firewall[813]: unblock 203.0.113.45 removed
+100201	Dec 17 04:32:00 srv-web-01 soc-firewall[814]: block 203.0.113.45 failed
+100201	Dec 17 04:33:00 srv-web-01 soc-firewall[815]: block refused: not a public IPv4 address

@@ -46,3 +46,25 @@
   </rule>
 
 </group>
+
+<group name="local,soc_lab,active_response,">
+
+  <!--
+  The SOC assistant's lab executor: one line per run of the soc-firewall active response.
+    Dec 17 04:30:00 srv-web-01 soc-firewall[812]: block 203.0.113.45 active
+  The executor waits for this alert to confirm a block or its removal.
+  -->
+  <rule id="100200" level="3">
+    <program_name>^soc-firewall$</program_name>
+    <description>SOC assistant active response ran.</description>
+    <group>soc_assistant_response,</group>
+  </rule>
+
+  <rule id="100201" level="7">
+    <if_sid>100200</if_sid>
+    <regex type="pcre2">^\S+ \S+ (failed|refused)|refused:</regex>
+    <description>SOC assistant active response failed or was refused.</description>
+    <group>soc_assistant_response,</group>
+  </rule>
+
+</group>
