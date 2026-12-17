@@ -104,6 +104,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_CHAT_TEAM` / `SOCA_CHAT_CHANNEL` | `soc` / `soc-incidents` | Where the incident threads go |
 | `SOCA_CHAT_LEADS_CHANNEL` | `soc-leads` | Private channel whose members are the leads |
 | `SOCA_CHAT_ACTION_KEY` | *(none)* | Signs the buttons (`SOC_ACTION_KEY` of `lab/mattermost/.env`); without it, no buttons |
+| `SOCA_CHAT_MAX_QUESTIONS` | `20` | Questions the bot answers per incident in the thread |
+| `SOCA_CHAT_QUESTION_MAX_CHARS` | `500` | Longer questions are not run |
 | `SOCA_CHAT_LISTEN` / `SOCA_CHAT_PORT` | `172.31.0.1` / `8090` | Where `chat serve` listens: the war-room network's gateway |
 | `SOCA_CHAT_CALLBACK_URL` | `http://soc-assistant:8090` | The server as Mattermost reaches it |
 | `SOCA_CHAT_MATTERMOST_ADDRESS` | `172.31.0.10` | The only address `chat serve` accepts calls from |
@@ -465,7 +467,8 @@ Sign in as `alice`, `bob` or `carol` (a lead) with the password in `lab/mattermo
 [lab/README.md](../lab/README.md#the-war-room-mattermost). Then copy `MM_BOT_TOKEN` to
 `SOCA_CHAT_TOKEN` and `SOC_ACTION_KEY` to `SOCA_CHAT_ACTION_KEY` in `.env`, then
 `socassist chat check`, `socassist chat serve` (leave it running) and `socassist chat post -i INC-…`:
-the team decides with the buttons in the thread ([war-room.md](war-room.md)).
+the team decides with the buttons in the thread, and asks `@socassist …` there
+([war-room.md](war-room.md)).
 
 ## 12. Troubleshooting
 

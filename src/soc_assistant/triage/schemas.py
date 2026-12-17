@@ -59,6 +59,21 @@ class Analysis(BaseModel):
     behaviours: list[Behaviour] = Field(min_length=1, max_length=8)
 
 
+class Claim(BaseModel):
+    text: str = Field(description="One sentence of the answer.")
+    evidence: list[str] = Field(
+        default_factory=list,
+        description="Aliases of the log lines (E1...) or lookups (L1...) that show it.",
+    )
+
+
+class ThreadAnswer(BaseModel):
+    """An analyst's question in the war room, answered from the incident's data only."""
+
+    answerable: bool = Field(description="False when the data given does not answer it.")
+    claims: list[Claim] = Field(max_length=5)
+
+
 class TechniqueChoice(BaseModel):
     technique_id: str
     evidence: list[str] = Field(min_length=1)

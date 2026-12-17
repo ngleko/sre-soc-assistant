@@ -21,6 +21,7 @@ from soc_assistant import __version__
 from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
+from soc_assistant.chat.listener import Listener
 from soc_assistant.chat.server import WarRoom, create_app, post_next
 from soc_assistant.config import Settings, get_settings
 from soc_assistant.correlation import Incident
@@ -1252,14 +1253,30 @@ def chat_serve(
     result = _detect(settings, fixtures, since, until, None, intel=True)
     signer = Signer(settings.chat_action_key.get_secret_value())
     with Mattermost(settings) as chat, _sessions(settings, result) as open_session:
-        room = WarRoom(settings, chat, _threads(settings), signer, open_session)
+        threads = _threads(settings)
+        room = WarRoom(settings, chat, threads, signer, open_session)
+        try:
+            bot = chat.me()
+            channel = chat.channel_id()
+        except ChatError as exc:
+            console.print(Text(f"War room not ready: {exc}", style="red"))
+            raise typer.Exit(1) from exc
+        token = settings.chat_token.get_secret_value() if settings.chat_token else ""
+        listener = Listener(
+            str(settings.chat_url), token, bot["id"], bot["username"], channel, threads, room.ask
+        )
+        listener.start()
         console.print(
             f"War room callbacks on http://{settings.chat_listen}:{settings.chat_port} "
-            f"(accepting {settings.chat_mattermost_address} only)"
+            f"(accepting {settings.chat_mattermost_address} only); questions: "
+            f"@{bot['username']} … in an incident's thread"
         )
-        uvicorn.run(
-            create_app(room),
-            host=settings.chat_listen,
-            port=settings.chat_port,
-            log_level="warning",
-        )
+        try:
+            uvicorn.run(
+                create_app(room),
+                host=settings.chat_listen,
+                port=settings.chat_port,
+                log_level="warning",
+            )
+        finally:
+            listener.stop.set()

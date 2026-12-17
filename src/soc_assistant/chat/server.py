@@ -28,11 +28,12 @@ from starlette.responses import JSONResponse
 from starlette.routing import Route
 
 from soc_assistant.chat.actions import Signer, action_props, action_text, decided_text, version
-from soc_assistant.chat.cards import indicators, safe
+from soc_assistant.chat.cards import indicators, reply_text, safe
 from soc_assistant.chat.mattermost import ChatError, Mattermost
 from soc_assistant.chat.threads import Threads
 from soc_assistant.config import Settings
 from soc_assistant.response.session import ResponseSession, Review
+from soc_assistant.triage import Reply
 
 SessionOpener = Callable[[str], AbstractContextManager[ResponseSession]]
 STALE = "This action was already decided or changed: see the latest post in the thread."
@@ -103,6 +104,50 @@ class WarRoom:
     # ------------------------------------------------------------------ posting
     def post_next(self, session: ResponseSession) -> None:
         post_next(self.settings, self.chat, self.threads, self.signer, session)
+
+    # ------------------------------------------------------------------ questions
+    def ask(self, incident_id: str, user_id: str, question: str) -> None:
+        """A question addressed to the bot in the thread: a cited answer, in the thread."""
+        root = self.threads.get(incident_id)
+        if root is None:
+            return
+        user = self.chat.username(user_id)
+        channel = self.chat.channel_id()
+        limit = self.settings.chat_question_max_chars
+        with self._lock, self.open_session(incident_id) as session:
+            iocs = indicators(session.incident)
+            asked = sum(
+                e.event == "chat.question" and e.incident_id == incident_id
+                for e in session.audit.entries()
+            )
+            if asked >= self.settings.chat_max_questions:
+                self.chat.post(
+                    channel,
+                    f"{safe(user, iocs, 60)}: this incident's {asked} questions are used "
+                    "(SOCA_CHAT_MAX_QUESTIONS); ask with socassist respond answer.",
+                    root_id=root,
+                )
+                return
+            if len(question) > limit:
+                reply = Reply(
+                    question=question[:limit], refused=f"is longer than {limit} characters"
+                )
+            else:
+                reply = session.triager.answer(session.incident, session.events, question)
+            session.audit.append(
+                user,
+                "chat.question",
+                incident_id,
+                {
+                    "question": question[:limit],
+                    "refused": reply.refused,
+                    "answerable": reply.answerable,
+                    "claims": [c.model_dump() for c in reply.claims],
+                    "lookups": [f"{r.tool} {r.target}" for r in reply.lookups],
+                    "notes": reply.notes,
+                },
+            )
+            self.chat.post(channel, reply_text(reply, user, session.events, iocs), root_id=root)
 
     # ------------------------------------------------------------------ checks
     def _from_mattermost(self, client: str | None) -> bool:

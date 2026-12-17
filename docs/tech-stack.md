@@ -310,6 +310,8 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 - **How it works:** each call runs in a worker thread, one answer at a time, because the
   response session is a state machine; the handlers are plain functions tested with Starlette's
   `TestClient`, without a network.
+- **Alongside:** `websockets` (BSD-3-Clause) reads Mattermost's event stream for the questions
+  asked in a thread, in a background thread that reconnects on its own.
 - **Why not FastAPI:** two routes need no validation layer or OpenAPI page; FastAPI is built on
   Starlette anyway.
 

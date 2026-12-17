@@ -222,6 +222,10 @@ class Settings(BaseSettings):
         description="Signs the war room's buttons (Mattermost does not): SOC_ACTION_KEY of "
         "lab/mattermost/.env. At least 16 characters.",
     )
+    chat_max_questions: int = Field(
+        default=20, ge=0, description="Questions the bot answers per incident in the thread."
+    )
+    chat_question_max_chars: int = Field(default=500, ge=20, le=4000)
     chat_listen: str = Field(
         default="172.31.0.1",
         description="Where the callback server listens: the war-room network's gateway only.",

@@ -14,8 +14,9 @@ from collections.abc import Iterable, Mapping, Sequence
 from typing import Any
 
 from soc_assistant.correlation import Incident
+from soc_assistant.ingest import Event
 from soc_assistant.intel import defang
-from soc_assistant.triage import Triage
+from soc_assistant.triage import Reply, Triage
 
 # Inline Markdown and Mattermost syntax: emphasis, code, links and images, tables, hashtags,
 # mentions (@channel, ~channel), LaTeX. Text is joined on one line, so block syntax cannot start.
@@ -99,4 +100,38 @@ def triage_card(
         f"_Model {s(model, 80)} · grounding {kept}/{triage.grounding.checked} · "
         f"{len(triage.investigation)} lookup(s) · reply in this thread to ask about the incident._",
     ]
+    return "\n".join(lines)
+
+
+CITED_LINES = 8
+
+
+def reply_text(reply: Reply, asker: str, events: Mapping[str, Event], iocs: Sequence[str]) -> str:
+    """The answer to a question in the thread: each sentence with what backs it, then the lines."""
+    head = f"**Question from {safe(asker, iocs, 60)}**: {safe(reply.question, iocs, 300)}"
+    if reply.refused:
+        return f"{head}\n\n⛔ Not run: the question {safe(reply.refused, iocs, 200)}."
+    lines = [head, ""]
+    if not reply.answerable:
+        lines.append("_The incident's data does not answer this._")
+    for claim in reply.claims:
+        cited = f" ({', '.join(claim.evidence)})" if claim.evidence else " (no log line)"
+        lines.append(f"* {safe(claim.text, iocs, 400)}{cited}")
+    if reply.lines:
+        lines += ["", "**Cited log lines**"]
+        for alias, event_id in list(reply.lines.items())[:CITED_LINES]:
+            event = events.get(event_id)
+            if event is not None:
+                lines.append(
+                    f"> {alias} · {event.time:%m-%d %H:%M:%S} {safe(event.host, iocs, 60)}: "
+                    f"{safe(event.message, iocs, 240)}"
+                )
+    if reply.lookups:
+        done = "; ".join(
+            f"L{i} {r.tool} {safe(r.target, iocs, 80)}: "
+            + (f"refused ({safe(r.refused, iocs, 80)})" if r.refused else f"{len(r.lines)} line(s)")
+            for i, r in enumerate(reply.lookups, start=1)
+        )
+        lines += ["", f"Lookups: {done}"]
+    lines += [f"⚠️ {safe(note, iocs, 200)}" for note in reply.notes]
     return "\n".join(lines)

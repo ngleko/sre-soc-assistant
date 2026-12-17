@@ -26,6 +26,7 @@ dependencies = [
     "starlette>=0.47",
     "typer>=0.12",
     "uvicorn>=0.35",
+    "websockets>=15",
 ]
 
 [project.scripts]
