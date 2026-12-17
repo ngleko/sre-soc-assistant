@@ -256,6 +256,9 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- Recreating the Wazuh manager (a `lab/.env` change, an upgrade) turned the archived events
+  off without a word: its image renders filebeat's configuration again. `lab/scripts/start-wazuh.sh`
+  starts Wazuh and turns them back on; `bootstrap.sh` uses it.
 - The executor looked agents up with the API's `name` filter, which matches nothing when given
   several names: it now uses the query language (`q=name=a,name=b`). Found on the first live run.
 - The first action on a fresh agent was never confirmed: the agent opened `soc-response.log` at

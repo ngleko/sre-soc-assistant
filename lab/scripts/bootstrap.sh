@@ -92,17 +92,7 @@ docker network inspect soclab >/dev/null 2>&1 || {
   docker network create --subnet 172.30.0.0/24 soclab >/dev/null
 }
 log "Starting Wazuh ${WAZUH_VERSION} (first start takes a few minutes)"
-docker compose --env-file "${ENV_FILE}" -f "${WAZUH_DIR}/docker-compose.yml" up -d
-# --- 4b. Ship archived events (all events, not only alerts) to the indexer ---------------------
-# The manager writes archives.json (logall_json in wazuh_manager.conf); filebeat's "archives"
-# input is disabled by default. Its config lives in a Docker volume, so it is patched in place.
-MANAGER=soc-wazuh-wazuh.manager-1
-for _ in $(seq 1 30); do docker exec "${MANAGER}" test -f /etc/filebeat/filebeat.yml && break; sleep 2; done
-if docker exec "${MANAGER}" grep -A1 "archives:" /etc/filebeat/filebeat.yml | grep -q "enabled: false"; then
-  log "Enabling filebeat archives (index wazuh-archives-*)"
-  docker exec "${MANAGER}" sed -i '/archives:/{n;s/enabled: false/enabled: true/}' /etc/filebeat/filebeat.yml
-  docker restart "${MANAGER}" >/dev/null
-fi
+"${LAB_DIR}/scripts/start-wazuh.sh"   # also ships archived events (wazuh-archives-*)
 
 # --- 5. Lab targets (monitored hosts with Wazuh agents) ----------------------------------------
 "${LAB_DIR}/scripts/prepare-runtime.sh"   # directories + honeytokens

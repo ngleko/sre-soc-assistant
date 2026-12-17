@@ -122,7 +122,8 @@ To watch a real host as well as the lab targets, install the Wazuh agent there (
 as the manager, from Wazuh's signed package repository) and connect it over a VPN:
 
 1. On the lab host, set `LAB_AGENT_IP` in `lab/.env` to the lab host's VPN address
-   (`ip -4 -br addr`), then `docker compose -f wazuh/docker-compose.yml up -d wazuh.manager`.
+   (`ip -4 -br addr`), then `scripts/start-wazuh.sh` (it recreates the manager and turns the archived events
+   back on: the image turns them off whenever the container is recreated).
    Only port 1514 is published, on that address only. Docker bypasses the host firewall, so the
    bind address and the VPN's access rules (allow the agent host to reach 1514, nothing else)
    are the controls.
