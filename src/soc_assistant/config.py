@@ -174,11 +174,23 @@ class Settings(BaseSettings):
         "in a log must not be able to close a serious incident.",
     )
 
+    llm_pseudonymise: Literal["auto", "on", "off"] = Field(
+        default="auto",
+        description="Replace accounts, e-mails, internal addresses and secrets by tokens before "
+        "a prompt leaves the machine. auto: on for SOCA_LLM_PROVIDER=openai (hosted), off for "
+        "the local Ollama.",
+    )
     response_protected_targets: list[str] = Field(
         default_factory=list,
         description="Hosts, addresses or accounts no proposed step may act on (the SIEM, a "
         "jump host, the analysts' own machines), as values or kind:value. JSON list.",
     )
+
+    @property
+    def pseudonymising(self) -> bool:
+        if self.llm_pseudonymise == "auto":
+            return self.llm_provider == "openai"
+        return self.llm_pseudonymise == "on"
 
     def secret_values(self) -> list[str]:
         """Every secret this deployment holds, so that none can leak into a triage."""

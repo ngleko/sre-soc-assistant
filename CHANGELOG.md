@@ -30,6 +30,10 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- Pseudonymisation before the model: the incident's accounts, e-mail addresses, internal
+  addresses and secrets are sent as tokens (`USER_1`, `INTERNAL_IP_1`...) and restored in the
+  answer before grounding; secrets come back masked. On by default for hosted models
+  (`SOCA_LLM_PSEUDONYMISE=auto`).
 - `PWD=` in sudo logs (the working directory) is no longer read as a password.
 - Knowledge-base integrity: `knowledge/MANIFEST.sha256` (`socassist kb seal`, `kb verify`)
   lists the hash of every runbook and past-case file; a changed or unlisted file is left out of

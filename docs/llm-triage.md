@@ -84,6 +84,27 @@ uv run socassist kb search "decoy credentials file" --kind runbook     # BM25 an
 
 The brief for the largest lab incident (19 signals) is about 2,500 tokens.
 
+**Pseudonymisation** (`triage/pseudonymise.py`). Before any prompt leaves the machine, a vault
+replaces the incident's accounts (`deploy` becomes `USER_1`), e-mail addresses (`EMAIL_1`),
+addresses inside `SOCA_INTERNAL_NETWORKS` (`INTERNAL_IP_1`) and secrets (`SECRET_1`), in the
+brief, the task text and the schema's closed lists (a plan target `user:deploy` is offered as
+`user:USER_1`). The tokens in the answer are turned back into the real values before
+grounding, the guardrails or the analyst see it; a secret comes back as `[REDACTED]`, never as
+its value. The mapping lives in memory for one call. Left in clear on purpose: the attacker's
+indicators (external addresses, domains, hashes, paths), which are not personal data and carry
+the meaning (a domain named `xmr-mining`); system accounts (`root`, `www-data`), whose name is
+the meaning; host names. `SOCA_LLM_PSEUDONYMISE=auto` (default) turns it on for hosted models
+(`SOCA_LLM_PROVIDER=openai`) and off for the local Ollama; `on` and `off` force it. The
+triage notes what the model saw ("the model saw pseudonyms, not the values (user 1, internal
+ip 1)").
+
+Measured on qwen4-35b-a3b (run 14): classification 3/3, recall 14/16, 2 wrong additions,
+grounding 51/54, 24 plan steps, 57 s: no loss against runs 11 to 13. On the miner incident the
+model saw `USER_1` throughout and the analyst read `deploy` in the summary and the plan
+targets; no token was left in the output. The first version also read `PWD=/home/deploy` in a
+sudo log as a password (`pwd=`); `pwd` was removed from the secret names, which also fixed the
+output scan.
+
 ## 3. Three narrow calls (`triage/engine.py`)
 
 | Call | Returns | Closed lists in the schema |
@@ -487,6 +508,9 @@ lose a case or start flagging a control. Full results: `.data/eval/redteam-lates
   retrieval on the lab. Real use needs the organisation's own runbooks.
 * Several calls per incident take minutes on CPU; the triage is for incidents, never for raw
   events (ADR 0003).
+* Pseudonymisation replaces the accounts of the incident's entity list, not every name a log
+  line contains (an account only quoted in a command stays in clear), nor host names; past
+  cases and runbooks are pseudonymised only for the values of the current incident.
 * Hostnames and account names are not checked by the grounding of free text (no reliable
   pattern); in the plan, the `target` of each step is checked against the incident's
   entities, but the action text may still mention other hosts as context.

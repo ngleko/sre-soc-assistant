@@ -80,6 +80,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_LLM_API_KEY` | *(none)* | `openai` provider: bearer token. In `.env` only, never committed |
 | `SOCA_LLM_MODEL` | `qwen3:30b-a3b` | Chat model, named as the server names it (`qwen3:30b-a3b` on Ollama, `qwen/qwen4-35b-a3b` on NVIDIA) |
 | `SOCA_LLM_THINK` | `false` | Reasoning models: `false` asks for a direct answer (Ollama `think: false`, OpenAI `reasoning_effort: "none"`); empty/`null` sends nothing |
+| `SOCA_LLM_PSEUDONYMISE` | `auto` | Accounts, e-mails, internal addresses and secrets sent to the model as tokens (`USER_1`…), values restored in the answer; `auto` = on for `openai` (hosted), off for `ollama` |
 | `SOCA_LLM_PROMPT_SUFFIX` | `/no_think` | Added to the last user message (qwen3's soft switch). **Set it empty for any other model** |
 | `SOCA_LLM_JSON_MODE` | `response_format` | `openai` provider: where the JSON Schema goes, `response_format` (OpenAI) or `guided_json` (vLLM, NIM) |
 | `SOCA_LLM_MAX_TOKENS` | `4096` | `openai` provider: answer length limit |
@@ -149,7 +150,9 @@ SOCA_LLM_PROMPT_SUFFIX=
 
 > **Only lab data may go to a hosted model.** The recorded incidents are synthetic (documentation
 > addresses, `.example` domains, inert files). Real incidents must be triaged by a model the
-> organisation runs itself.
+> organisation runs itself. Pseudonymisation (`SOCA_LLM_PSEUDONYMISE`, on for hosted models)
+> reduces what leaves the machine but does not lift this rule: attacker indicators, host names
+> and the log lines themselves still go out.
 
 > Never put secrets in `.env.example` or in the code. `.env` is git-ignored, and gitleaks scans
 > every push.

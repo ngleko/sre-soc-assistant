@@ -228,6 +228,19 @@ _ASSIGNED = re.compile(
 )
 
 
+def secret_spans(text: str) -> list[tuple[int, int]]:
+    """Where secrets sit in ``text``, sorted and not overlapping (for an assignment, the value)."""
+    spans = [m.span() for pattern in _SECRETS for m in pattern.finditer(text)]
+    spans += [m.span("value") for m in _ASSIGNED.finditer(text)]
+    merged: list[tuple[int, int]] = []
+    for start, end in sorted(spans):
+        if merged and start < merged[-1][1]:
+            merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+        else:
+            merged.append((start, end))
+    return merged
+
+
 def redact(text: str, known: Iterable[str] = ()) -> tuple[str, int]:
     """``text`` with secrets masked, and how many were masked.
 

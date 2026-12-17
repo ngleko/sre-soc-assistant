@@ -78,7 +78,8 @@ Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-t
 ## Phase 4 — Guardrails & red teaming
 
 - Input: Unicode normalisation, heuristics, an injection classifier, **spotlighting** (data
-  markers), quarantine instead of deletion, PII/secret pseudonymisation with a reversible vault.
+  markers), quarantine instead of deletion, PII/secret pseudonymisation with a reversible vault
+  (✅ pseudonymisation: accounts, e-mails, internal addresses, secrets; on for hosted models).
 - Output: action catalogue, target validation, secret leakage check, phase ordering
   (preserve before eradicate) ✅ (`triage/guardrails.py`, tested as if the model were
   compromised; 46 of 47 real Qwen4 steps kept, [details](llm-triage.md#4-grounding-triagegroundingpy)).

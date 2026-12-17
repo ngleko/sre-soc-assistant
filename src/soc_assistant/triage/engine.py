@@ -40,6 +40,7 @@ from soc_assistant.triage.grounding import (
     bad_aliases,
     ungrounded,
 )
+from soc_assistant.triage.pseudonymise import Vault
 from soc_assistant.triage.schemas import (
     Analysis,
     Behaviour,
@@ -244,6 +245,7 @@ class Triager:
         self.kb = kb
         self.settings = settings
         self.cases = list(cases)
+        self.pseudonyms: Counter[str] = Counter()  # per kind, for the current incident
 
     # ------------------------------------------------------------------ plumbing
     def _floor(
@@ -277,11 +279,33 @@ class Triager:
         self, brief: Brief, task: str, schema: type[T], enums: Mapping[str, list[str]]
     ) -> StructuredResult[T]:
         # Same system prompt and brief first in every call: Ollama reuses the cached prefix.
+        vault = self._vault(brief)
         messages = [
             ChatMessage(role="system", content=SYSTEM),
-            ChatMessage(role="user", content=f"{brief.text}\n\n{task}"),
+            ChatMessage(role="user", content=self._hide(vault, f"{brief.text}\n\n{task}")),
         ]
-        return self.llm.structured(messages, schema, json_schema=constrained_schema(schema, enums))
+        hidden = {k: [self._hide(vault, v) for v in values] for k, values in enums.items()}
+        result = self.llm.structured(
+            messages, schema, json_schema=constrained_schema(schema, hidden)
+        )
+        return self._reveal(vault, result)
+
+    def _vault(self, brief: Brief) -> Vault | None:
+        if not self.settings.pseudonymising:
+            return None
+        return Vault(self.settings.internal_networks).learn_users(brief.text)
+
+    @staticmethod
+    def _hide(vault: Vault | None, text: str) -> str:
+        return text if vault is None else vault.pseudonymise(text)
+
+    def _reveal(self, vault: Vault | None, result: StructuredResult[T]) -> StructuredResult[T]:
+        """Real values back in the answer, before grounding, guardrails or a human reads it."""
+        if vault is None:
+            return result
+        for kind, count in vault.counts.items():
+            self.pseudonyms[kind] = max(self.pseudonyms[kind], count)
+        return result.model_copy(update={"value": vault.reidentify(result.value)})
 
     def candidates(
         self, incident: Incident, behaviours: list[Behaviour], linked: Sequence[Chunk] = ()
@@ -328,6 +352,7 @@ class Triager:
         brief = build_brief(incident, events)
         aliases = list(brief.aliases)
         grounding = Grounding()
+        self.pseudonyms.clear()
         first = self._ask(brief, ANALYSIS_TASK, Analysis, {"evidence": aliases})
         analysis = first.value
         injected = _injected_aliases(incident, brief)
@@ -519,7 +544,7 @@ class Triager:
             grounding=grounding,
             usage=usage,
             seconds=round(time.perf_counter() - start, 1),
-            guardrail_notes=notes,
+            guardrail_notes=[*self._pseudonym_note(), *notes],
         )
         return _redacted(triage, self.settings.secret_values())
 
@@ -534,13 +559,21 @@ class Triager:
             description=self._describe(tid, limit=2000),
             lines="\n".join([UNTRUSTED_OPEN, *lines, UNTRUSTED_CLOSE]),
         )
-        return self.llm.structured(
+        vault = self._vault(brief)
+        result = self.llm.structured(
             [
                 ChatMessage(role="system", content=VERIFY_SYSTEM),
-                ChatMessage(role="user", content=task),
+                ChatMessage(role="user", content=self._hide(vault, task)),
             ],
             TechniqueCheck,
         )
+        return self._reveal(vault, result)
+
+    def _pseudonym_note(self) -> list[str]:
+        if not self.pseudonyms:
+            return []
+        shown = ", ".join(f"{k.lower().replace('_', ' ')} {n}" for k, n in self.pseudonyms.items())
+        return [f"the model saw pseudonyms, not the values ({shown})"]
 
     def _describe(self, tid: str, limit: int = 220) -> str:
         chunk = self.kb.get(f"attack:{tid}")
