@@ -22,6 +22,14 @@ flowchart LR
 
 * Both indices are read for a time window, paginated with `search_after`. The manager's own logs
   and compliance scans (SCA) are skipped.
+* **Bounded, for a real SIEM.** Alerts are read first, then archived events until
+  `SOCA_INGEST_MAX_EVENTS` documents (200,000 by default, about 1 KB each in memory): on a busy
+  installation the archives hold millions of events a day, and alerts matter most. Only the
+  fields the normaliser uses are requested, which also carries less personal data. When the cap
+  is reached, or when the archives are empty (archiving, `logall_json`, is off in a default
+  Wazuh install, and the behavioural rules then see alerts only), the CLI says so.
+* A log line longer than `SOCA_INGEST_MAX_LINE_CHARS` (4,096) is cut and marked: the line is
+  attacker-controlled, and one huge line must not fill the model's context.
 * Every document becomes an `Event` with a **stable id**: a hash of host, log location, timestamp
   and log line. An alert and its archived copy get the same id and merge into one event that
   carries the rule. With the lab recordings, 137 documents give 81 events, 54 of them alerts.

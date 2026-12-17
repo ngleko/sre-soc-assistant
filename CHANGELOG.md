@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Bounded ingestion for a real Wazuh: alerts are read first, then archived events up to
+  `SOCA_INGEST_MAX_EVENTS` (200,000); only the fields the normaliser uses are requested; log
+  lines longer than `SOCA_INGEST_MAX_LINE_CHARS` (4,096) are cut. The CLI warns when the cap is
+  reached or when the archives are empty (archiving off: behavioural rules see alerts only).
+- Roadmap: phase 7 becomes continuous operation and purple-team evaluation, phase 8 production
+  hardening (production mode, personal-data retention, multilingual injection screen,
+  packaging, standard executor, release).
 - `docs/product-guide.md`: what the assistant does for a SOC, one incident from alert to
   report, why it can be trusted, how the parts connect, the war room, the measurements,
   deployment, daily use, security and limits.

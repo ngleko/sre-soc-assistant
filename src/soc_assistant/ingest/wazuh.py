@@ -3,6 +3,11 @@
 Wazuh writes every event to ``wazuh-archives-*`` (``logall_json``) and the ones a rule matched,
 again, to ``wazuh-alerts-*``. We read both, normalise them, and de-duplicate on a stable id, so
 an alert and its archived copy become one event that carries the rule.
+
+Archiving is off in a default Wazuh install, and on a busy one the archives hold millions of
+events a day. So alerts are read first, archived events after them until
+``SOCA_INGEST_MAX_EVENTS``, only the fields the normaliser uses are fetched, and
+:attr:`WazuhIndexer.report` says what was read, cut or missing.
 """
 
 from __future__ import annotations
@@ -13,6 +18,7 @@ import json
 import re
 import ssl
 from collections.abc import Iterable, Iterator, Sequence
+from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -31,6 +37,38 @@ _SQUID = re.compile(
 _SUDO_COMMAND = re.compile(r"COMMAND=(?P<command>.+)$")
 _CRON_COMMAND = re.compile(r"CMD \((?P<command>.+)\)\s*$")
 _IGNORED_USERS = frozenset({"root", "unknown", "-"})
+# The only fields the normaliser reads: less traffic, less memory, less personal data carried.
+_FIELDS = [
+    "timestamp", "location", "full_log", "predecoder", "decoder.name",
+    "agent.name", "agent.id",
+    "data.srcip", "data.url", "data.id", "data.srcuser", "data.dstuser", "data.command",
+    "syscheck.event", "syscheck.path", "syscheck.sha256_after",
+    "rule.id", "rule.level", "rule.description", "rule.groups", "rule.mitre",
+]  # fmt: skip
+
+
+@dataclass(frozen=True)
+class IngestReport:
+    """What one read of the indexer got: shown to the analyst, never silent."""
+
+    alerts: int = 0
+    archived: int = 0
+    cap: int = 0
+    truncated: bool = False
+
+    def warnings(self) -> list[str]:
+        out = []
+        if self.truncated:
+            out.append(
+                f"stopped at {self.cap:,} documents (SOCA_INGEST_MAX_EVENTS): alerts are all "
+                "read first, the oldest archived events only; narrow --since/--until"
+            )
+        if self.alerts and not self.archived:
+            out.append(
+                "no archived events: behavioural rules see alerts only (turn on logall_json "
+                "in Wazuh to give them the full logs)"
+            )
+        return out
 
 
 class IngestError(RuntimeError):
@@ -40,7 +78,8 @@ class IngestError(RuntimeError):
 class Normaliser:
     """Turn raw Wazuh documents into :class:`Event` objects."""
 
-    def __init__(self, internal_networks: Sequence[str]) -> None:
+    def __init__(self, internal_networks: Sequence[str], max_line_chars: int = 4_096) -> None:
+        self._max_line = max_line_chars
         self._internal = [ipaddress.ip_network(n) for n in internal_networks]
 
     def is_external(self, value: str | None) -> bool:
@@ -60,6 +99,8 @@ class Normaliser:
         location = doc.get("location") or ""
         decoder = (doc.get("decoder") or {}).get("name", "")
         message = doc.get("full_log") or ""
+        if len(message) > self._max_line:  # attacker-controlled: never let one line fill a prompt
+            message = message[: self._max_line] + f" …[{len(message) - self._max_line} chars cut]"
         time = _parse_time(doc["timestamp"])
         fields: dict[str, Any] = {}
 
@@ -145,7 +186,7 @@ def load_fixtures(directory: Path, settings: Settings) -> list[Event]:
     paths = sorted(directory.glob("*.jsonl"))
     if not paths:
         raise IngestError(f"no *.jsonl recordings in {directory}")
-    normaliser = Normaliser(settings.internal_networks)
+    normaliser = Normaliser(settings.internal_networks, settings.ingest_max_line_chars)
     return merge(normaliser.normalise(doc) for doc in read_jsonl(paths) if _relevant(doc))
 
 
@@ -172,6 +213,7 @@ class WazuhIndexer:
                 timeout=30.0,
             )
         self._http = http
+        self.report = IngestReport()
         name = settings.wazuh_tls_server_name
         # Verify the certificate against the name it was issued to, not the tunnel's localhost.
         self._extensions = {"sni_hostname": name} if name else {}
@@ -182,10 +224,13 @@ class WazuhIndexer:
     def __exit__(self, *_: object) -> None:
         self._http.close()
 
-    def search(self, index: str, since: str, until: str = "now") -> list[dict[str, Any]]:
-        """All documents of ``index`` in the time window, oldest first (paginated)."""
+    def search(
+        self, index: str, since: str, until: str = "now", limit: int | None = None
+    ) -> list[dict[str, Any]]:
+        """Documents of ``index`` in the time window, oldest first, at most ``limit``."""
         query: dict[str, Any] = {
             "size": self.PAGE,
+            "_source": {"includes": _FIELDS},
             "sort": [{"timestamp": "asc"}, {"_id": "asc"}],
             "query": {
                 "bool": {
@@ -208,6 +253,8 @@ class WazuhIndexer:
                 raise IngestError(f"Wazuh indexer query failed: {exc}") from exc
             hits = response.json()["hits"]["hits"]
             docs.extend(hit["_source"] for hit in hits)
+            if limit is not None and len(docs) >= limit:
+                return docs[:limit]
             if len(hits) < self.PAGE:
                 return docs
             query["search_after"] = hits[-1]["sort"]
@@ -236,10 +283,20 @@ class WazuhIndexer:
         return [hit["_source"] for hit in response.json()["hits"]["hits"]]
 
     def fetch(self, since: str, until: str = "now") -> list[Event]:
-        normaliser = Normaliser(self._settings.internal_networks)
-        docs = self.search("wazuh-archives-*", since, until)
-        docs += self.search("wazuh-alerts-*", since, until)
-        return merge(normaliser.normalise(doc) for doc in docs if _relevant(doc))
+        """Alerts, then archived events, within ``SOCA_INGEST_MAX_EVENTS``; see :attr:`report`."""
+        cap = self._settings.ingest_max_events
+        normaliser = Normaliser(
+            self._settings.internal_networks, self._settings.ingest_max_line_chars
+        )
+        alerts = self.search("wazuh-alerts-*", since, until, limit=cap + 1)
+        truncated = len(alerts) > cap
+        alerts = alerts[:cap]
+        room = cap - len(alerts)
+        archived = self.search("wazuh-archives-*", since, until, limit=room + 1) if room else []
+        truncated = truncated or len(archived) > room
+        archived = archived[:room]
+        self.report = IngestReport(len(alerts), len(archived), cap, truncated)
+        return merge(normaliser.normalise(doc) for doc in archived + alerts if _relevant(doc))
 
 
 # --- helpers ---------------------------------------------------------------------------------

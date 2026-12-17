@@ -86,7 +86,20 @@ class Settings(BaseSettings):
     # --- SIEM (Wazuh indexer) ----------------------------------------------------------
     wazuh_indexer_url: HttpUrl = Field(
         default=HttpUrl("https://localhost:9200"),
-        description="Wazuh indexer API. Reach the VM through an SSH tunnel (make tunnel-wazuh).",
+        description="Wazuh indexer API (a remote one: make tunnel-wazuh, or its private address).",
+    )
+    ingest_max_events: int = Field(
+        default=200_000,
+        ge=1_000,
+        le=5_000_000,
+        description="Most documents read from the indexer per run: alerts first, then archived "
+        "events until the cap. Bounds memory (about 1 KB each); reaching it is reported.",
+    )
+    ingest_max_line_chars: int = Field(
+        default=4_096,
+        ge=256,
+        le=65_536,
+        description="Longest raw log line kept; longer ones (attacker-controlled) are cut.",
     )
     wazuh_indexer_user: str = "admin"
     wazuh_indexer_password: SecretStr | None = None

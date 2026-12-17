@@ -194,7 +194,10 @@ def _load_events(settings: Settings, fixtures: Path | None, since: str, until: s
     if fixtures is not None:
         return load_fixtures(fixtures, settings)
     with WazuhIndexer(settings) as indexer:
-        return indexer.fetch(since, until)
+        events = indexer.fetch(since, until)
+    for warning in indexer.report.warnings():
+        err.print(Text(f"Indexer: {warning}", style="yellow"))
+    return events
 
 
 def _detect(

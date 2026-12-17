@@ -204,7 +204,7 @@ def test_indexer_paginates_and_merges_both_indices() -> None:
 
 @respx.mock
 def test_indexer_errors_are_ingest_errors() -> None:
-    respx.post("https://localhost:9200/wazuh-archives-*/_search").mock(
+    respx.post("https://localhost:9200/wazuh-alerts-*/_search").mock(
         return_value=httpx.Response(401)
     )
     settings = Settings(wazuh_indexer_password=SecretStr("x"))
@@ -217,3 +217,61 @@ def test_indexer_errors_are_ingest_errors() -> None:
 
 def test_entity_kinds_are_strings() -> None:
     assert EntityKind.IP.value == "ip"
+
+
+def _paged(docs: list[dict[str, object]], seen: list[dict[str, object]] | None = None):  # type: ignore[no-untyped-def]
+    """An indexer index serving ``docs`` with search_after paging; records each request body."""
+
+    def serve(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        if seen is not None:
+            seen.append(body)
+        start = body.get("search_after", [0])[0]
+        size = body["size"]
+        hits = [
+            {"_source": d, "sort": [start + n + 1]}
+            for n, d in enumerate(docs[start : start + size])
+        ]
+        return httpx.Response(200, json={"hits": {"hits": hits}})
+
+    return serve
+
+
+@respx.mock
+def test_alerts_come_first_and_the_cap_bounds_what_is_read() -> None:
+    settings = Settings(wazuh_indexer_password=SecretStr("x"), ingest_max_events=1_000)
+    alerts = [doc(full_log=f"alert {i}") for i in range(600)]
+    archived = [doc(full_log=f"event {i}", rule=None) for i in range(900)]
+    bodies: list[dict[str, object]] = []
+    respx.post("https://localhost:9200/wazuh-alerts-*/_search").mock(
+        side_effect=_paged(alerts, bodies)
+    )
+    respx.post("https://localhost:9200/wazuh-archives-*/_search").mock(side_effect=_paged(archived))
+    with WazuhIndexer(settings, http=httpx.Client(base_url="https://localhost:9200")) as indexer:
+        indexer.PAGE = 250
+        events = indexer.fetch("now-1h")
+    report = indexer.report
+    assert (report.alerts, report.archived, report.truncated) == (600, 400, True)
+    assert sum(e.is_alert for e in events) == 600  # every alert kept, archives cut
+    assert len(events) == 1_000
+    assert "SOCA_INGEST_MAX_EVENTS" in report.warnings()[0]
+    assert "full_log" in bodies[0]["_source"]["includes"]  # type: ignore[index]
+    assert "data.srcip" in bodies[0]["_source"]["includes"]  # type: ignore[index]
+
+
+@respx.mock
+def test_empty_archives_are_reported_not_silent() -> None:
+    settings = Settings(wazuh_indexer_password=SecretStr("x"))
+    respx.post("https://localhost:9200/wazuh-alerts-*/_search").mock(side_effect=_paged([doc()]))
+    respx.post("https://localhost:9200/wazuh-archives-*/_search").mock(side_effect=_paged([]))
+    with WazuhIndexer(settings, http=httpx.Client(base_url="https://localhost:9200")) as indexer:
+        indexer.fetch("now-1h")
+    assert indexer.report.truncated is False
+    assert any("logall_json" in w for w in indexer.report.warnings())
+
+
+def test_a_huge_log_line_is_cut() -> None:
+    normaliser = Normaliser([], max_line_chars=300)
+    event = normaliser.normalise(doc(full_log="A" * 10_000))
+    assert len(event.message) < 340
+    assert event.message.endswith("chars cut]")

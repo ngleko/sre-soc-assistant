@@ -71,7 +71,8 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 | 4 · Guardrails & red teaming | ✅ |
 | 5 · Agentic pipeline & human-in-the-loop (LangGraph) | ✅ |
 | 6 · ChatOps war room & reporting (NIS2 / GDPR clocks) | ✅ |
-| 7 · Purple-team evaluation (ATT&CK Navigator coverage) | ⏳ |
+| 7 · Continuous operation on a real Wazuh, purple-team evaluation (false positives, ATT&CK Navigator) | 🚧 |
+| 8 · Production hardening (production mode, personal-data retention, packaging) | ⏳ |
 
 Details in the [roadmap](docs/roadmap.md).
 

@@ -8,10 +8,11 @@ Each phase ends with something runnable, tested and documented. Status: ✅ done
 | 1 | Attack lab & real telemetry | ✅ |
 | 2 | Detection & correlation | ✅ |
 | 3 | Grounded LLM triage | ✅ |
-| 4 | Guardrails & red teaming | ⏳ |
-| 5 | Agentic pipeline & human-in-the-loop | ⏳ |
-| 6 | ChatOps war room & reporting | ⏳ |
-| 7 | Purple-team evaluation | ⏳ |
+| 4 | Guardrails & red teaming | ✅ |
+| 5 | Agentic pipeline & human-in-the-loop | ✅ |
+| 6 | ChatOps war room & reporting | ✅ |
+| 7 | Continuous operation & purple-team evaluation | 🚧 |
+| 8 | Production hardening | ⏳ |
 
 ## Phase 0 — Foundation ✅
 
@@ -178,10 +179,35 @@ Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later)
 - NIS2 / GDPR notification clocks and checklist; post-incident report (timeline, actions,
   lessons learned) generated from the audit log.
 
-## Phase 7 — Purple-team evaluation
+## Phase 7 — Continuous operation & purple-team evaluation 🚧
 
-- Run every attack scenario automatically; measure detection, triage accuracy, ATT&CK mapping,
-  plan safety, time-to-triage, tokens and estimated energy.
-- Export an **ATT&CK Navigator layer** of the lab's coverage.
-- Compare rules-only vs LLM vs LLM + guardrails; publish results in the README.
-- Regression gate in CI using recorded model responses.
+The assistant is meant for a company's SOC and its real data, not only for the lab. This phase
+first removes what stops it from running unattended on a real Wazuh, then measures the whole
+chain, false positives included.
+
+1. Bounded ingestion ✅: alerts read first, archived events after them up to
+   `SOCA_INGEST_MAX_EVENTS`, only the fields the normaliser uses, oversized log lines cut, and a
+   warning when the cap is reached or archiving is off
+   ([detection-and-correlation.md](detection-and-correlation.md#1-ingestion-and-normalisation-ingest)).
+2. Continuous mode, `socassist watch`: poll the indexer incrementally (a persisted cursor),
+   recognise an incident that grows instead of opening a new one, triage new incidents and open
+   their thread, survive restarts and indexer outages.
+3. Purple-team evaluation: run every scenario automatically and measure detection, triage
+   accuracy, ATT&CK mapping, plan safety, time to triage, tokens and estimated energy; replay
+   benign activity to measure **false positives**; compare rules only, model, model and
+   guardrails; an **ATT&CK Navigator layer** of the coverage; a regression gate in CI on recorded
+   model responses.
+
+## Phase 8 — Production hardening ⏳
+
+- **Production mode**: refuse to start without an audit key, a dry-run executor unless
+  explicitly changed, authenticated identities for every decision (the war room's, or the
+  operating-system account on the command line, never a declared name).
+- **Personal data**: retention and purge of `.data` (audit log, cases, reports, sessions) with
+  a configurable period, minimisation, an export for data-subject requests.
+- **Injection screen** for other languages and obfuscations (leetspeak, French, Unicode tricks),
+  re-measured with `make redteam` and `make eval-chat`.
+- **Packaging**: a container image and service units for `watch` and `chat serve`, health
+  checks, structured logs, TLS between the war room and the callback server.
+- **Executor** on Wazuh's standard active response (`firewall-drop`), not only the lab's script.
+- **Release** on PyPI and GitHub Releases.

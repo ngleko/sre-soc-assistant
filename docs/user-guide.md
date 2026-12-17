@@ -128,6 +128,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_STRUCTURED_MAX_RETRIES` | `1` | Retries when an answer fails validation (0–3) |
 | `SOCA_LOG_LEVEL` | `INFO` | `DEBUG`, `INFO`, `WARNING`, `ERROR` |
 | `SOCA_WAZUH_INDEXER_URL` | `https://localhost:9200` | Wazuh indexer API (through `make tunnel-wazuh`) |
+| `SOCA_INGEST_MAX_EVENTS` | `200000` | Most documents read per run: alerts first, then archived events; reaching it is reported (memory: about 1 KB each) |
+| `SOCA_INGEST_MAX_LINE_CHARS` | `4096` | Longest raw log line kept; longer ones are cut and marked |
 | `SOCA_WAZUH_INDEXER_USER` | `admin` | Indexer user |
 | `SOCA_WAZUH_INDEXER_PASSWORD` | *(none)* | Indexer password: set it in your shell, never in a committed file |
 | `SOCA_WAZUH_CA_CERT` | *(none)* | CA used to verify the indexer certificate (`make wazuh-ca` → `.lab/wazuh-root-ca.pem`) |
