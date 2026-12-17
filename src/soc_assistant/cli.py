@@ -400,9 +400,13 @@ def _triage_tree(incident: Incident, triage: Triage) -> Tree:
                 f"{n}. ",
                 (f"{step.phase:<11} ", "magenta"),
                 f"{step.action}  ",
-                (f"risk {step.risk} · {step.source_ref}", "dim"),
+                (f"{step.kind} → {step.target} · risk {step.risk} · {step.source_ref}", "dim"),
             )
         )
+    if triage.guardrail_notes:
+        notes = tree.add(Text("Guardrails", style="bold"))
+        for note in triage.guardrail_notes:
+            notes.add(Text(note, style="yellow"))
     g = triage.grounding
     check = tree.add(
         Text(

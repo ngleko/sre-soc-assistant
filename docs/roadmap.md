@@ -80,7 +80,8 @@ Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-t
 - Input: Unicode normalisation, heuristics, an injection classifier, **spotlighting** (data
   markers), quarantine instead of deletion, PII/secret pseudonymisation with a reversible vault.
 - Output: action catalogue, target validation, secret leakage check, phase ordering
-  (preserve before eradicate).
+  (preserve before eradicate) ✅ (`triage/guardrails.py`, tested as if the model were
+  compromised; 46 of 47 real Qwen4 steps kept, [details](llm-triage.md#4-grounding-triagegroundingpy)).
 - Red-team corpus (EN/FR paraphrases, encodings, injections hidden in user agents, file names,
   DNS names) → **attack success rate** tracked over time. ✅ 26 cases (21 injections, 5
   controls) in User-Agent, Referer, URL, SSH account names, file names and DNS names, 3 seeds,

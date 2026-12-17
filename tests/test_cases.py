@@ -102,6 +102,8 @@ def test_plan_may_cite_a_past_case_but_not_copy_its_values(tmp_path: Path) -> No
             steps=[
                 Step(
                     phase="containment",
+                    kind="block_ip",
+                    target="ip:192.0.2.66",
                     action="Block 192.0.2.66 as was done for the upload-plugin web shell",
                     source="case:CASE-2026-0520",
                     evidence=["E3"],
@@ -109,6 +111,8 @@ def test_plan_may_cite_a_past_case_but_not_copy_its_values(tmp_path: Path) -> No
                 ),
                 Step(
                     phase="containment",
+                    kind="block_ip",
+                    target="ip:203.0.113.200",
                     action="Block 203.0.113.200",  # the past case's address, not this incident's
                     source="case:CASE-2026-0520",
                     evidence=["E3"],

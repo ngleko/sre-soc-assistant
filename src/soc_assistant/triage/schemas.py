@@ -16,6 +16,25 @@ from pydantic import BaseModel, Field
 
 Confidence = Literal["low", "medium", "high"]
 Phase = Literal["triage", "containment", "eradication", "recovery"]
+# The action catalogue (``triage/guardrails.py`` says what each kind may do and act on).
+ActionKind = Literal[
+    "collect_evidence",
+    "investigate",
+    "monitor",
+    "notify",
+    "block_ip",
+    "block_domain",
+    "disable_account",
+    "isolate_host",
+    "kill_process",
+    "quarantine_file",
+    "remove_persistence",
+    "reset_credentials",
+    "patch",
+    "reimage_host",
+    "restore_service",
+]
+NO_TARGET = "none"
 
 
 class Hypothesis(BaseModel):
@@ -64,6 +83,10 @@ class TechniqueCheck(BaseModel):
 
 class Step(BaseModel):
     phase: Phase
+    kind: ActionKind = Field(description="The kind of action, from the catalogue.")
+    target: str = Field(
+        description="The entity of this incident the action acts on (kind:value), or none."
+    )
     action: str = Field(description="Imperative, concrete: names the host/account/address.")
     source: str = Field(description="Id of the runbook section this step follows.")
     evidence: list[str] = Field(min_length=1)

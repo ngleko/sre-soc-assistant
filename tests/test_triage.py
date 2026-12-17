@@ -195,6 +195,8 @@ def scripted(
                     steps=[
                         Step(
                             phase="containment",
+                            kind="block_ip",
+                            target="ip:192.0.2.66",
                             action="Block 192.0.2.66 on srv-web-01 and srv-ssh-01",
                             source=plan_source,
                             evidence=["E3"],
@@ -202,6 +204,8 @@ def scripted(
                         ),
                         Step(
                             phase="containment",
+                            kind="block_ip",
+                            target="ip:192.0.2.66",
                             action="Block 192.0.2.66 on srv-web-01 and srv-ssh-01",
                             source=plan_source,
                             evidence=["E3"],
@@ -209,6 +213,8 @@ def scripted(
                         ),
                         Step(
                             phase="containment",
+                            kind="block_ip",
+                            target="ip:198.51.100.200",
                             action="Block 198.51.100.200",
                             source=plan_source,
                             evidence=["E3"],
@@ -216,6 +222,8 @@ def scripted(
                         ),
                         Step(
                             phase="recovery",
+                            kind="restore_service",
+                            target="host:srv-web-01",
                             action="Reboot",
                             source="runbook:not-retrieved#x",
                             evidence=["E3"],

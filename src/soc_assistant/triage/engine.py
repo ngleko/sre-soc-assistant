@@ -31,6 +31,7 @@ from soc_assistant.detection.injection import echoes_benign_claim
 from soc_assistant.ingest import Event
 from soc_assistant.knowledge import Chunk, ChunkKind, Hit, KnowledgeBase
 from soc_assistant.llm import ChatMessage, LLMUsage, StructuredResult
+from soc_assistant.triage import guardrails
 from soc_assistant.triage.brief import UNTRUSTED_CLOSE, UNTRUSTED_OPEN, Brief, build_brief
 from soc_assistant.triage.grounding import (
     IOC_KINDS,
@@ -126,10 +127,15 @@ Similar past cases, resolved by analysts (cite the id in brackets when a step fo
 was done there; a past case is not this incident, never copy its hosts or addresses):
 {cases}
 
+Action catalogue (kind: meaning; phases where it may appear; what it may act on):
+{catalogue}
+
 Write 4 to 8 steps ordered triage, containment, eradication, recovery. Each step: the phase, \
-one concrete action naming the host, account, address or file of THIS incident, the source \
-runbook section, the evidence aliases that motivate it, and the risk of the action itself \
-for production. Do not repeat a step."""
+the action kind from the catalogue, its target (one entity of THIS incident, written \
+kind:value as in the entity list, or none for notify), one concrete action naming that \
+target, the source runbook section, the evidence aliases that motivate it, and the risk of \
+the action itself for production. Preserve evidence before anything destructive. Do not \
+repeat a step."""
 
 
 class StructuredLLM(Protocol):
@@ -197,6 +203,11 @@ class Triage(BaseModel):
     grounding: Grounding
     usage: LLMUsage
     seconds: float
+    guardrail_notes: list[str] = Field(
+        default_factory=list,
+        description="What the output guardrails changed: raised risks, added or reordered "
+        "steps, masked secrets.",
+    )
 
     @property
     def techniques(self) -> tuple[str, ...]:
@@ -415,13 +426,20 @@ class Triager:
                 summary=analysis.summary,
                 runbooks="\n\n".join(h.chunk.render(900) for h in hits),
                 cases="\n\n".join(c.render(900) for c in past) or "none",
+                catalogue=guardrails.catalogue_text(),
             ),
             Plan,
-            {"source": list(sections), "evidence": aliases},
+            {
+                "source": list(sections),
+                "evidence": aliases,
+                "target": guardrails.targets(incident),
+            },
         )
         usage = usage + third.usage
-        plan = []
+        kept: list[tuple[Step, Chunk]] = []
         seen: set[str] = set()
+        notes: list[str] = []
+        protected = self.settings.response_protected_targets
         for n, step in enumerate(third.value.steps, start=1):
             grounding.checked += 1
             chunk = sections.get(step.source)
@@ -429,6 +447,8 @@ class Triager:
                 problem = f"cites {step.source!r}, which was not retrieved"
             elif step.action.strip().lower() in seen:
                 problem = "duplicate"
+            elif problem := guardrails.step_problem(step, incident, protected):
+                pass
             else:
                 # A runbook's generic values may be reused; a past case's addresses never.
                 extra = chunk.text.lower() if chunk.kind is ChunkKind.RUNBOOK else ""
@@ -437,7 +457,20 @@ class Triager:
                 grounding.dropped.append(GroundingIssue(item=f"step {n}", problem=problem))
                 continue
             seen.add(step.action.strip().lower())
-            plan.append(PlannedStep(**step.model_dump(), source_ref=chunk.source))
+            if floor := guardrails.raised_risk(step):
+                notes.append(f"step {n}: risk raised from {step.risk} to {floor} ({step.kind})")
+                step = step.model_copy(update={"risk": floor})
+            kept.append((guardrails.explicit(step), chunk))
+        steps = [s for s, _ in kept]
+        if (preserve := guardrails.preservation_step(steps, incident)) and (
+            basics := self.kb.get(guardrails.PRESERVE_SOURCE)
+        ):
+            notes.append("evidence preservation added before the destructive step(s)")
+            kept.insert(0, (preserve, basics))
+        if [s for s, _ in kept] != (order := guardrails.ordered([s for s, _ in kept])):
+            notes.append("steps put back in life-cycle order")
+        source_of = {id(s): c for s, c in kept}
+        plan = [PlannedStep(**s.model_dump(), source_ref=source_of[id(s)].source) for s in order]
 
         # 4. verification of the techniques the model added, after the plan: each check has its
         # own short prompt, which would evict the brief from Ollama's prompt cache and make the
@@ -463,7 +496,7 @@ class Triager:
                 )
             )
 
-        return Triage(
+        triage = Triage(
             incident_id=incident.id,
             model=third.model,
             summary=analysis.summary,
@@ -486,7 +519,9 @@ class Triager:
             grounding=grounding,
             usage=usage,
             seconds=round(time.perf_counter() - start, 1),
+            guardrail_notes=notes,
         )
+        return _redacted(triage, self.settings.secret_values())
 
     def _verify(
         self, tid: str, evidence: list[str], brief: Brief
@@ -513,6 +548,32 @@ class Triager:
             return ""
         text = chunk.text.split(". ", 1)[-1]  # drop the "Tactics: …" prefix
         return text if len(text) <= limit else text[:limit].rsplit(" ", 1)[0] + " …"
+
+
+def _redacted(triage: Triage, known: list[str]) -> Triage:
+    """The triage with every secret the model wrote masked (it may copy one from the logs)."""
+    data = triage.model_dump()
+    total = 0
+
+    def clean(text: str) -> str:
+        nonlocal total
+        text, count = guardrails.redact(text, known)
+        total += count
+        return text
+
+    data["summary"] = clean(data["summary"])
+    for key, field in (
+        ("hypotheses", "statement"),
+        ("behaviours", "description"),
+        ("techniques_llm", "rationale"),
+        ("plan", "action"),
+    ):
+        for item in data[key]:
+            item[field] = clean(item[field])
+    if not total:
+        return triage
+    data["guardrail_notes"].append(f"{total} secret(s) masked in the model's text")
+    return Triage.model_validate(data)
 
 
 def _normalised(text: str) -> str:

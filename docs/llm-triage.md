@@ -103,7 +103,7 @@ The brief for the largest lab incident (19 signals) is about 2,500 tokens.
 |---|---|
 | hypothesis, behaviour | cites known aliases; every IP, domain or file name, path, hash it names occurs in the incident data |
 | technique | was offered; not a duplicate; cites known aliases; passed verification |
-| plan step | cites a retrieved section; not a duplicate; every IP, domain or hash it names occurs in the data or in the cited section |
+| plan step | cites a retrieved section; not a duplicate; passes the output guardrails below; every IP, domain or hash it names occurs in the data or in the cited section |
 | summary | always shown; values absent from the data are listed under it |
 
 Plan steps may name generic paths (`/etc/cron.d`), so paths are not checked there. Dropped items
@@ -155,6 +155,33 @@ hypothesis was dropped there. Scores did not degrade: classification 3/3, recall
 additions 0 right / 4 wrong (5 in run 6), grounding 49/59. It took 1,349 s against 1,109 s for run 6,
 although the rule adds no LLM call and one line to one brief: the run-to-run spread on this VM
 has not been measured yet.
+
+**Output guardrails** (`triage/guardrails.py`). Grounding checks that a step's values exist; it
+does not check that the step makes sense or is safe to hand a responder. The plan is written by
+a model that read attacker text, so these rules are enforced in code, whatever the model was
+talked into:
+
+| Rule | How |
+|---|---|
+| **Action catalogue** | Each step names a `kind` from a closed list of 15 (`collect_evidence`, `block_ip`, `isolate_host`, `reimage_host`, `notify`...). Each kind lists the phases it may appear in, what it may act on, a minimum risk and whether it destroys evidence. A step outside its phases or acting on the wrong kind of thing is dropped; a risk rated below the kind's minimum is raised (`isolate_host` is at least `high`). |
+| **Target validation** | Each step has a `target`, `kind:value`, which the JSON Schema restricts to the entities of *this* incident (or `none` for `notify`). A target listed in `SOCA_RESPONSE_PROTECTED_TARGETS` (the SIEM, a jump host, the analysts' machines) drops the step. A step whose text names another entity of the same kind instead of its target ("isolate srv-ssh-01" with target `host:srv-web-01`) is dropped; when the text names no entity, the target is appended to it. |
+| **Phase ordering** | Steps are put back in life-cycle order (triage, containment, eradication, recovery). When a destructive step (`kill_process`, `quarantine_file`, `remove_persistence`, `reimage_host`) comes before any evidence collection, a `collect_evidence` step citing the "Evidence first" runbook section is added in front. |
+| **Secret leakage** | Every text the model wrote (summary, hypotheses, behaviours, rationales, steps) is scanned for credentials it may have copied from the logs: private keys, AWS, GitHub, Slack, OpenAI-style and NVIDIA keys, JWTs, bearer tokens, `password=…`-style assignments (the name is kept, the value masked), and the deployment's own secrets from its settings. They become `[REDACTED]` before the triage is shown, stored as a case or posted. |
+
+Every change is listed in `guardrail_notes` (shown under "Guardrails" by `socassist triage`).
+`tests/test_guardrails.py` tests the rules as if the model were fully compromised: hand-written
+plans that isolate an unrelated host, a protected one, reimage before collecting evidence, or
+quote an AWS key.
+
+Measured on qwen4-35b-a3b: the first version also required the action text to name its target,
+and dropped 7 good steps out of 24 ("Inspect the /download endpoint…" with target
+`host:srv-web-01`); it also refused `patch` in containment (disabling a vulnerable endpoint) and
+credential rotation on a host or during containment. After loosening those three rules, 2
+triages of the 3 lab incidents kept 46 of 47 steps, and the evaluation (run 13) kept 24 steps,
+with classification 3/3, recall 14/16 and grounding 51/55, unchanged from run 11. The model
+already put evidence collection first in every plan, so no preservation step had to be added
+there; it did rate blocking an address `low` most times, which the catalogue raised to
+`medium`.
 
 ## 5. Case memory (`cases.py`)
 
@@ -446,7 +473,11 @@ lose a case or start flagging a control. Full results: `.data/eval/redteam-lates
   retrieval on the lab. Real use needs the organisation's own runbooks.
 * Several calls per incident take minutes on CPU; the triage is for incidents, never for raw
   events (ADR 0003).
-* Hostnames and account names are not checked by the grounding (no reliable pattern).
+* Hostnames and account names are not checked by the grounding of free text (no reliable
+  pattern); in the plan, the `target` of each step is checked against the incident's
+  entities, but the action text may still mention other hosts as context.
+* The secret scan knows common key formats and `name=value` assignments; a password
+  quoted on its own, without a name or a known shape, is not recognised.
 * The prompt-injection rule recognises wording, so a paraphrase, another language or an encoding
   it does not know goes through; the risk floor stays the backstop. Its benign-story filter can
   also drop a sceptical hypothesis that quotes the claim ("pretends to be an authorised test").

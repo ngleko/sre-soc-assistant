@@ -30,6 +30,11 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- Output guardrails on the response plan: each step names an action from a closed catalogue
+  (phases, target kinds, minimum risk) and a target restricted to the incident's entities;
+  protected assets (`SOCA_RESPONSE_PROTECTED_TARGETS`) are never targets; steps are put in
+  life-cycle order with evidence preserved before destructive actions; secrets the model
+  copies from the logs are masked. Changes are listed in `guardrail_notes`.
 - The brief fences everything an attacker can influence: entities, threat-intelligence
   verdicts, grouping reasons and signal descriptions moved inside `<<<LOG LINES … LOG LINES>>>`
   with the raw lines. The red team had shown a planted domain reaching the trusted part of the

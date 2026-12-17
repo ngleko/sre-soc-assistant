@@ -164,6 +164,26 @@ class Settings(BaseSettings):
         "in a log must not be able to close a serious incident.",
     )
 
+    response_protected_targets: list[str] = Field(
+        default_factory=list,
+        description="Hosts, addresses or accounts no proposed step may act on (the SIEM, a "
+        "jump host, the analysts' own machines), as values or kind:value. JSON list.",
+    )
+
+    def secret_values(self) -> list[str]:
+        """Every secret this deployment holds, so that none can leak into a triage."""
+        return [
+            v.get_secret_value()
+            for v in (
+                self.llm_api_key,
+                self.wazuh_indexer_password,
+                self.virustotal_api_key,
+                self.abuseipdb_api_key,
+                self.malwarebazaar_api_key,
+            )
+            if v is not None
+        ]
+
     # --- Logging --------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
