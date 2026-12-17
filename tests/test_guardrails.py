@@ -166,6 +166,7 @@ def test_assigned_secrets_keep_their_name_and_ordinary_text_is_untouched() -> No
     assert count == 2
     harmless = (
         "Failed password for invalid user svc-backup from 192.0.2.66; reset the token store; "
+        "sudo: deploy : TTY=pts/0 ; PWD=/home/deploy ; USER=root ; COMMAND=/usr/bin/tar; "
         "sha256 747bde095a9a6ee7b7f856bc3a1d787d471bed353965ba719280fbe34102dcd3"
     )
     assert g.redact(harmless) == (harmless, 0)

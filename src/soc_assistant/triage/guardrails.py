@@ -219,9 +219,10 @@ _SECRETS = [
     re.compile(r"\beyJ[A-Za-z0-9_-]{8,}\.eyJ[A-Za-z0-9_-]{8,}\.[A-Za-z0-9_-]{8,}"),  # JWT
     re.compile(r"(?i)\b(?:Authorization:\s*)?Bearer\s+[A-Za-z0-9._~+/=-]{16,}"),
 ]
-# key=value or key: value; the name is kept so the reader knows what was there.
+# key=value or key: value; the name is kept so the reader knows what was there. Not "pwd":
+# in sudo logs PWD= is the working directory.
 _ASSIGNED = re.compile(
-    r"(?i)\b(?P<name>(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|pwd|secret|token|api[_-]?key|access[_-]?key|"
+    r"(?i)\b(?P<name>(?:[a-z0-9]+[_-])*(?:pass(?:word|wd)?|secret|token|api[_-]?key|access[_-]?key|"
     r"client[_-]?secret|private[_-]?key))(?P<sep>\s*[=:]\s*)"
     r"(?P<value>[\"']?[^\s\"',;&]{4,}[\"']?)"
 )
