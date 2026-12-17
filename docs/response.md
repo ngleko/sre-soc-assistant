@@ -227,3 +227,23 @@ the two hosted models:
 Both blocked each incident's attacker address and offered to isolate the host first (rejected
 by the scripted analyst). Nemotron asked fewer two-person actions (one reimage against three),
 so fewer answers.
+
+## 6. Approvals from the command line (`socassist respond`)
+
+`respond run` drives one incident's session: the triage (once), then each checkpoint as a tree
+(action, target, risk, the policy's reasons, approvals, earlier answers), answered with one key.
+`respond answer` gives one answer without a prompt, `respond status` lists every action and its
+result, `respond rollback STEP` undoes a block. The commands are thin: the session is the same
+object the Mattermost buttons of phase 6 will answer, so the rules (two people, timeout,
+rejections remembered, the last policy check) do not depend on the front end.
+
+Every `respond` command is a new process that rebuilds the session from SQLite, which makes
+each answer a restart test. The identity is the declared `--by` (default: the login); the CLI
+authenticates no one, which is written in the guide; phase 6 brings authenticated approvers.
+
+**Measured** on qwen4-35b-a3b, the C2 incident: the triage and first checkpoint in one command,
+one question ("Was the C2 domain contacted by any other host?": the model chose
+`events_for domain:telemetry.cdn-sync.example`, which showed srv-web-01 only), then 9 answers by
+two people through `respond answer`, 38 s in all (about 4 s per command, almost all of it
+reading the fixtures and the knowledge base), 8 actions executed in dry run, audit chain intact
+(20 entries).

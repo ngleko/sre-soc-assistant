@@ -125,7 +125,7 @@ Plan, in this order ([response.md](response.md) documents each step as it lands)
 5. Executor: dry-run by default; Wazuh Active Response in the lab, `block_ip` first, with
    rollback ✅ (code, lab image and rules written and tested; not yet applied to the VM).
 6. Approvals from the command line first; the Mattermost buttons of phase 6 plug into the
-   same checkpoint.
+   same checkpoint ✅ (`socassist respond run|answer|status|rollback`).
 7. ADR 0009 (LangGraph, checkpointing) and measurements: approvals per incident, time, red
    team on tools.
 

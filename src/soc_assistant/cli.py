@@ -5,8 +5,10 @@ from __future__ import annotations
 import getpass
 import json
 import time
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 import typer
 from pydantic import BaseModel, Field
@@ -29,7 +31,8 @@ from soc_assistant.pipeline import Detection, detect
 from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
 from soc_assistant.redteam import run as run_redteam
 from soc_assistant.response import audit_log
-from soc_assistant.response.session import record_triage
+from soc_assistant.response.executor import ExecutorError, executor_for
+from soc_assistant.response.session import ResponseSession, Review, record_triage
 from soc_assistant.triage import Triage, Triager
 
 app = typer.Typer(help="SRE/SOC incident-response assistant.", no_args_is_help=True)
@@ -39,6 +42,10 @@ case_app = typer.Typer(help="Case memory: triaged incidents and how analysts res
 app.add_typer(case_app, name="case")
 audit_app = typer.Typer(help="Audit log: every triage and decision, hash-chained.")
 app.add_typer(audit_app, name="audit")
+respond_app = typer.Typer(
+    help="Respond to an incident: approve, reject, modify or question each proposed action."
+)
+app.add_typer(respond_app, name="respond")
 console = Console()
 err = Console(stderr=True)  # warnings and progress: stdout stays clean for --json
 
@@ -821,3 +828,235 @@ def audit_show(
         )
         table.add_row(str(e.seq), e.time[:19], e.actor, e.event, e.incident_id or "", Text(summary))
     console.print(table)
+
+
+# ---------------------------------------------------------------------- respond
+FixturesOpt = Annotated[
+    Path | None,
+    typer.Option("--fixtures", "-f", help="Read recorded Wazuh data, not the live indexer."),
+]
+SinceOpt = Annotated[str, typer.Option(help="Window start: the same as when the session began.")]
+ByOpt = Annotated[
+    str | None, typer.Option(help="Who answers (recorded in the audit log); default: you.")
+]
+_STATUS_STYLE = {
+    "pending": "yellow",
+    "approved": "cyan",
+    "executed": "green",
+    "rolled_back": "magenta",
+    "manual": "blue",
+    "rejected": "red",
+    "denied": "red",
+    "failed": "red",
+    "skipped": "red",
+}
+
+
+@contextmanager
+def _response(
+    settings: Settings, incident_id: str, fixtures: Path | None, since: str, until: str
+) -> Iterator[ResponseSession]:
+    """The incident's response session, with the model, knowledge base and executor it needs."""
+    result = _detect(settings, fixtures, since, until, None, intel=True)
+    incident = next((i for i in result.incidents if i.id == incident_id), None)
+    if incident is None:
+        console.print(
+            Text(f"No incident {incident_id} in this window (use the same --since/--fixtures)")
+        )
+        raise typer.Exit(1)
+    try:
+        executor = executor_for(settings)
+    except ExecutorError as exc:
+        console.print(Text(f"Executor not ready: {exc}", style="red"))
+        raise typer.Exit(1) from exc
+    with chat_client(settings) as client, OllamaClient(settings) as embedder:
+        store = _case_store(settings)
+        triager = Triager(client, knowledge_base(settings, embedder), settings, store.all())
+        with ResponseSession(
+            settings, incident, result.events_by_id, triager, audit_log(settings), executor
+        ) as session:
+            yield session
+
+
+def _pending_panel(pending: dict[str, Any]) -> Tree:
+    needed = pending["approvals_needed"]
+    tree = Tree(
+        Text.assemble(
+            (f"{pending['incident_id']} · step {pending['step']} · ", "bold"),
+            (f"{pending['kind']} → {pending['target']}", "bold cyan"),
+            f"  risk {pending['risk']} · {pending['policy']}",
+        )
+    )
+    tree.add(Text(pending["action"]))
+    why = tree.add("Why a person must decide")
+    for reason in pending["reasons"]:
+        why.add(Text(reason))
+    tree.add(
+        Text(
+            f"Approvals {len(pending['approvals'])} of {needed}"
+            + (f" ({', '.join(pending['approvals'])})" if pending["approvals"] else "")
+        )
+    )
+    for answer in pending["answers"]:
+        tree.add(Text(answer, style="dim"))
+    tree.add(
+        Text(
+            f"Asked at {pending['asked_at'][:19]} UTC · questions left: "
+            f"{max(pending['investigations_left'], 0)}",
+            style="dim",
+        )
+    )
+    return tree
+
+
+def _actions_table(session: ResponseSession) -> Table:
+    table = Table(title=f"Response to {session.incident.id}")
+    for column in ("#", "Kind", "Target", "Policy", "Status", "Result"):
+        table.add_column(column)
+    for a in session.state().get("actions", []):
+        detail = (a.get("undo") or a.get("result") or {}).get("detail", "")
+        table.add_row(
+            str(a["step"]),
+            a["kind"],
+            Text(a["target"]),
+            a["policy"],
+            Text(a["status"], style=_STATUS_STYLE.get(a["status"], "")),
+            Text(str(detail)),
+        )
+    return table
+
+
+def _ask(pending: dict[str, Any], by: str) -> Review | None:
+    """One answer typed by the analyst; None to stop and keep the session paused."""
+    choice = ""
+    while choice not in {"a", "r", "m", "i", "q"}:
+        choice = (
+            typer.prompt(
+                "[a]pprove / [r]eject / [m]odify / [i]nvestigate / [q]uit (keeps it paused)"
+            )
+            .strip()
+            .lower()[:1]
+        )
+    if choice == "q":
+        return None
+    if choice == "a":
+        return Review(decision="approve", by=by, note=typer.prompt("Note", default=""))
+    if choice == "r":
+        return Review(decision="reject", by=by, note=typer.prompt("Why", default=""))
+    if choice == "m":
+        target = typer.prompt("New target (kind:value, empty keeps it)", default="")
+        action = typer.prompt("New action text (empty keeps it)", default="")
+        return Review(
+            decision="modify",
+            by=by,
+            target=target or None,
+            action=action or None,
+            note=typer.prompt("Why", default=""),
+        )
+    return Review(decision="investigate", by=by, question=typer.prompt("Question"))
+
+
+@respond_app.command("run")
+def respond_run(
+    incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
+    fixtures: FixturesOpt = None,
+    since: SinceOpt = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+    by: ByOpt = None,
+) -> None:
+    """Start (triage, policy) or resume a response, and answer its checkpoints one by one."""
+    settings = get_settings()
+    analyst = by or getpass.getuser()
+    with _response(settings, incident, fixtures, since, until) as session:
+        fresh = not session.state()
+        with err.status(f"Triaging {incident} with {settings.llm_model}…"):
+            pending = session.start()
+        if fresh:
+            tri = Triage.model_validate(session.state()["triage"])
+            store = _case_store(settings)
+            if store.get(case_id_for(incident)) is None:
+                store.save(
+                    open_case(session.incident, tri.summary, tri.classification, tri.techniques)
+                )
+            console.print(_triage_tree(session.incident, tri))
+        while pending is not None:
+            console.print(_pending_panel(pending))
+            review = _ask(pending, analyst)
+            if review is None:
+                console.print("Paused: run the same command to resume.")
+                return
+            pending = session.answer(review)
+        console.print(_actions_table(session))
+
+
+@respond_app.command("answer")
+def respond_answer(
+    decision: Annotated[Literal["approve", "reject", "modify", "investigate"], typer.Argument()],
+    incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
+    fixtures: FixturesOpt = None,
+    since: SinceOpt = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+    by: ByOpt = None,
+    note: Annotated[str, typer.Option(help="Why (recorded).")] = "",
+    target: Annotated[str | None, typer.Option(help="modify: the new target.")] = None,
+    action: Annotated[str | None, typer.Option(help="modify: the new action text.")] = None,
+    question: Annotated[str | None, typer.Option(help="investigate: the question.")] = None,
+) -> None:
+    """Answer the pending checkpoint without a prompt (a second approver, a script)."""
+    settings = get_settings()
+    review = Review(
+        decision=decision,
+        by=by or getpass.getuser(),
+        note=note,
+        target=target,
+        action=action,
+        question=question,
+    )
+    with _response(settings, incident, fixtures, since, until) as session:
+        if session.pending() is None:
+            console.print(Text(f"Nothing is waiting for an answer on {incident}", style="red"))
+            raise typer.Exit(1)
+        pending = session.answer(review)
+        console.print(_pending_panel(pending) if pending else _actions_table(session))
+
+
+@respond_app.command("status")
+def respond_status(
+    incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
+    fixtures: FixturesOpt = None,
+    since: SinceOpt = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+) -> None:
+    """Every action of the response, its status and result, and what is waiting."""
+    settings = get_settings()
+    with _response(settings, incident, fixtures, since, until) as session:
+        if not session.state():
+            console.print(f"No response started for {incident}: `socassist respond run`.")
+            raise typer.Exit(1)
+        console.print(_actions_table(session))
+        pending = session.pending()
+        if pending:
+            console.print(_pending_panel(pending))
+
+
+@respond_app.command("rollback")
+def respond_rollback(
+    step: Annotated[int, typer.Argument(help="The step to undo.")],
+    incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
+    fixtures: FixturesOpt = None,
+    since: SinceOpt = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+    by: ByOpt = None,
+    note: Annotated[str, typer.Option(help="Why (recorded).")] = "",
+) -> None:
+    """Undo an executed action (a block), and record who did it and why."""
+    settings = get_settings()
+    with _response(settings, incident, fixtures, since, until) as session:
+        try:
+            result = session.rollback(step, by or getpass.getuser(), note)
+        except ValueError as exc:
+            console.print(Text(str(exc), style="red"))
+            raise typer.Exit(1) from exc
+        console.print(Text(str(result.get("detail")), style="green" if result.get("ok") else "red"))
+        if not result.get("ok"):
+            raise typer.Exit(1)

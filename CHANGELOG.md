@@ -67,6 +67,10 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- `socassist respond run|answer|status|rollback`: answer a response's checkpoints from the
+  command line (one key per answer, or one command per answer for a second approver), see
+  every action's status and result, undo a block. Sessions resume across commands and
+  restarts.
 - Executors (`response/executor.py`): a dry run by default, or `block_ip` on the lab agents
   through Wazuh active response (`SOCA_RESPONSE_EXECUTOR=wazuh`): public addresses and the
   incident's hosts only, a least-privilege API account, a pinned certificate, each agent's

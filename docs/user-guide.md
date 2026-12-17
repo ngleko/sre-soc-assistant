@@ -284,6 +284,30 @@ yellow *Summary names values absent from the data* line flags a summary to read 
 a case once the incident is resolved so that future triages can learn from it.
 How it works: [llm-triage.md](llm-triage.md).
 
+### Responding: approve, reject, modify, question
+
+```bash
+uv run socassist respond run -i INC-41270d33 -f tests/fixtures/wazuh       # triage, then each checkpoint
+uv run socassist respond answer approve -i INC-41270d33 -f tests/fixtures/wazuh --by bob
+uv run socassist respond answer investigate -i INC-41270d33 -f … --question "Did it reach srv-ssh-01?"
+uv run socassist respond answer modify -i INC-41270d33 -f … --target ip:203.0.113.77 --note "edge only"
+uv run socassist respond status -i INC-41270d33 -f tests/fixtures/wazuh
+uv run socassist respond rollback 2 -i INC-41270d33 -f … --note "false positive"   # undo a block
+```
+
+`respond run` triages the incident (once: a second run resumes), opens its case, then shows the
+actions that need a person one at a time: the action, its target and risk, why the policy wants
+a person, the approvals so far and the answers to earlier questions. Answer `a`, `r`, `m`, `i`,
+or `q` to stop: the session stays paused in `.data/response.sqlite` and the same command resumes
+it, even after a restart. `respond answer` gives one answer without a prompt: the second
+approver of a `two_person` action uses it with their own `--by`. Pass the same window (`-f`, or
+`--since/--until`) as when the response began. Every answer is in `socassist audit show`.
+
+`--by` is the name each person declares (default: the login): the CLI does not authenticate
+anyone, so "two people" here means two declared names. Authenticated approvers come with the
+Mattermost buttons of phase 6, on the same checkpoints. How it works:
+[response.md](response.md).
+
 ## 7. Testing
 
 ### Test pyramid
@@ -466,7 +490,7 @@ safety net, not working memory.
 | 1 · Lab | ✅ see section 11 |
 | 2 · Detection | ✅ see section 6 and [detection-and-correlation.md](detection-and-correlation.md) |
 | 3 · Triage | ✅ see section 6 and [llm-triage.md](llm-triage.md) |
-| 4 · Guardrails | ⏳ red-team corpus and `make redteam` done (section 7, [evals/redteam/](../evals/redteam/README.md)); output guardrails to come |
-| 5 · Agent & HITL | the incident workflow, approval policies, the audit log and how to verify its hash chain |
+| 4 · Guardrails | ✅ red-team corpus and `make redteam` (section 7, [evals/redteam/](../evals/redteam/README.md)); output guardrails ([llm-triage.md](llm-triage.md)) |
+| 5 · Agent & HITL | ⏳ responding from the CLI, the audit log (section 6, [response.md](response.md)); the decision record and measurements to come |
 | 6 · War room | Mattermost setup, the bot, approving / modifying / investigating from chat, notification clocks, reports |
 | 7 · Evaluation | the purple-team run, the ATT&CK Navigator layer, interpreting the metrics |

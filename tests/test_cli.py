@@ -202,3 +202,75 @@ def test_kb_seal_and_verify(monkeypatch, tmp_path: Path) -> None:  # type: ignor
     get_settings.cache_clear()
     assert failed.exit_code == 1
     assert "changed since sealed: runbooks/a.md" in failed.output
+
+
+def test_respond_commands(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    _offline(monkeypatch, tmp_path)
+    listed = json.loads(
+        runner.invoke(app, ["incidents", "-f", "tests/fixtures/wazuh", "--json"]).output
+    )
+    target = next(i["id"] for i in listed if len(i["hosts"]) == 2)
+    base = ["-i", target, "-f", "tests/fixtures/wazuh"]
+
+    assert runner.invoke(app, ["respond", "status", *base]).exit_code == 1  # not started
+    missing = runner.invoke(app, ["respond", "run", "-i", "INC-nope", "-f", "tests/fixtures/wazuh"])
+    assert missing.exit_code == 1
+    assert "No incident INC-nope" in missing.output
+
+    # Start: the triage and the first checkpoint are shown; "x" is not an answer, "q" pauses.
+    started = runner.invoke(app, ["respond", "run", *base, "--by", "alice"], input="x\nq\n")
+    text = " ".join(started.output.split())
+    assert started.exit_code == 0, started.output
+    assert "Proposed response" in text
+    assert "block_ip → ip:192.0.2.66" in text
+    assert "Why a person must decide" in text
+    assert "Paused: run the same command to resume." in text
+
+    # A question, then an approval, from the prompt; the session resumes where it paused.
+    resumed = runner.invoke(
+        app,
+        ["respond", "run", *base, "--by", "alice"],
+        input="i\nDid it touch other hosts?\na\nok\nq\n",
+    )
+    text = " ".join(resumed.output.split())
+    assert resumed.exit_code == 0, resumed.output
+    assert "Q: Did it touch other hosts?" in text
+
+    # Answer whatever is still waiting without a prompt (here: reject it), until nothing is.
+    for _ in range(10):
+        answered = runner.invoke(
+            app, ["respond", "answer", "reject", *base, "--by", "bob", "--note", "not now"]
+        )
+        if answered.exit_code == 1:
+            break
+    assert "Nothing is waiting" in answered.output
+
+    status = runner.invoke(app, ["respond", "status", *base])
+    assert status.exit_code == 0
+    assert "executed" in status.output
+
+    # Dry run: the block is "executed" but carries no undo.
+    nothing = runner.invoke(app, ["respond", "rollback", "2", *base, "--by", "alice"])
+    assert nothing.exit_code == 1
+    assert "nothing to undo" in nothing.output
+
+    events = [e.event for e in audit_log(get_settings()).entries() if e.incident_id == target]
+    assert events[:2] == ["triage", "policy"]
+    assert "investigate" not in events  # questions are "decision" entries
+    assert events.count("execution") >= 1
+    assert audit_log(get_settings()).verify().ok
+    assert runner.invoke(app, ["case", "list"]).output.count(target[4:12]) >= 1
+
+
+def test_respond_needs_a_ready_executor(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    _offline(monkeypatch, tmp_path)
+    monkeypatch.setenv("SOCA_RESPONSE_EXECUTOR", "wazuh")
+    get_settings.cache_clear()
+    listed = json.loads(
+        runner.invoke(app, ["incidents", "-f", "tests/fixtures/wazuh", "--json"]).output
+    )
+    result = runner.invoke(
+        app, ["respond", "run", "-i", listed[0]["id"], "-f", "tests/fixtures/wazuh"]
+    )
+    assert result.exit_code == 1
+    assert "Executor not ready: SOCA_WAZUH_API_PASSWORD is not set" in result.output
