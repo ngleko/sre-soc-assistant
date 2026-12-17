@@ -167,6 +167,14 @@ class Settings(BaseSettings):
         "rules already found. Off: in the evaluations those variants were almost always wrong "
         "(T1560.002 next to T1560.001, T1053.007 next to T1053.003).",
     )
+    triage_investigate: bool = Field(
+        default=True,
+        description="Before the plan, let the model run read-only lookups on the incident's "
+        "entities (events elsewhere, logins, intelligence).",
+    )
+    investigation_max_calls: int = Field(
+        default=4, ge=0, le=10, description="Read-only lookups per incident."
+    )
     triage_dismiss_max_severity: Literal["low", "medium", "high", "critical"] = Field(
         default="medium",
         description="Highest rule-based severity the LLM may dismiss as a false positive. Above "

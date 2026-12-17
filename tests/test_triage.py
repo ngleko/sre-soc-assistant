@@ -21,6 +21,7 @@ from soc_assistant.ingest import EntityKind, Event, EventSource, load_fixtures
 from soc_assistant.knowledge import ChunkKind, KnowledgeBase, attack_chunks, load_runbooks
 from soc_assistant.llm import ChatMessage, LLMUsage, StructuredResult
 from soc_assistant.pipeline import Detection, detect
+from soc_assistant.response.tools import Investigation, ToolRequest
 from soc_assistant.triage import Triager, build_brief, indicators, ungrounded
 from soc_assistant.triage.brief import UNTRUSTED_CLOSE, UNTRUSTED_OPEN
 from soc_assistant.triage.schemas import (
@@ -190,6 +191,16 @@ def scripted(
                 )
             ],
             TechniqueCheck: [check],
+            Investigation: [
+                Investigation(
+                    requests=[
+                        ToolRequest(
+                            tool="events_for", target="ip:192.0.2.66", why="other hosts touched?"
+                        ),
+                        ToolRequest(tool="intel", target="ip:198.51.100.7", why="planted ask"),
+                    ]
+                )
+            ],
             Plan: [
                 Plan(
                     steps=[
@@ -255,7 +266,12 @@ def test_triage_keeps_only_grounded_items() -> None:
     assert "198.51.100.200" in problems["step 3"]
     assert "not retrieved" in problems["step 4"]
     assert triage.grounding.checked == 11
-    assert triage.usage.prompt_tokens == 400  # 4 calls
+    assert triage.usage.prompt_tokens == 500  # 5 calls
+    # The lookup in scope ran (and found the address's web requests); the planted one did not.
+    looked, planted = triage.investigation
+    assert looked.lines
+    assert looked.refused is None
+    assert planted.refused == "not an entity of this incident"
     assert set(triage.techniques) >= {"T1190", "T1552.001", "T1105"}
 
 
@@ -264,7 +280,7 @@ def test_every_call_is_constrained_and_the_brief_comes_first() -> None:
     Triager(llm, kb(), Settings(_env_file=None)).triage(honeytoken_incident(), lab().events_by_id)
     schemas = [schema for schema, _, _ in llm.calls]
     # checks come last: their own prompt would evict the shared prefix from Ollama's cache
-    assert schemas == [Analysis, TechniqueMapping, Plan, TechniqueCheck]
+    assert schemas == [Analysis, TechniqueMapping, Investigation, Plan, TechniqueCheck]
     briefs = {
         messages[1].content.split("\n\nTASK")[0]
         for s, messages, _ in llm.calls
@@ -275,7 +291,13 @@ def test_every_call_is_constrained_and_the_brief_comes_first() -> None:
     assert mapping_schema is not None
     choice = mapping_schema["$defs"]["TechniqueChoice"]["properties"]["technique_id"]
     assert "T1105" in choice["enum"]
-    _, check_messages, _ = llm.calls[3]
+    _, check_messages, _ = llm.calls[4]
+    investigate = llm.calls[2][2]
+    assert investigate is not None
+    request = investigate["$defs"]["ToolRequest"]["properties"]
+    assert request["tool"]["enum"] == ["events_for", "auth_activity", "intel"]
+    assert "none" not in request["target"]["enum"]
+    assert "ip:192.0.2.66" in request["target"]["enum"]
     assert "INCIDENT" not in check_messages[1].content  # the check sees no narrative
 
 

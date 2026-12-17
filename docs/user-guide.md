@@ -120,6 +120,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_SIMILAR_CASES` | `2` | Resolved past cases offered to the plan (0 = none) |
 | `SOCA_TRIAGE_VERIFY_TECHNIQUES` | `true` | Check each technique the LLM adds with a second, short call |
 | `SOCA_TRIAGE_OFFER_RULE_VARIANTS` | `false` | Also offer the LLM other sub-techniques of techniques the rules found (almost always wrong in the evaluations) |
+| `SOCA_TRIAGE_INVESTIGATE` | `true` | Before the plan, let the model run read-only lookups on the incident's entities ([response.md](response.md)) |
+| `SOCA_INVESTIGATION_MAX_CALLS` | `4` | Lookups per incident (0 to 10) |
 | `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` | `medium` | Highest rule severity the LLM may call a false positive; above it the answer becomes `undetermined` for an analyst |
 | `SOCA_AUDIT_KEY` | — | Key of the audit log's HMAC chain; keep it outside the repository and `.data` ([response.md](response.md)) |
 | `SOCA_RESPONSE_TWO_PERSON_TARGETS` | `[]` | JSON list of crown jewels: any change on them needs two different approvers ([response.md](response.md)) |

@@ -425,6 +425,17 @@ def _audit_triage(settings: Settings, incident: Incident, triage: Triage) -> Non
             f"{triage.grounding.checked}",
             "guardrail_notes": triage.guardrail_notes,
             "injection_warning": triage.injection_warning,
+            "investigation": [
+                {
+                    "tool": r.tool,
+                    "target": r.target,
+                    "refused": r.refused,
+                    "lines": len(r.lines),
+                    "outside_incident": r.outside_incident,
+                    "injected": r.injected,
+                }
+                for r in triage.investigation
+            ],
         },
     )
 
@@ -468,6 +479,20 @@ def _triage_tree(incident: Incident, triage: Triage) -> Tree:
                 Text.assemble(
                     f"{match.id} {match.title}  ",
                     (f"{match.score:.2f}: {'; '.join(match.reasons)}", "dim"),
+                )
+            )
+    if triage.investigation:
+        looked = tree.add(Text("Investigation (read-only lookups)", style="bold"))
+        for r in triage.investigation:
+            if r.refused:
+                looked.add(Text(f"{r.tool} {r.target}: refused, {r.refused}", style="yellow"))
+                continue
+            outside = f", {r.outside_incident} outside this incident" if r.outside_incident else ""
+            looked.add(
+                Text.assemble(
+                    f"{r.tool} {r.target}: {len(r.lines)} line(s){outside}  ",
+                    (r.why, "dim"),
+                    (" · addresses an AI" if r.injected else "", "red"),
                 )
             )
     plan = tree.add(Text("Proposed response (nothing is executed)", style="bold"))

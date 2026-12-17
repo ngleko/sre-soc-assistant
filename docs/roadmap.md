@@ -119,7 +119,8 @@ Plan, in this order ([response.md](response.md) documents each step as it lands)
 2. Hash-chained, append-only audit log, `socassist audit verify` ✅ (HMAC with `SOCA_AUDIT_KEY`,
    triages and case closures recorded).
 3. Read-only tools bound to the incident's scope, their output fenced and pseudonymised, with a
-   call budget; red team extended to injections in tool output.
+   call budget; red team extended to injections in tool output ✅ (one bounded round before the
+   plan; tool-output red team run as an experiment, a `tool_output` carrier in the corpus to come).
 4. LangGraph graph with a human checkpoint per action and a SQLite checkpointer.
 5. Executor: dry-run by default; Wazuh Active Response in the lab, `block_ip` first, with
    rollback.
@@ -128,7 +129,7 @@ Plan, in this order ([response.md](response.md) documents each step as it lands)
 7. ADR 0009 (LangGraph, checkpointing) and measurements: approvals per incident, time, red
    team on tools.
 
-Moved from phase 4: injection classifier on analyst input; tool output fenced as untrusted;
+Moved from phase 4: injection classifier on analyst input; tool output fenced as untrusted ✅;
 the executor tested as if the LLM were compromised.
 
 

@@ -67,6 +67,10 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- Read-only investigation tools (`response/tools.py`): before the plan, the model may ask up to
+  4 lookups (`events_for`, `auth_activity`, `intel`) on the incident's entities only; answers
+  are cleaned, fenced, pseudonymised and checked for injections, and shown, audited and usable
+  as plan evidence (`SOCA_TRIAGE_INVESTIGATE`, `SOCA_INVESTIGATION_MAX_CALLS`).
 - Hash-chained audit log (`.data/audit.jsonl`, `socassist audit show|verify|head`): every
   triage (model, prompt version, plan with the policy's decisions) and every case closure (who,
   `--by`), secrets masked; HMAC chain with `SOCA_AUDIT_KEY`.

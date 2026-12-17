@@ -112,7 +112,8 @@ output scan.
 | ① Analysis | summary, classification, ≤ 3 hypotheses, 4–8 behaviours in ATT&CK style | log-line aliases |
 | ② Mapping | techniques supported by the lines, with evidence and rationale (possibly none) | offered technique ids, aliases |
 | ②b Verification (per technique) | the sentence of the official description the lines match, yes/no | — |
-| ③ Plan | 4–8 steps: phase, concrete action, cited runbook section, evidence, risk | retrieved section ids, aliases |
+| ②c Investigation | ≤ 4 read-only lookups on the incident's entities, run by the code ([response.md](response.md#3-read-only-investigation-tools-responsetoolspy)) | tool names, the incident's entities |
+| ③ Plan | 4–8 steps: phase, action kind, target, concrete action, cited runbook section, evidence, risk; sees the lookups' answers | retrieved section ids, aliases, the incident's entities |
 
 * **Candidates for ②**: techniques linked to the retrieved runbook sections (at most a third of
   the offer), then, for each behaviour of ①, its best ATT&CK matches, taken in turns. Techniques
