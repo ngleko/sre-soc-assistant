@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `socassist watch`, the continuous mode ([ADR 0011](docs/adr/0011-continuous-watch.md)):
+  incremental reads of the indexer with a persisted cursor and an overlap for late documents; an
+  incident that grows keeps its id and thread (matched on shared events) and gets an update, and
+  a new triage when it gets worse; at most `SOCA_WATCH_MAX_TRIAGES_PER_HOUR` triages, most
+  severe first, at or above `SOCA_WATCH_MIN_SEVERITY`; failed-login noise and low incidents in
+  one background-noise thread per host; restarts and indexer outages survived; `--dry-run`,
+  `--once`, `--external-intel` (external intelligence off by default, each indicator asked once).
+  `chat serve` and `respond` find the incidents it triaged (`.data/watch/incidents/`).
+- `SOCA_TRUSTED_SOURCES`: networks that are ours without being internal (administrators' public
+  addresses): no attacker entity, never blocked, never sent to an intelligence service, but
+  still a separate actor, so an administrator's session no longer merges with a brute force.
 - Real response actions with the `wazuh` executor, each validated twice (executor and agent),
   confirmed by the agent's own report and undoable: `collect_evidence` (hashed triage archive),
   `block_ip`, `isolate_host` (keeps the path to the manager), `disable_account` (expiry, keys
@@ -256,6 +267,8 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- The audit log could fork its chain when two processes appended at once (`watch` and
+  `chat serve`): appends are now locked. The thread map is written atomically.
 - Recreating the Wazuh manager (a `lab/.env` change, an upgrade) turned the archived events
   off without a word: its image renders filebeat's configuration again. `lab/scripts/start-wazuh.sh`
   starts Wazuh and turns them back on; `bootstrap.sh` uses it.

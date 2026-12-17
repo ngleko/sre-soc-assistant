@@ -322,6 +322,8 @@ team's usual access (a VPN, or `make tunnel` over SSH: [user guide, section 5](u
 | `SOCA_RESPONSE_TWO_PERSON_TARGETS` | the crown jewels: any change on them needs two people |
 | `SOCA_RESPONSE_PROTECTED_TARGETS` | systems no step may ever act on (the SIEM, the jump hosts) |
 | `SOCA_INTERNAL_NETWORKS` | addresses that are never blocked and never sent to outside services |
+| `SOCA_TRUSTED_SOURCES` | your administrators' public addresses: not attackers, never blocked, never sent out |
+| `SOCA_WATCH_MIN_SEVERITY`, `SOCA_WATCH_MAX_TRIAGES_PER_HOUR` | what reaches the war room unattended, and how much model time it may take |
 | `SOCA_AUDIT_KEY` | the key of the audit chain's HMAC, kept outside the server and the repository |
 | `SOCA_APPROVAL_TIMEOUT_MIN` | after how long an unanswered checkpoint counts as a rejection |
 | `SOCA_NIS2_ENTITY` | whether the NIS2 clocks start |

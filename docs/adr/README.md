@@ -16,3 +16,4 @@ a later ADR supersedes it.
 | [0008](0008-any-openai-compatible-llm.md) | The chat model is the deployer's choice: Ollama or any OpenAI-compatible server | Accepted |
 | [0009](0009-langgraph-response-session.md) | Each response is a LangGraph session with one human checkpoint per action | Accepted |
 | [0010](0010-war-room-trust-boundaries.md) | The war room trusts Mattermost for identity, and nothing else | Accepted |
+| [0011](0011-continuous-watch.md) | `socassist watch`: incremental, incident-stable, budgeted, quiet about Internet noise | Accepted |

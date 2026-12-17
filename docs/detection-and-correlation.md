@@ -40,7 +40,7 @@ flowchart LR
 
 | Kind | Taken from | Not taken |
 |---|---|---|
-| `ip` | source IP of auth/web events, destination of proxy events | our own networks (`SOCA_INTERNAL_NETWORKS`) |
+| `ip` | source IP of auth/web events, destination of proxy events | our own networks (`SOCA_INTERNAL_NETWORKS`) and trusted sources (`SOCA_TRUSTED_SOURCES`) |
 | `user` | account logged into, sudo caller, cron owner | `root`, and **usernames tried in failed logins** (attacker input) |
 | `domain` | proxy destination | |
 | `hash` / `file` | FIM sha256 / host-qualified path | |
@@ -116,7 +116,10 @@ Two signals are linked when they:
   source addresses and share none, because that means **two different attackers**.
 
 Only addresses that **connected in** count as actors; addresses that were *contacted* (a C2
-server, an upload destination) do not. Links are transitive (union-find).
+server, an upload destination) do not. A trusted source (`SOCA_TRUSTED_SOURCES`, an
+administrator's public address) is no attacker entity, but it is still an actor of its own: on
+the first real server watched, an administrator's session and an Internet brute force a few
+minutes apart were merged into one incident until it was. Links are transitive (union-find).
 
 The distance between two signals is measured **between their time spans** and not between two
 instants. A beacon series lasting 20 minutes therefore links to the cron job that started it,

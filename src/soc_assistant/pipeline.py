@@ -14,6 +14,7 @@ from soc_assistant.detection import build_signals
 from soc_assistant.detection.signals import Signal
 from soc_assistant.ingest import Event
 from soc_assistant.intel.enrich import EnrichmentReport, enrich, providers_from_settings
+from soc_assistant.intel.providers import IntelProvider
 
 
 class Detection(BaseModel):
@@ -34,7 +35,9 @@ def detect(
     settings: Settings,
     feeds: Sequence[Path] = (),
     intel: bool = True,
+    providers: Sequence[IntelProvider] | None = None,
 ) -> Detection:
+    """``providers`` replaces the ones the settings name (socassist watch passes its cache)."""
     signals = build_signals(
         events,
         settings.min_alert_level,
@@ -50,7 +53,8 @@ def detect(
     if intel:
         if feeds:
             settings = settings.model_copy(update={"intel_feeds": [*settings.intel_feeds, *feeds]})
-        providers = providers_from_settings(settings)
+        if providers is None:
+            providers = providers_from_settings(settings)
         if providers:
             incidents, report = enrich(
                 incidents, providers, max_external=settings.intel_max_lookups

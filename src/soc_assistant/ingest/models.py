@@ -72,6 +72,9 @@ class Event(BaseModel):
     rule: Rule | None = None
 
     src_ip: str | None = None
+    # src_ip is in SOCA_TRUSTED_SOURCES: ours, so no attacker entity, but still a distinct actor
+    # (an administrator's session must not merge with a brute force on the same host).
+    trusted_src: bool = False
     dst_ip: str | None = None
     user: str | None = None  # account acted upon (ssh target, sudo caller...)
     domain: str | None = None

@@ -155,11 +155,17 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_RESPONSE_VERIFY_TIMEOUT_S` | `90` | Wait for every agent's confirmation alert |
 | `SOCA_WAZUH_VERIFY_TLS` | `true` | Turn TLS verification off (avoid; use the CA instead) |
 | `SOCA_INTERNAL_NETWORKS` | RFC 1918 + loopback | JSON list of our networks; addresses outside are "external" |
+| `SOCA_TRUSTED_SOURCES` | `[]` | JSON list of networks that are ours without being internal (administrators' public addresses, a bastion, a VPN exit): never an attacker, never blocked, never sent to an intelligence service, but still a person of their own for correlation |
 | `SOCA_MIN_ALERT_LEVEL` | `3` | Wazuh alerts below this level are ignored |
 | `SOCA_ENTITY_WINDOW_H` | `24` | Signals sharing an IP, account, domain or hash within this many hours are linked |
 | `SOCA_HOST_GAP_MIN` | `15` | Signals on one host closer than this are linked (0 = never), unless they come from different attackers |
 | `SOCA_HONEYTOKEN_USERS` | `["svc-backup"]` | JSON list of decoy accounts (lab default) |
 | `SOCA_HONEYTOKEN_FILES` | `[".backup.env"]` | JSON list of decoy file names (lab default) |
+| `SOCA_WATCH_INTERVAL_S` | `60` | `socassist watch`: seconds between two reads of the indexer |
+| `SOCA_WATCH_OVERLAP_S` | `120` | Each read starts this long before the previous one ended (late documents); duplicates are dropped |
+| `SOCA_WATCH_MIN_SEVERITY` | `medium` | Below this, an incident gets no triage and no thread: it is listed in the host's background-noise thread |
+| `SOCA_WATCH_MAX_TRIAGES_PER_HOUR` | `6` | Model triages per hour; the rest waits, most severe first |
+| `SOCA_WATCH_DIGEST_MIN` | `60` | Minutes between two summaries in a host's background-noise thread |
 | `SOCA_INTEL_FEEDS` | `[]` | JSON list of local CSV feeds, e.g. `["lab/intel/lab-feed.csv"]` |
 | `SOCA_VIRUSTOTAL_API_KEY` | *(none)* | Enables VirusTotal lookups of external IPs, domains, hashes |
 | `SOCA_ABUSEIPDB_API_KEY` | *(none)* | Enables AbuseIPDB lookups of external IPs |
@@ -536,6 +542,35 @@ Sign in as `alice`, `bob` or `carol` (a lead) with the password in `lab/mattermo
 the team decides with the buttons in the thread, and asks `@socassist …` there
 ([war-room.md](war-room.md)).
 
+### Continuous mode: `socassist watch`
+
+Instead of `chat post` by hand, let the assistant watch the indexer
+([ADR 0011](adr/0011-continuous-watch.md)):
+
+```bash
+uv run socassist watch --dry-run --once   # one cycle on the live indexer: what it would do, nothing changed
+uv run socassist chat serve               # terminal 1: buttons and questions
+uv run socassist watch                    # terminal 2: Ctrl-C or SIGTERM stops it; it resumes where it stopped
+```
+
+Every `SOCA_WATCH_INTERVAL_S` it reads what arrived, correlates the last `SOCA_ENTITY_WINDOW_H`
+hours again, and then:
+
+* a **new incident** at or above `SOCA_WATCH_MIN_SEVERITY` is triaged and gets its thread (at most
+  `SOCA_WATCH_MAX_TRIAGES_PER_HOUR`; the rest waits, most severe first);
+* an incident that **grows** keeps its id: its thread gets an update (new signals, severity), and a
+  new triage when it gets worse or gains an ATT&CK technique. The response in progress stays on
+  what was approved;
+* **failed logins only** (what any server on the Internet receives all day) and incidents below
+  the threshold go to one **background-noise** thread per host, summarised every
+  `SOCA_WATCH_DIGEST_MIN` minutes. One success, or anything else from the same address, and the
+  incident leaves the noise for its own thread.
+
+State lives in `.data/watch/` (cursor, tracked incidents, triaged snapshots that `chat serve`
+reads). External intelligence services are not asked unless you add `--external-intel`, and
+then each indicator only once per run. List your administrators' public addresses in
+`SOCA_TRUSTED_SOURCES`, or their own sessions become incidents.
+
 ## 12. Troubleshooting
 
 | Symptom | Likely cause | Fix |
@@ -585,4 +620,5 @@ the team decides with the buttons in the thread, and asks `@socassist …` there
 | 4 · Guardrails | ✅ red-team corpus and `make redteam` (section 7, [evals/redteam/](../evals/redteam/README.md)); output guardrails ([llm-triage.md](llm-triage.md)) |
 | 5 · Agent & HITL | ✅ responding from the CLI, the audit log (section 6, [response.md](response.md)), [ADR 0009](adr/0009-langgraph-response-session.md), `make eval-response` |
 | 6 · War room | ✅ Mattermost setup, the bot, deciding and asking in the thread, regulatory clocks, the report, `make eval-chat` (section 11, [war-room.md](war-room.md), [ADR 0010](adr/0010-war-room-trust-boundaries.md)) |
+| 7 · Continuous operation | ✅ `socassist watch` (section 11, [ADR 0011](adr/0011-continuous-watch.md)), a remote agent for real logs ([lab/README.md](../lab/README.md#a-remote-agent-real-logs)) |
 | 7 · Evaluation | the purple-team run, the ATT&CK Navigator layer, interpreting the metrics |

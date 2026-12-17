@@ -191,11 +191,13 @@ chain, false positives included.
    ([detection-and-correlation.md](detection-and-correlation.md#1-ingestion-and-normalisation-ingest)).
 2. Least privilege on the SIEM ✅: socassist reads with `socassist-reader`, allowed to read the two
    event indices only (`make wazuh-reader`); reading as `admin` is reported.
-3. Real log sources: an agent on a workstation in daily use (normal activity, false positives) and
-   on an Internet-facing server (real attacks), observe-only (no automatic response there).
-4. Continuous mode, `socassist watch`: poll the indexer incrementally (a persisted cursor),
-   recognise an incident that grows instead of opening a new one, triage new incidents and open
-   their thread, survive restarts and indexer outages.
+3. Real log sources: an Internet-facing server ✅ (observe-only, over a VPN, enrolment port
+   never published: [lab/README.md](../lab/README.md#a-remote-agent-real-logs)); a workstation
+   in daily use (normal activity, false positives) still to add.
+4. Continuous mode, `socassist watch` ✅ ([ADR 0011](adr/0011-continuous-watch.md)): incremental
+   reads (persisted cursor, overlap), an incident that grows keeps its id and thread, triage
+   within an hourly budget, Internet background noise in one thread per host, trusted sources,
+   restarts and indexer outages survived.
 5. Purple-team evaluation: run every scenario automatically and measure detection, triage
    accuracy, ATT&CK mapping, plan safety, time to triage, tokens and estimated energy; replay
    benign activity to measure **false positives**; compare rules only, model, model and

@@ -1,9 +1,17 @@
-"""Which Mattermost thread holds which incident (``.data/chat-threads.json``)."""
+"""Which Mattermost thread holds which incident (``.data/chat-threads.json``).
+
+``socassist watch`` and ``chat serve`` share the file: writes are locked and atomic.
+"""
 
 from __future__ import annotations
 
+import fcntl
 import json
+import os
 from pathlib import Path
+
+# Threads keyed by this prefix and a host summarise background noise: they hold no incident.
+NOISE_PREFIX = "noise:"
 
 
 class Threads:
@@ -25,6 +33,10 @@ class Threads:
         return next((i for i, r in self._all().items() if r == root_id), None)
 
     def set(self, incident_id: str, root_id: str) -> None:
-        threads = self._all() | {incident_id: root_id}
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        self.path.write_text(json.dumps(threads, indent=2, sort_keys=True) + "\n")
+        with self.path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            threads = self._all() | {incident_id: root_id}
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(threads, indent=2, sort_keys=True) + "\n")
+            os.replace(tmp, self.path)

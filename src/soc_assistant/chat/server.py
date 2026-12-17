@@ -33,7 +33,7 @@ from soc_assistant.chat.cards import indicators, reply_text, safe
 from soc_assistant.chat.clocks import clocks_props, clocks_text, reminder_text
 from soc_assistant.chat.clocks import version as clock_version
 from soc_assistant.chat.mattermost import ChatError, Mattermost
-from soc_assistant.chat.threads import Threads
+from soc_assistant.chat.threads import NOISE_PREFIX, Threads
 from soc_assistant.config import Settings
 from soc_assistant.response.audit import AuditEntry
 from soc_assistant.response.compliance import EVENT, REMINDER, obligations, reminders_due
@@ -232,8 +232,8 @@ class WarRoom:
     def ask(self, incident_id: str, user_id: str, question: str) -> None:
         """A question addressed to the bot in the thread: a cited answer, in the thread."""
         root = self.threads.get(incident_id)
-        if root is None:
-            return
+        if root is None or incident_id.startswith(NOISE_PREFIX):
+            return  # a background-noise thread holds no incident to answer about
         user = self.chat.username(user_id)
         channel = self.chat.channel_id()
         limit = self.settings.chat_question_max_chars

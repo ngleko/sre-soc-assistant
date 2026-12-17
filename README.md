@@ -284,6 +284,11 @@ uv run socassist chat post -i <incident>  # in another terminal: open an inciden
 
 Without the lab, add `-f tests/fixtures/wazuh` to `serve` and `post`.
 
+**Continuous mode.** `uv run socassist watch` replaces `chat post`: it reads the indexer every
+minute, triages new incidents within an hourly budget, updates the thread of an incident that
+grows, and keeps Internet background noise (failed logins) in one thread per host
+([ADR 0011](docs/adr/0011-continuous-watch.md)). Try it first with `--dry-run --once`.
+
 **The executor: containment for real.** By default approved actions are only recorded
 (`dry_run`). With the `wazuh` executor, approved steps really run on the incident's agents
 through Wazuh Active Response: evidence collection, address block, host isolation, account

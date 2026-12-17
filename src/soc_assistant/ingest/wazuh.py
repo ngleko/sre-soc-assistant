@@ -85,18 +85,33 @@ class IngestError(RuntimeError):
 class Normaliser:
     """Turn raw Wazuh documents into :class:`Event` objects."""
 
-    def __init__(self, internal_networks: Sequence[str], max_line_chars: int = 4_096) -> None:
+    def __init__(
+        self,
+        internal_networks: Sequence[str],
+        max_line_chars: int = 4_096,
+        trusted_networks: Sequence[str] = (),
+    ) -> None:
         self._max_line = max_line_chars
         self._internal = [ipaddress.ip_network(n) for n in internal_networks]
+        self._trusted = [ipaddress.ip_network(n, strict=False) for n in trusted_networks]
 
-    def is_external(self, value: str | None) -> bool:
+    @staticmethod
+    def _within(value: str | None, networks: Sequence[Any]) -> bool | None:
+        """None when ``value`` is not an address."""
         if not value:
-            return False
+            return None
         try:
             ip = ipaddress.ip_address(value)
         except ValueError:
-            return False
-        return not any(ip in net for net in self._internal)
+            return None
+        return any(ip in net for net in networks)
+
+    def is_trusted(self, value: str | None) -> bool:
+        return bool(self._within(value, self._trusted))
+
+    def is_external(self, value: str | None) -> bool:
+        inside = self._within(value, [*self._internal, *self._trusted])
+        return inside is False
 
     def normalise(self, doc: dict[str, Any]) -> Event:
         agent = doc.get("agent") or {}
@@ -139,6 +154,8 @@ class Normaliser:
                 fields["command"] = _match(_SUDO_COMMAND, message)
 
         event_id = _stable_id(host, location, doc["timestamp"], message, syscheck)
+        if self.is_trusted(fields.get("src_ip")):
+            fields["trusted_src"] = True
         clean = {k: v for k, v in fields.items() if v not in (None, "")}
         return Event(
             id=event_id,
@@ -193,7 +210,9 @@ def load_fixtures(directory: Path, settings: Settings) -> list[Event]:
     paths = sorted(directory.glob("*.jsonl"))
     if not paths:
         raise IngestError(f"no *.jsonl recordings in {directory}")
-    normaliser = Normaliser(settings.internal_networks, settings.ingest_max_line_chars)
+    normaliser = Normaliser(
+        settings.internal_networks, settings.ingest_max_line_chars, settings.trusted_sources
+    )
     return merge(normaliser.normalise(doc) for doc in read_jsonl(paths) if _relevant(doc))
 
 
@@ -293,7 +312,9 @@ class WazuhIndexer:
         """Alerts, then archived events, within ``SOCA_INGEST_MAX_EVENTS``; see :attr:`report`."""
         cap = self._settings.ingest_max_events
         normaliser = Normaliser(
-            self._settings.internal_networks, self._settings.ingest_max_line_chars
+            self._settings.internal_networks,
+            self._settings.ingest_max_line_chars,
+            self._settings.trusted_sources,
         )
         alerts = self.search("wazuh-alerts-*", since, until, limit=cap + 1)
         truncated = len(alerts) > cap

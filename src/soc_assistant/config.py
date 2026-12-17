@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import os
 from functools import lru_cache
 from pathlib import Path
@@ -123,6 +124,25 @@ class Settings(BaseSettings):
         default=["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "127.0.0.0/8", "::1/128"],
         description="Addresses inside these networks are ours: never treated as attackers.",
     )
+    trusted_sources: list[str] = Field(
+        default_factory=list,
+        description="Networks that are ours without being internal (administrators' public "
+        "addresses, a bastion, a VPN exit): never an attacker, never sent to an external "
+        "intelligence service. JSON list of addresses or networks.",
+    )
+
+    @field_validator("trusted_sources")
+    @classmethod
+    def _networks(cls, value: list[str]) -> list[str]:
+        for network in value:
+            ipaddress.ip_network(network, strict=False)  # ValueError: refused at start-up
+        return value
+
+    @property
+    def own_networks(self) -> list[str]:
+        """Internal networks and trusted sources: addresses never treated as attackers."""
+        return [*self.internal_networks, *self.trusted_sources]
+
     min_alert_level: int = Field(
         default=3, ge=0, le=15, description="Wazuh alerts below this level are not signals."
     )
@@ -295,6 +315,32 @@ class Settings(BaseSettings):
         default_factory=list,
         description="Crown jewels: any change on these hosts, addresses or accounts needs two "
         "different approvers. JSON list, values or kind:value.",
+    )
+
+    # --- Continuous mode (socassist watch) -------------------------------------------------
+    watch_interval_s: float = Field(
+        default=60.0, ge=5, description="Seconds between two reads of the indexer."
+    )
+    watch_overlap_s: float = Field(
+        default=120.0,
+        ge=0,
+        description="Each read starts this long before the previous one ended: documents "
+        "indexed late are not missed (duplicates are dropped by event id).",
+    )
+    watch_min_severity: Literal["low", "medium", "high", "critical"] = Field(
+        default="medium",
+        description="Incidents below this severity get no triage and no thread of their own: "
+        "they are counted in the host's background-noise thread.",
+    )
+    watch_max_triages_per_hour: int = Field(
+        default=6,
+        ge=0,
+        description="Model triages per hour at most; the rest waits, most severe first.",
+    )
+    watch_digest_min: float = Field(
+        default=60.0,
+        gt=0,
+        description="Minutes between two summaries in a host's background-noise thread.",
     )
 
     audit_key: SecretStr | None = Field(

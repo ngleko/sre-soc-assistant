@@ -93,8 +93,11 @@ def _decide(
     if problem := guardrails.step_problem(step, incident, settings.response_protected_targets):
         return "deny", [problem]
     action = guardrails.ACTIONS[step.kind]
-    if step.kind == "block_ip" and _internal(step.target, settings.internal_networks):
-        return "deny", [f"{step.target} is inside SOCA_INTERNAL_NETWORKS: blocking it cuts us off"]
+    if step.kind == "block_ip" and _internal(step.target, settings.own_networks):
+        return "deny", [
+            f"{step.target} is inside SOCA_INTERNAL_NETWORKS or SOCA_TRUSTED_SOURCES: "
+            "blocking it cuts us off"
+        ]
     if action.destructive and (missing := sorted(_hosts_of(step, incident) - preserved)):
         return "deny", [
             f"{step.kind} destroys evidence: preserve it on {', '.join(missing)} first "

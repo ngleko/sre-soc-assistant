@@ -195,6 +195,16 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
             f"socassist chat serve {F}",
         )
     ],
+    "watch": [
+        (
+            "See what one cycle on the live indexer would post and triage, changing nothing.",
+            "socassist watch \\-\\-dry\\-run \\-\\-once",
+        ),
+        (
+            "Watch continuously, beside socassist chat serve (Ctrl-C or SIGTERM to stop).",
+            "socassist watch",
+        ),
+    ],
 }
 
 _KINDS = {

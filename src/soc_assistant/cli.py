@@ -24,15 +24,18 @@ from soc_assistant import __version__
 from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
+from soc_assistant.chat.cards import growth_text, indicators, merged_text, noise_text
 from soc_assistant.chat.listener import Listener
 from soc_assistant.chat.redteam import run_chat_redteam
 from soc_assistant.chat.server import WarRoom, create_app, post_clocks, post_next
+from soc_assistant.chat.threads import NOISE_PREFIX
 from soc_assistant.config import Settings, get_settings, locate
 from soc_assistant.correlation import Incident
 from soc_assistant.detection.injection import SIGNAL_NAME as INJECTION_SIGNAL
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
 from soc_assistant.ingest import EntityKind, Event, IngestError, WazuhIndexer, load_fixtures
 from soc_assistant.intel import defang
+from soc_assistant.intel.enrich import providers_from_settings
 from soc_assistant.knowledge import ChunkKind, integrity, knowledge_base
 from soc_assistant.llm import ChatClient, ChatMessage, LLMError, OllamaClient, chat_client
 from soc_assistant.logging import configure_logging
@@ -46,6 +49,7 @@ from soc_assistant.response.executor import ExecutorError, executor_for
 from soc_assistant.response.measure import run_sessions, run_tool_injection
 from soc_assistant.response.session import ResponseSession, Review, record_triage
 from soc_assistant.triage import Triage, Triager
+from soc_assistant.watch import IntelCache, StateStore, Watcher, read_snapshot, write_snapshot
 
 app = typer.Typer(no_args_is_help=True)
 kb_app = typer.Typer(help="Knowledge base: runbooks + ATT&CK, hybrid retrieval.")
@@ -1070,8 +1074,9 @@ _STATUS_STYLE = {
 
 
 @contextmanager
-def _sessions(settings: Settings, result: Detection) -> Iterator[Any]:
-    """Opens the response session of any incident of ``result`` (model, KB, executor ready)."""
+def _sessions(settings: Settings, result: Detection | None) -> Iterator[Any]:
+    """Opens the response session of any incident of ``result``, or one ``socassist watch``
+    triaged (its snapshot wins: it is what the analyst saw). Model, KB and executor ready."""
     try:
         executor = executor_for(settings)
     except ExecutorError as exc:
@@ -1083,11 +1088,15 @@ def _sessions(settings: Settings, result: Detection) -> Iterator[Any]:
 
         @contextmanager
         def open_session(incident_id: str) -> Iterator[ResponseSession]:
-            incident = next((i for i in result.incidents if i.id == incident_id), None)
-            if incident is None:
+            found = read_snapshot(settings.data_dir, incident_id)
+            if found is None and result is not None:
+                incident = next((i for i in result.incidents if i.id == incident_id), None)
+                found = (incident, result.events_by_id) if incident else None
+            if found is None:
                 raise KeyError(incident_id)
+            incident, events = found
             with ResponseSession(
-                settings, incident, result.events_by_id, triager, audit_log(settings), executor
+                settings, incident, events, triager, audit_log(settings), executor
             ) as session:
                 yield session
 
@@ -1340,23 +1349,14 @@ def chat_post(
         ):
             with err.status(f"Triaging {incident} with {settings.llm_model}…"):
                 session.start()
-            tri = _open_case(settings, session)
             if root := threads.get(incident):
                 console.print(f"{incident} already has its thread: {chat.permalink(root)}")
                 return
-            card = triage_card(
-                session.incident, tri, session.state()["actions"], settings.llm_model
-            )
-            post = chat.post(chat.channel_id(), card)
-            threads.set(incident, post["id"])
-            audit_log(settings).append("assistant", "chat.thread", incident, {"post": post["id"]})
-            console.print(f"Posted: {chat.permalink(post['id'])}")
+            post_id = _open_thread(settings, chat, threads, session)
+            console.print(f"Posted: {chat.permalink(post_id)}")
             if settings.chat_action_key is None:
                 console.print("[yellow]No SOCA_CHAT_ACTION_KEY: the thread has no buttons.[/]")
                 return
-            signer = Signer(settings.chat_action_key.get_secret_value())
-            post_clocks(settings, chat, threads, signer, session, datetime.now(UTC))
-            post_next(settings, chat, threads, signer, session)
             console.print(
                 "Regulatory clocks and first checkpoint posted: answer them in the thread "
                 "(socassist chat serve)."
@@ -1364,6 +1364,26 @@ def chat_post(
     except ChatError as exc:
         console.print(Text(f"War room not ready: {exc}", style="red"))
         raise typer.Exit(1) from exc
+
+
+def _open_thread(
+    settings: Settings, chat: Mattermost, threads: Threads, session: ResponseSession
+) -> str:
+    """The incident's thread: triage card, then (with an action key) clocks and checkpoint.
+    The session must have started. Returns the root post's id; an existing thread is kept."""
+    incident = session.incident.id
+    tri = _open_case(settings, session)
+    if root := threads.get(incident):
+        return root
+    card = triage_card(session.incident, tri, session.state()["actions"], settings.llm_model)
+    post = chat.post(chat.channel_id(), card)
+    threads.set(incident, post["id"])
+    audit_log(settings).append("assistant", "chat.thread", incident, {"post": post["id"]})
+    if settings.chat_action_key is not None:
+        signer = Signer(settings.chat_action_key.get_secret_value())
+        post_clocks(settings, chat, threads, signer, session, datetime.now(UTC))
+        post_next(settings, chat, threads, signer, session)
+    return str(post["id"])
 
 
 @chat_app.command("serve")
@@ -1477,3 +1497,216 @@ def report(
         entry["posted"] = True
         console.print("Attached to the incident's thread.")
     log.append(getpass.getuser(), REPORT_EVENT, incident, entry)
+
+
+# --- socassist watch (ADR 0011) ------------------------------------------------------------------
+
+
+class _ConsoleSink:
+    """--dry-run: say what the war room would get; post nothing, triage nothing."""
+
+    def triage(self, incident: Incident, events: Any) -> None:
+        console.print(
+            Text(f"would triage and open a thread: {incident.id} {incident.severity} ")
+            + Text(", ".join(incident.hosts) + " · " + ", ".join(incident.techniques))
+        )
+
+    def retriage(self, incident: Incident, events: Any) -> None:
+        console.print(Text(f"would triage again (grew): {incident.id} {incident.severity}"))
+
+    def grown(self, growth: Any, incident: Incident | None) -> None:
+        console.print(
+            Text(
+                f"{growth.id} grew: {growth.new_events} event(s), "
+                f"{growth.severity_from} -> {growth.severity_to}; "
+                + "; ".join(growth.new_signals[:3])
+            )
+        )
+
+    def merged(self, absorbed: str, kept: str) -> None:
+        console.print(Text(f"{absorbed} merged into {kept}"))
+
+    def noise(self, host: str, tally: Any, since: datetime | None) -> None:
+        top = sorted(tally.sources.items(), key=lambda kv: -kv[1])[:5]
+        console.print(
+            Text(
+                f"background noise on {host}: {tally.events} failed authentication(s) from "
+                f"{len(tally.sources)} address(es) {top}; {len(tally.below)} incident(s) below "
+                "the severity threshold"
+            )
+        )
+
+
+class _WarRoomSink:
+    """The war room: one thread per incident, one background-noise thread per host."""
+
+    def __init__(
+        self, settings: Settings, chat: Mattermost, threads: Threads, open_session: Any
+    ) -> None:
+        self.settings, self.chat, self.threads = settings, chat, threads
+        self.open_session = open_session
+
+    def _reply(self, incident_id: str, text: str) -> None:
+        if root := self.threads.get(incident_id):
+            self.chat.post(self.chat.channel_id(), text, root_id=root)
+
+    def triage(self, incident: Incident, events: Any) -> None:
+        write_snapshot(self.settings.data_dir, incident, events)
+        with self.open_session(incident.id) as session:
+            session.start()
+            post_id = _open_thread(self.settings, self.chat, self.threads, session)
+        err.print(f"{incident.id}: {self.chat.permalink(post_id)}")
+
+    def retriage(self, incident: Incident, events: Any) -> None:
+        if self.threads.get(incident.id) is None:
+            return
+        with self.open_session(incident.id) as session:
+            tri = session.triager.triage(incident, events)
+        card = triage_card(incident, tri, [], self.settings.llm_model)
+        note = (
+            "**New triage after growth.** The response in progress is unchanged: it stays on "
+            "the first triage and what was approved. Start a new response with "
+            "`socassist respond run` if this one changes the plan.\n\n"
+        )
+        self._reply(incident.id, note + card)
+        record_triage(audit_log(self.settings), incident, tri, self.settings)
+
+    def grown(self, growth: Any, incident: Incident | None) -> None:
+        iocs = indicators(incident) if incident else []
+        text = growth_text(
+            growth.id,
+            growth.new_events,
+            growth.new_signals,
+            growth.severity_from,
+            growth.severity_to,
+            iocs,
+        )
+        self._reply(growth.id, text)
+
+    def merged(self, absorbed: str, kept: str) -> None:
+        for incident_id in (absorbed, kept):
+            self._reply(incident_id, merged_text(absorbed, kept))
+
+    def noise(self, host: str, tally: Any, since: datetime | None) -> None:
+        key = f"{NOISE_PREFIX}{host}"
+        text = noise_text(
+            host,
+            tally.events,
+            tally.sources,
+            tally.below,
+            f"{since:%Y-%m-%d %H:%M} UTC" if since else "the watch started",
+        )
+        if root := self.threads.get(key):
+            self.chat.post(self.chat.channel_id(), text, root_id=root)
+        else:
+            post = self.chat.post(self.chat.channel_id(), text)
+            self.threads.set(key, post["id"])
+
+
+def _indexer_fetch(settings: Settings) -> Any:
+    def fetch(since: datetime, until: datetime) -> list[Event]:
+        with WazuhIndexer(settings) as indexer:
+            events = indexer.fetch(since.isoformat(), until.isoformat())
+        for warning in indexer.report.warnings():
+            logging.getLogger(__name__).warning("indexer: %s", warning)
+        return events
+
+    return fetch
+
+
+@app.command()
+def watch(
+    once: Annotated[bool, typer.Option("--once", help="Run one cycle and stop (tests, cron).")] = (
+        False
+    ),
+    dry_run: Annotated[
+        bool,
+        typer.Option(
+            "--dry-run",
+            help="Print what the war room would get: post nothing, triage nothing, keep no state.",
+        ),
+    ] = False,
+    external_intel: Annotated[
+        bool,
+        typer.Option(
+            "--external-intel",
+            help="Also ask the external intelligence services configured (each indicator once "
+            "per run). Without it, local feeds only.",
+        ),
+    ] = False,
+) -> None:
+    """Watch the indexer: new incidents get a triage and a thread, grown ones an update (ADR 0011).
+
+    Reads every SOCA_WATCH_INTERVAL_S, correlates the last SOCA_ENTITY_WINDOW_H, triages at most
+    SOCA_WATCH_MAX_TRIAGES_PER_HOUR incidents at or above SOCA_WATCH_MIN_SEVERITY, and groups
+    failed-authentication noise in one thread per host. Stops on Ctrl-C or SIGTERM; resumes
+    where it stopped. Run socassist chat serve beside it for the buttons and questions.
+    """
+    import signal
+
+    settings = get_settings()
+    log = logging.getLogger("soc_assistant.watch")
+    feeds = providers_from_settings(settings)
+    if not external_intel:
+        feeds = [p for p in feeds if not p.external]
+    cache = IntelCache(feeds)
+
+    def correlate(events: list[Event]) -> Detection:
+        return detect(events, settings, providers=cache.providers())
+
+    stop = threading.Event()
+    if threading.current_thread() is threading.main_thread():
+        for sig in (signal.SIGINT, signal.SIGTERM):
+            signal.signal(sig, lambda *_: stop.set())
+
+    def loop(sink: Any) -> None:
+        watcher = Watcher(
+            settings,
+            StateStore(settings.data_dir / "watch"),
+            _indexer_fetch(settings),
+            correlate,
+            sink,
+            persist=not dry_run,
+        )
+        failing = 0
+        while not stop.is_set():
+            delay = settings.watch_interval_s
+            try:
+                report = watcher.cycle()
+                failing = 0
+                line = (
+                    f"read {report.read} · window {report.window} · incidents {report.incidents}"
+                    f" · new {report.new} · grown {report.grown} · merged {report.merged}"
+                    f" · triaged {report.triaged} · queued {report.queued}"
+                    f" · digests {report.digests}"
+                )
+                err.print(Text(f"{datetime.now(UTC):%H:%M:%S} {line}"))
+                for problem in report.errors:
+                    err.print(Text(f"  {problem}", style="yellow"))
+                busy = report.new + report.grown + report.merged + report.triaged + report.digests
+                if not dry_run and (busy or report.errors):
+                    audit_log(settings).append(
+                        "assistant", "watch.cycle", None, report.model_dump()
+                    )
+            except IngestError as exc:
+                failing += 1
+                delay = min(settings.watch_interval_s * 2**failing, 600)
+                err.print(Text(f"Indexer unreachable ({exc}); retry in {delay:.0f} s", "yellow"))
+            except Exception:  # unattended: a bug in one cycle must not stop the watch
+                failing += 1
+                delay = min(settings.watch_interval_s * 2**failing, 600)
+                log.exception("watch cycle failed; retry in %.0f s", delay)
+            if once:
+                return
+            stop.wait(delay)
+
+    if dry_run:
+        loop(_ConsoleSink())
+        return
+    try:
+        with Mattermost(settings) as chat, _sessions(settings, None) as open_session:
+            chat.channel_id()  # fail now, not at the first incident
+            loop(_WarRoomSink(settings, chat, _threads(settings), open_session))
+    except ChatError as exc:
+        console.print(Text(f"War room not ready: {exc}", style="red"))
+        raise typer.Exit(1) from exc

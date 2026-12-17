@@ -17,10 +17,12 @@ copied into reports.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import hmac
 import json
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
+from contextlib import contextmanager
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -84,7 +86,25 @@ class AuditLog:
         lines = self.path.read_text(encoding="utf-8").splitlines()
         return [AuditEntry.model_validate_json(line) for line in lines if line.strip()]
 
+    @contextmanager
+    def _locked(self) -> Iterator[None]:
+        """One writer at a time, across processes (socassist watch and chat serve both append):
+        two appends reading the same last entry would fork the chain."""
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        with self.path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            try:
+                yield
+            finally:
+                fcntl.flock(lock, fcntl.LOCK_UN)
+
     def append(
+        self, actor: str, event: str, incident_id: str | None, data: dict[str, Any]
+    ) -> AuditEntry:
+        with self._locked():
+            return self._append(actor, event, incident_id, data)
+
+    def _append(
         self, actor: str, event: str, incident_id: str | None, data: dict[str, Any]
     ) -> AuditEntry:
         existing = self.entries()
@@ -99,7 +119,6 @@ class AuditLog:
             "prev": last.hash if last else GENESIS,
         }
         entry = AuditEntry(**body, hash=self._digest(body))
-        self.path.parent.mkdir(parents=True, exist_ok=True)
         with self.path.open("a", encoding="utf-8") as f:
             f.write(entry.model_dump_json() + "\n")
         return entry

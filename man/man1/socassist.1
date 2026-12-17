@@ -697,6 +697,37 @@ Print the version (same as socassist \-\-version).
 socassist version
 .EE
 .RE
+.SS watch
+\fBsocassist watch\fR [OPTIONS]
+.PP
+Watch the indexer: new incidents get a triage and a thread, grown ones an update (ADR 0011).
+.RS
+.TP
+\fB\-\-once\fR
+Run one cycle and stop (tests, cron).
+.TP
+\fB\-\-dry\-run\fR
+Print what the war room would get: post nothing, triage nothing, keep no state.
+.TP
+\fB\-\-external\-intel\fR
+Also ask the external intelligence services configured (each indicator once per run). Without it, local feeds only.
+.RE
+.PP
+\fIExamples\fR
+.PP
+See what one cycle on the live indexer would post and triage, changing nothing.
+.RS
+.EX
+socassist watch \-\-dry\-run \-\-once
+.EE
+.RE
+.PP
+Watch continuously, beside socassist chat serve (Ctrl\-C or SIGTERM to stop).
+.RS
+.EX
+socassist watch
+.EE
+.RE
 .SH MAKE TARGETS
 From the repository folder: make <target>. make help lists them.
 .TP

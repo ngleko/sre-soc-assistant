@@ -135,3 +135,64 @@ def reply_text(reply: Reply, asker: str, events: Mapping[str, Event], iocs: Sequ
         lines += ["", f"Lookups: {done}"]
     lines += [f"⚠️ {safe(note, iocs, 200)}" for note in reply.notes]
     return "\n".join(lines)
+
+
+# --- socassist watch (ADR 0011): deterministic posts, no model -----------------------------------
+
+GROWTH_LINES = 8
+
+
+def growth_text(
+    incident_id: str,
+    new_events: int,
+    new_signals: Sequence[str],
+    severity_from: str,
+    severity_to: str,
+    iocs: Sequence[str],
+) -> str:
+    """A reply in an incident's thread: what correlation added since the triage."""
+    lines = [f"**Update**: {new_events} new event(s) linked to {incident_id}."]
+    if severity_to != severity_from:
+        icon = SEVERITY_ICON.get(severity_to, "⚪")
+        lines.append(f"{icon} Severity {severity_from} → **{severity_to}**.")
+    for signal in new_signals[:GROWTH_LINES]:
+        lines.append(f"* {safe(signal, iocs, 240)}")
+    if len(new_signals) > GROWTH_LINES:
+        lines.append(f"* … and {len(new_signals) - GROWTH_LINES} more")
+    lines.append(
+        "_The response in progress is unchanged: it stays on what was triaged and approved._"
+    )
+    return "\n".join(lines)
+
+
+def merged_text(absorbed: str, kept: str) -> str:
+    return (
+        f"**Linked**: {absorbed} and {kept} share an attacker, an account or a host and are one "
+        f"incident from now on. Updates go to {kept}'s thread."
+    )
+
+
+def noise_text(
+    host: str,
+    events: int,
+    sources: Mapping[str, int],
+    below: Sequence[str],
+    since: str,
+) -> str:
+    """The periodic summary of a host's background-noise thread."""
+    top = sorted(sources.items(), key=lambda kv: (-kv[1], kv[0]))[:10]
+    iocs = list(sources)
+    lines = [f"**Background noise on {safe(host, (), 80)}** since {since}"]
+    if events:
+        lines.append(
+            f"{events} failed authentication event(s) from {len(sources)} address(es): no "
+            "success, nothing else from them. A success or any other activity from one of "
+            "them opens a real incident."
+        )
+        lines += [f"* {safe(ip, iocs, 60)}: {count}" for ip, count in top]
+        if len(sources) > len(top):
+            lines.append(f"* … and {len(sources) - len(top)} more")
+    if below:
+        lines.append(f"{len(below)} incident(s) below SOCA_WATCH_MIN_SEVERITY, not triaged:")
+        lines += [f"* {safe(line, iocs, 240)}" for line in below[:GROWTH_LINES]]
+    return "\n".join(lines)

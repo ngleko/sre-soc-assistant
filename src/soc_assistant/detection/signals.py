@@ -52,7 +52,8 @@ class Signal(BaseModel):
     entities: frozenset[Entity] = frozenset()
     source_ips: frozenset[str] = Field(
         default=frozenset(),
-        description="External addresses that *connected in* (actors), not destinations contacted",
+        description="External or trusted addresses that *connected in* (actors), not "
+        "destinations contacted",
     )
     event_ids: tuple[str, ...]
     count: int = Field(default=1, ge=1, description="Events aggregated into this signal")
@@ -93,7 +94,8 @@ def _signal(
         source_ips=frozenset(
             e.src_ip
             for e in events
-            if e.src_ip and Entity(kind=EntityKind.IP, value=e.src_ip) in e.entities
+            if e.src_ip
+            and (e.trusted_src or Entity(kind=EntityKind.IP, value=e.src_ip) in e.entities)
         ),
         event_ids=ids,
         count=count,
