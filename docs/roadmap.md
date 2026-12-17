@@ -166,7 +166,8 @@ Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later)
    signed (HMAC), since Mattermost does not sign them ✅ ([war-room.md](war-room.md#3-deciding-in-the-thread-chatactionspy-chatserverpy-socassist-chat-serve)).
 4. Questions in the thread, answered with cited events, screened for injections ✅
    ([war-room.md](war-room.md#4-questions-in-the-thread-chatlistenerpy-triageranswer)).
-5. NIS2 and GDPR clocks with a checklist and reminders.
+5. NIS2 and GDPR clocks with a checklist and reminders ✅
+   ([war-room.md](war-room.md#5-regulatory-clocks-responsecompliancepy-chatclockspy)).
 6. Post-incident report generated from the audit log.
 7. Red team on chat input, ADR 0010 and measurements (time to decision, clicks).
 

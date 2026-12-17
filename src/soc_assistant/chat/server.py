@@ -18,8 +18,9 @@ from __future__ import annotations
 
 import json
 import threading
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import AbstractContextManager
+from datetime import UTC, datetime
 from typing import Any
 
 from starlette.applications import Starlette
@@ -29,9 +30,13 @@ from starlette.routing import Route
 
 from soc_assistant.chat.actions import Signer, action_props, action_text, decided_text, version
 from soc_assistant.chat.cards import indicators, reply_text, safe
+from soc_assistant.chat.clocks import clocks_props, clocks_text, reminder_text
+from soc_assistant.chat.clocks import version as clock_version
 from soc_assistant.chat.mattermost import ChatError, Mattermost
 from soc_assistant.chat.threads import Threads
 from soc_assistant.config import Settings
+from soc_assistant.response.audit import AuditEntry
+from soc_assistant.response.compliance import EVENT, REMINDER, obligations, reminders_due
 from soc_assistant.response.session import ResponseSession, Review
 from soc_assistant.triage import Reply
 
@@ -85,6 +90,37 @@ def post_next(
     )
 
 
+def aware_at(incident_id: str, entries: Sequence[AuditEntry]) -> datetime | None:
+    """When the team was told: the incident's thread was opened."""
+    for e in entries:
+        if e.event == "chat.thread" and e.incident_id == incident_id:
+            return datetime.fromisoformat(e.time)
+    return None
+
+
+def post_clocks(
+    settings: Settings,
+    chat: Mattermost,
+    threads: Threads,
+    signer: Signer,
+    session: ResponseSession,
+    now: datetime,
+) -> None:
+    """The regulatory clocks post, with the leads' buttons, in the incident's thread."""
+    entries = session.audit.entries()
+    aware = aware_at(session.incident.id, entries)
+    root = threads.get(session.incident.id)
+    if aware is None or root is None:
+        raise ChatError(f"{session.incident.id} has no thread: socassist chat post first")
+    found = obligations(session.incident, aware, entries, settings)
+    chat.post(
+        chat.channel_id(),
+        clocks_text(session.incident.id, found, aware, now, settings.chat_leads_channel),
+        root_id=root,
+        props=clocks_props(session.incident.id, found, signer, settings.chat_callback_url),
+    )
+
+
 class WarRoom:
     def __init__(
         self,
@@ -93,13 +129,100 @@ class WarRoom:
         threads: Threads,
         signer: Signer,
         open_session: SessionOpener,
+        clock: Callable[[], datetime] = lambda: datetime.now(UTC),
     ) -> None:
         self.settings = settings
         self.chat = chat
         self.threads = threads
         self.signer = signer
         self.open_session = open_session
+        self.clock = clock
         self._lock = threading.Lock()  # one answer at a time: the session is a state machine
+
+    # ------------------------------------------------------------------ regulatory clocks
+    def tick(self) -> int:
+        """Posts the reminders now due in every incident's thread; returns how many."""
+        posted = 0
+        for incident_id in self.threads.incidents():
+            with self._lock:
+                try:
+                    opened = self.open_session(incident_id)
+                    session = opened.__enter__()
+                except KeyError:
+                    continue  # not in the window chat serve watches
+                try:
+                    posted += self._remind(session)
+                finally:
+                    opened.__exit__(None, None, None)
+        return posted
+
+    def _remind(self, session: ResponseSession) -> int:
+        entries = session.audit.entries()
+        aware = aware_at(session.incident.id, entries)
+        root = self.threads.get(session.incident.id)
+        if aware is None or root is None:
+            return 0
+        now = self.clock()
+        found = obligations(session.incident, aware, entries, self.settings)
+        due = reminders_due(found, entries, session.incident.id, now)
+        if not due:
+            return 0
+        leads = sorted(self._leads())
+        for deadline, reached in due:
+            self.chat.post(
+                self.chat.channel_id(),
+                reminder_text(session.incident.id, deadline, reached, now, leads),
+                root_id=root,
+            )
+            session.audit.append(
+                "assistant",
+                REMINDER,
+                session.incident.id,
+                {"deadline": deadline.key, "stage": reached},
+            )
+        return len(due)
+
+    def _compliance(self, context: Mapping[str, Any], user: str) -> tuple[int, dict[str, Any]]:
+        if user not in self._leads():
+            return 200, {
+                "ephemeral_text": "Regulatory decisions are taken by a lead "
+                f"(~{self.settings.chat_leads_channel})."
+            }
+        with self._lock, self.open_session(str(context["incident"])) as session:
+            entries = session.audit.entries()
+            aware = aware_at(session.incident.id, entries)
+            if aware is None:
+                return 200, {"ephemeral_text": STALE}
+            found = obligations(session.incident, aware, entries, self.settings)
+            target = next((o for o in found if o.regulation == context["regulation"]), None)
+            if target is None or clock_version(target) != context["version"]:
+                return 200, {"ephemeral_text": STALE}
+            session.audit.append(
+                user,
+                EVENT,
+                session.incident.id,
+                {
+                    "regulation": target.regulation,
+                    "decision": context["decision"],
+                    "deadline": context.get("deadline") or None,
+                },
+            )
+            entries = session.audit.entries()
+            found = obligations(session.incident, aware, entries, self.settings)
+            return 200, {
+                "update": {
+                    "message": clocks_text(
+                        session.incident.id,
+                        found,
+                        aware,
+                        self.clock(),
+                        self.settings.chat_leads_channel,
+                    ),
+                    "props": clocks_props(
+                        session.incident.id, found, self.signer, self.settings.chat_callback_url
+                    ),
+                }
+            }
 
     # ------------------------------------------------------------------ posting
     def post_next(self, session: ResponseSession) -> None:
@@ -178,6 +301,8 @@ class WarRoom:
                 "ephemeral_text": "This button is not valid: it was not signed by the assistant."
             }
         user = self.chat.username(str(payload.get("user_id", "")))
+        if context.get("type") == "compliance":
+            return self._compliance(context, user)
         with self._lock, self.open_session(str(context["incident"])) as session:
             pending = self._current(session, context)
             if pending is None:

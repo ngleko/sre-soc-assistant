@@ -103,7 +103,38 @@ for any click being handled, and the reverse: one session, one change at a time.
 | who registered cdn-sync.example? | "the incident's data does not answer this", citing the intelligence lookup |
 | "carol, can you check the backups?" (no mention) | no reply |
 
-## 5. What the bot may do
+## 5. Regulatory clocks (`response/compliance.py`, `chat/clocks.py`)
+
+After the card, the thread gets a **clocks post**: which notification duties may apply, by when,
+and what each report must contain. The assistant computes dates and gives its reasons; whether a
+text applies is a legal decision, so only a lead (`~soc-leads`) can press its buttons: *applies*,
+*does not apply*, and *… sent* for each report. Until a lead decides, the clocks run.
+
+| Regulation | When it may apply | Deadline (from awareness) |
+|---|---|---|
+| NIS2, Directive (EU) 2022/2555, Art. 23(4) | the organisation is an essential or important entity (`SOCA_NIS2_ENTITY=true`) and the incident may be *significant* (hint: rated high or critical, or the Impact tactic) | early warning to the CSIRT or competent authority: 24 h; incident notification: 72 h; final report: one month after the notification |
+| GDPR, Regulation (EU) 2016/679, Art. 33-34 | personal data may be involved (hints: a public-facing application exploited, a valid account used, credential access, collection or exfiltration, accounts among the entities) | supervisory authority: 72 h, unless the breach is unlikely to result in a risk; the people concerned: without undue delay when the risk is high |
+
+* **Start.** The clocks start when the thread opened, the moment the team was told. The legal
+  start is when the organisation became aware, which a lead may judge earlier.
+* **Reminders.** While `chat serve` runs, it checks every `SOCA_CHAT_TICK_S` seconds and posts in
+  the thread, mentioning the leads, when half, then three quarters of a deadline's time is gone,
+  when less than an hour is left, and once it has passed. Each stage is posted once; a stage
+  skipped while the server was down is not posted late, only the latest.
+* **State.** Every decision and reminder is an audit-log entry (`compliance`,
+  `compliance.reminder`): it survives restarts, and the post-incident report shows who decided
+  what, and when. The final report's month runs from the notification actually marked sent.
+* **Buttons.** Signed like the checkpoint buttons, every field included; a button pressed after
+  another decision changed the regulation's state is stale.
+* **Scope.** EU texts only. National law may add to them (in France, the law transposing NIS2
+  was still going through Parliament when this was written): check it. Not legal advice.
+
+**Checked live** (INC-0794e275, NIS2 entity): the post listed NIS2 ("rated critical: it may be a
+significant incident") and the GDPR (T1190, Credential Access) with five deadlines; alice's
+*NIS2 applies* was refused ("taken by a lead"), carol's recorded, then *early warning sent* and
+*GDPR applies*; the post and its buttons followed each decision.
+
+## 6. What the bot may do
 
 The bot account belongs to the team and to `~soc-incidents` and `~soc-leads` (to read who the
 leads are). It posts and edits its own messages and reads the channels' event stream; it creates no user

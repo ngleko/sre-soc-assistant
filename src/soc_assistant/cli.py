@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import getpass
 import json
+import logging
+import threading
 import time
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Annotated, Any, Literal
 
@@ -22,7 +25,7 @@ from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
 from soc_assistant.chat.listener import Listener
-from soc_assistant.chat.server import WarRoom, create_app, post_next
+from soc_assistant.chat.server import WarRoom, create_app, post_clocks, post_next
 from soc_assistant.config import Settings, get_settings
 from soc_assistant.correlation import Incident
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
@@ -1228,9 +1231,11 @@ def chat_post(
                 console.print("[yellow]No SOCA_CHAT_ACTION_KEY: the thread has no buttons.[/]")
                 return
             signer = Signer(settings.chat_action_key.get_secret_value())
+            post_clocks(settings, chat, threads, signer, session, datetime.now(UTC))
             post_next(settings, chat, threads, signer, session)
             console.print(
-                "First checkpoint posted: answer it in the thread (socassist chat serve)."
+                "Regulatory clocks and first checkpoint posted: answer them in the thread "
+                "(socassist chat serve)."
             )
     except ChatError as exc:
         console.print(Text(f"War room not ready: {exc}", style="red"))
@@ -1266,6 +1271,15 @@ def chat_serve(
             str(settings.chat_url), token, bot["id"], bot["username"], channel, threads, room.ask
         )
         listener.start()
+
+        def remind() -> None:
+            while not listener.stop.wait(settings.chat_tick_s):
+                try:
+                    room.tick()
+                except Exception:  # a failed round must not stop the reminders
+                    logging.getLogger(__name__).exception("regulatory clock round failed")
+
+        threading.Thread(target=remind, name="war-room-clocks", daemon=True).start()
         console.print(
             f"War room callbacks on http://{settings.chat_listen}:{settings.chat_port} "
             f"(accepting {settings.chat_mattermost_address} only); questions: "

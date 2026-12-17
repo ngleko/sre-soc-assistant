@@ -17,6 +17,7 @@ from collections.abc import Mapping, Sequence
 from typing import Any
 
 from soc_assistant.chat.cards import POLICY_LABEL, safe
+from soc_assistant.response.compliance import DECISIONS as COMPLIANCE_DECISIONS
 
 ANSWER_LINES = 12  # per answer to a question, each line escaped on its own
 DECISIONS = ("approve", "reject", "modify", "investigate")
@@ -37,37 +38,44 @@ def version(pending: Mapping[str, Any]) -> str:
 
 
 class Signer:
+    """Signs a button's context, every field of it, so none can be changed or made up.
+
+    Two kinds of buttons: a response checkpoint (incident, step, decision, version) and a
+    regulatory clock (``type: compliance``, incident, regulation, decision, deadline, version).
+    """
+
     def __init__(self, key: str) -> None:
         if len(key) < 16:
             raise ValueError("the action key must be at least 16 characters")
         self._key = key.encode()
 
-    def _mac(self, incident: str, step: int, decision: str, version: str) -> str:
-        message = f"{incident}\n{step}\n{decision}\n{version}".encode()
+    def _mac(self, fields: Mapping[str, Any]) -> str:
+        message = json.dumps(dict(fields), sort_keys=True, separators=(",", ":")).encode()
         return hmac.new(self._key, message, hashlib.sha256).hexdigest()
 
+    def sign(self, fields: Mapping[str, Any]) -> dict[str, Any]:
+        return {**fields, "sig": self._mac(fields)}
+
     def context(self, incident: str, step: int, decision: str, version: str) -> dict[str, Any]:
-        return {
-            "incident": incident,
-            "step": step,
-            "decision": decision,
-            "version": version,
-            "sig": self._mac(incident, step, decision, version),
-        }
+        return self.sign(
+            {"incident": incident, "step": step, "decision": decision, "version": version}
+        )
 
     def verify(self, context: Mapping[str, Any]) -> bool:
-        try:
-            expected = self._mac(
-                str(context["incident"]),
-                int(context["step"]),
-                str(context["decision"]),
-                str(context["version"]),
-            )
-        except (KeyError, TypeError, ValueError):
+        if not isinstance(context, Mapping):
             return False
-        return context.get("decision") in DECISIONS and hmac.compare_digest(
-            expected, str(context.get("sig", ""))
-        )
+        fields = {k: v for k, v in context.items() if k != "sig"}
+        if not {"incident", "decision", "version"} <= fields.keys():
+            return False
+        if fields.get("type") == "compliance":
+            allowed = fields["decision"] in COMPLIANCE_DECISIONS
+        else:
+            allowed = fields["decision"] in DECISIONS and isinstance(fields.get("step"), int)
+        try:
+            expected = self._mac(fields)
+        except (TypeError, ValueError):
+            return False
+        return allowed and hmac.compare_digest(expected, str(context.get("sig", "")))
 
 
 def action_text(pending: Mapping[str, Any], indicators: Sequence[str]) -> str:

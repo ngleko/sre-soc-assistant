@@ -15,6 +15,9 @@ class Threads:
             return {}
         return dict(json.loads(self.path.read_text()))
 
+    def incidents(self) -> list[str]:
+        return sorted(self._all())
+
     def get(self, incident_id: str) -> str | None:
         return self._all().get(incident_id)
 

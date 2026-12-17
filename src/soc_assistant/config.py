@@ -226,6 +226,14 @@ class Settings(BaseSettings):
         default=20, ge=0, description="Questions the bot answers per incident in the thread."
     )
     chat_question_max_chars: int = Field(default=500, ge=20, le=4000)
+    nis2_entity: bool = Field(
+        default=False,
+        description="The organisation is an essential or important entity under NIS2: its "
+        "significant incidents start the NIS2 clocks.",
+    )
+    chat_tick_s: int = Field(
+        default=60, ge=5, description="How often chat serve checks the regulatory clocks."
+    )
     chat_listen: str = Field(
         default="172.31.0.1",
         description="Where the callback server listens: the war-room network's gateway only.",

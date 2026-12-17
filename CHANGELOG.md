@@ -69,6 +69,11 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- Regulatory clocks in the incident thread: NIS2 (early warning 24 h, notification 72 h, final
+  report one month later) and GDPR (authority 72 h, people concerned without undue delay), with
+  the reasons each may apply and what each report contains. Only a lead decides whether a text
+  applies and marks reports sent; `chat serve` reminds the leads at half, three quarters, one
+  hour left and overdue. Decisions and reminders are audit-log entries.
 - Questions in the incident thread: `@socassist …` is answered by read-only lookups and a cited
   answer (each sentence cites log lines or lookups, the cited lines quoted under it; unknown
   aliases dropped, uncited sentences marked). Questions addressed to an AI, or too long, are not

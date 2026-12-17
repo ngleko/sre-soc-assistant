@@ -106,6 +106,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_CHAT_ACTION_KEY` | *(none)* | Signs the buttons (`SOC_ACTION_KEY` of `lab/mattermost/.env`); without it, no buttons |
 | `SOCA_CHAT_MAX_QUESTIONS` | `20` | Questions the bot answers per incident in the thread |
 | `SOCA_CHAT_QUESTION_MAX_CHARS` | `500` | Longer questions are not run |
+| `SOCA_NIS2_ENTITY` | `false` | The organisation is an essential or important NIS2 entity: NIS2 clocks |
+| `SOCA_CHAT_TICK_S` | `60` | How often `chat serve` checks the regulatory clocks |
 | `SOCA_CHAT_LISTEN` / `SOCA_CHAT_PORT` | `172.31.0.1` / `8090` | Where `chat serve` listens: the war-room network's gateway |
 | `SOCA_CHAT_CALLBACK_URL` | `http://soc-assistant:8090` | The server as Mattermost reaches it |
 | `SOCA_CHAT_MATTERMOST_ADDRESS` | `172.31.0.10` | The only address `chat serve` accepts calls from |

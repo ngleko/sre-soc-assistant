@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 from collections.abc import Iterator
 from contextlib import contextmanager
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
 
@@ -14,7 +15,7 @@ from starlette.testclient import TestClient
 
 from soc_assistant.chat.actions import Signer, action_props
 from soc_assistant.chat.listener import Listener, question_of
-from soc_assistant.chat.server import WarRoom, create_app, post_next
+from soc_assistant.chat.server import WarRoom, create_app, post_clocks, post_next
 from soc_assistant.chat.threads import Threads
 from soc_assistant.config import Settings
 from soc_assistant.response import AuditLog
@@ -70,6 +71,8 @@ class Room:
         self.chat = FakeChat(set(leads))
         self.threads = Threads(tmp_path / "threads.json")
         self.signer = Signer(KEY)
+        self.now = datetime.now()
+        self.latest_clock_props: dict[str, Any] | None = None
         self.fake = llm()
         self.audit = AuditLog(tmp_path / "audit.jsonl")
         self.incident = honeytoken_incident()
@@ -340,3 +343,76 @@ def test_the_listener_hands_questions_over_and_survives_errors(tmp_path: Path) -
     listener.handle(_posted())
     listener.handle(_posted(message="no"))
     assert asked == [("INC-1", "u-bob", "why?")]
+
+
+def _clocks_room(tmp_path: Path) -> Room:
+    room = Room(tmp_path)
+    room.settings.nis2_entity = True
+    room.audit.append("assistant", "chat.thread", room.incident.id, {"post": "ROOT"})
+    aware = datetime.fromisoformat(room.audit.entries()[-1].time)
+    room.now = aware
+    room.room.clock = lambda: room.now
+    with room.open(room.incident.id) as session:
+        post_clocks(room.settings, room.chat, room.threads, room.signer, session, aware)  # type: ignore[arg-type]
+    return room
+
+
+def _clock_button(room: Room, name: str) -> dict[str, Any]:
+    post = next(p for p in reversed(room.chat.posts) if p["message"].startswith("#### ⏱"))
+    props = room.latest_clock_props or post["props"]
+    return next(a for a in props["attachments"][0]["actions"] if a["name"] == name)
+
+
+def _press(room: Room, name: str, user: str) -> dict[str, Any]:
+    context = _clock_button(room, name)["integration"]["context"]
+    body = {"user_id": user, "context": context, "post_id": "CLK", "trigger_id": "T"}
+    answer = room.client.post("/actions", json=body).json()
+    if "update" in answer:
+        room.latest_clock_props = answer["update"]["props"]
+    return answer
+
+
+def test_the_regulatory_clocks_in_the_thread(tmp_path: Path) -> None:
+    room = _clocks_room(tmp_path)
+    post = room.chat.posts[-1]
+    assert post["root_id"] == "ROOT"
+    assert "**NIS2** · Directive (EU) 2022/2555, Art. 23 · ⚖️ to assess by a lead" in post["message"]
+    assert "| Early warning to the CSIRT or competent authority |" in post["message"]
+    assert "24 h 00 left" in post["message"]
+
+    refused = _press(room, "NIS2 applies", "u-alice")
+    assert "taken by a lead (~soc-leads)" in refused["ephemeral_text"]
+    applied = _press(room, "NIS2 applies", "u-carol")["update"]
+    assert "✅ applies (carol)" in applied["message"]
+    names = [a["name"] for a in applied["props"]["attachments"][0]["actions"]]
+    assert "NIS2 applies" not in names
+    assert "NIS2: early warning sent" in names
+    sent = _press(room, "NIS2: early warning sent", "u-carol")
+    assert "✅ sent (carol, " in sent["update"]["message"]
+    _press(room, "GDPR does not apply", "u-carol")
+
+    # An old button (the props before the last decision) is stale.
+    room.latest_clock_props = None
+    old = _press(room, "NIS2 applies", "u-carol")
+    assert old["ephemeral_text"].startswith("This action was already decided")
+
+    decisions = [e for e in room.audit.entries() if e.event == "compliance"]
+    assert [(e.actor, e.data["decision"]) for e in decisions] == [
+        ("carol", "applies"),
+        ("carol", "sent"),
+        ("carol", "not_applicable"),
+    ]
+
+
+def test_reminders_mention_the_leads_once_per_stage(tmp_path: Path) -> None:
+    room = _clocks_room(tmp_path)
+    assert room.room.tick() == 0
+    room.now += timedelta(hours=40)  # early warning overdue, both 72 h clocks half-way
+    assert room.room.tick() == 3
+    texts = [p["message"] for p in room.chat.posts[-3:]]
+    assert texts[0].startswith("⏰ @carol: NIS2 · Early warning")
+    assert "**the deadline has passed**" in texts[0]
+    assert "half the time is gone" in texts[1]
+    assert room.room.tick() == 0  # not twice
+    assert "GDPR · Notify the supervisory authority" in texts[2]
+    assert {p["root_id"] for p in room.chat.posts[-3:]} == {"ROOT"}
