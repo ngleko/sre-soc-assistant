@@ -41,6 +41,9 @@ WAZUH_API_PASSWORD=$(gen_password)
 # Empty = loopback only (reach it with make tunnel-wazuh).
 LAB_DASHBOARD_IP_1=${LAB_DASHBOARD_IP_1:-}
 LAB_DASHBOARD_IP_2=${LAB_DASHBOARD_IP_2:-}
+
+# Remote agents (port 1514) on one private address of the host, VPN preferred. Empty = none.
+LAB_AGENT_IP=${LAB_AGENT_IP:-}
 ENV
 fi
 chmod 600 "${ENV_FILE}"

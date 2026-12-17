@@ -116,6 +116,30 @@ and set `SOCA_RESPONSE_EXECUTOR=wazuh`, `SOCA_WAZUH_API_PASSWORD` (the `WAZUH_SO
 of lab/.env) and `SOCA_WAZUH_API_CERT=.lab/wazuh-api.pem`. Check a block by hand with
 `docker exec soc-targets-srv-web-01-1 iptables -S | grep soc-assistant`.
 
+## A remote agent (real logs)
+
+To watch a real host as well as the lab targets, install the Wazuh agent there (same version
+as the manager, from Wazuh's signed package repository) and connect it over a VPN:
+
+1. On the lab host, set `LAB_AGENT_IP` in `lab/.env` to the lab host's VPN address
+   (`ip -4 -br addr`), then `docker compose -f wazuh/docker-compose.yml up -d wazuh.manager`.
+   Only port 1514 is published, on that address only. Docker bypasses the host firewall, so the
+   bind address and the VPN's access rules (allow the agent host to reach 1514, nothing else)
+   are the controls.
+2. Point the agent's `<client><server><address>` at the same address, port 1514, `tcp`.
+3. Register it from your machine. The enrolment port (1515) is never published: the key goes
+   from the manager to the agent over SSH, on stdout only:
+
+```bash
+ssh LAB 'cd sre-soc-assistant/lab && scripts/enrol-remote-agent.sh NAME' \
+  | ssh REMOTE 'sudo install -m 640 -o root -g wazuh /dev/stdin /var/ossec/etc/client.keys \
+                && sudo systemctl restart wazuh-agent'
+```
+
+The agent is observed only: `create-api-user.sh` lists the agents the executor may act on,
+and a host whose loss would cut you off (a VPN server, the SIEM) should never be among them.
+Its logs are real data (attackers' and users' addresses): keep the model local.
+
 ## The war room (Mattermost)
 
 ```bash

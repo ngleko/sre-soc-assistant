@@ -16,6 +16,9 @@ All notable changes to this project are documented here. The format follows
   forgery and multi-line values; `docs/active-response.md`, the guide to deploy it on a real
   Wazuh (prerequisites, centralised configuration, API scope, checks, break-glass, limits).
 - `lab/scripts/create-api-user.sh` takes the agents in scope as arguments.
+- Remote agents for real logs: the manager publishes 1514 on `LAB_AGENT_IP` (a VPN address,
+  loopback when unset) and `lab/scripts/enrol-remote-agent.sh` hands an agent its key over SSH,
+  so the enrolment port (1515) is never published.
 - `make wazuh-reader` and `lab/scripts/create-indexer-reader.sh`: a read-only indexer account,
   `socassist-reader`, allowed to read `wazuh-alerts-*` and `wazuh-archives-*` and nothing else
   (verified: writes, deletes, other indices, cluster settings and the security API are refused).
