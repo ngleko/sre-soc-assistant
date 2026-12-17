@@ -28,10 +28,9 @@ from soc_assistant.logging import configure_logging
 from soc_assistant.pipeline import Detection, detect
 from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
 from soc_assistant.redteam import run as run_redteam
-from soc_assistant.response import audit_log, decide
+from soc_assistant.response import audit_log
+from soc_assistant.response.session import record_triage
 from soc_assistant.triage import Triage, Triager
-from soc_assistant.triage.engine import PROMPT_VERSION
-from soc_assistant.triage.schemas import Step
 
 app = typer.Typer(help="SRE/SOC incident-response assistant.", no_args_is_help=True)
 kb_app = typer.Typer(help="Knowledge base: runbooks + ATT&CK, hybrid retrieval.")
@@ -396,48 +395,7 @@ def _triage_all(
 
 def _audit_triage(settings: Settings, incident: Incident, triage: Triage) -> None:
     """Record the triage and the policy's decision on each step of its plan."""
-    steps = [Step(**s.model_dump(include=set(Step.model_fields))) for s in triage.plan]
-    decisions = decide(steps, incident, settings)
-    audit_log(settings).append(
-        "assistant",
-        "triage",
-        incident.id,
-        {
-            "model": triage.model,
-            "prompt_version": PROMPT_VERSION,
-            "classification": triage.classification,
-            "classification_llm": triage.classification_llm,
-            "techniques": list(triage.techniques),
-            "plan": [
-                {
-                    "step": d.step,
-                    "phase": s.phase,
-                    "kind": s.kind,
-                    "target": s.target,
-                    "risk": s.risk,
-                    "action": s.action,
-                    "policy": d.decision,
-                    "reasons": list(d.reasons),
-                }
-                for s, d in zip(steps, decisions, strict=True)
-            ],
-            "grounding": f"{triage.grounding.checked - len(triage.grounding.dropped)}/"
-            f"{triage.grounding.checked}",
-            "guardrail_notes": triage.guardrail_notes,
-            "injection_warning": triage.injection_warning,
-            "investigation": [
-                {
-                    "tool": r.tool,
-                    "target": r.target,
-                    "refused": r.refused,
-                    "lines": len(r.lines),
-                    "outside_incident": r.outside_incident,
-                    "injected": r.injected,
-                }
-                for r in triage.investigation
-            ],
-        },
-    )
+    record_triage(audit_log(settings), incident, triage, settings)
 
 
 def _triage_tree(incident: Incident, triage: Triage) -> Tree:

@@ -121,7 +121,7 @@ Plan, in this order ([response.md](response.md) documents each step as it lands)
 3. Read-only tools bound to the incident's scope, their output fenced and pseudonymised, with a
    call budget; red team extended to injections in tool output ✅ (one bounded round before the
    plan; tool-output red team run as an experiment, a `tool_output` carrier in the corpus to come).
-4. LangGraph graph with a human checkpoint per action and a SQLite checkpointer.
+4. LangGraph graph with a human checkpoint per action and a SQLite checkpointer ✅.
 5. Executor: dry-run by default; Wazuh Active Response in the lab, `block_ip` first, with
    rollback.
 6. Approvals from the command line first; the Mattermost buttons of phase 6 plug into the

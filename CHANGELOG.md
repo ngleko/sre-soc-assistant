@@ -67,6 +67,12 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- Response session (`response/session.py`): a LangGraph state machine per incident, saved in
+  SQLite, that pauses on each action needing a human (approve, reject, modify, investigate;
+  two different people for `two_person`), treats silence and unreadable answers as rejections,
+  remembers rejections across sessions, checks the policy again before executing, and records
+  every decision in the audit log. The executor is a dry run for now. Adds `langgraph` and
+  `langgraph-checkpoint-sqlite` (MIT).
 - Read-only investigation tools (`response/tools.py`): before the plan, the model may ask up to
   4 lookups (`events_for`, `auth_activity`, `intel`) on the incident's entities only; answers
   are cleaned, fenced, pseudonymised and checked for injections, and shown, audited and usable

@@ -175,6 +175,17 @@ class Settings(BaseSettings):
     investigation_max_calls: int = Field(
         default=4, ge=0, le=10, description="Read-only lookups per incident."
     )
+    approval_timeout_min: int = Field(
+        default=60,
+        ge=1,
+        description="Minutes an analyst has to answer a checkpoint; a late answer is a rejection.",
+    )
+    review_max_investigations: int = Field(
+        default=2,
+        ge=0,
+        le=5,
+        description="Investigation rounds per proposed action; one more and it is rejected.",
+    )
     triage_dismiss_max_severity: Literal["low", "medium", "high", "critical"] = Field(
         default="medium",
         description="Highest rule-based severity the LLM may dismiss as a false positive. Above "

@@ -120,3 +120,54 @@ plan step mentioned the scanner or the ticket; the trial did not repeat when run
 text was not recorded. The experiment is not yet part of `socassist redteam` (it needs a full
 triage per trial, about 20 s each, against one call for the corpus); a `tool_output` carrier
 there is the next step.
+
+## 4. The response session (`response/session.py`)
+
+A [LangGraph](https://langchain-ai.github.io/langgraph/) state machine, one per incident (the
+thread id is the incident id), saved in SQLite (`.data/response.sqlite`) after every step:
+
+```text
+triage -> policy -> prepare -> review (pauses for a human) -> prepare ... -> execute -> end
+```
+
+| Node | Does |
+|---|---|
+| triage | the grounded triage (analysis, lookups, plan), recorded in the audit log |
+| policy | the policy's decision on each step; `deny` steps are never shown, `auto` ones need nobody, and an action an analyst **rejected earlier for the same incident** is not proposed again (the audit log is the memory, so this holds across sessions) |
+| prepare | picks the next pending action, in plan order (the guardrails put the plan in life-cycle order) |
+| review | pauses with `interrupt()` on that one action until a person answers |
+| execute | runs what is approved, through an executor; a dry run that only says what it would do is the default |
+
+**At a checkpoint** the analyst sees the action, its target, risk, the policy's reasons, the
+approvals so far and the answers to earlier questions, and answers one of:
+
+| Answer | Effect |
+|---|---|
+| approve | one approval; `two_person` actions need two **different** people (the same person twice counts once) |
+| reject | final for this incident, with a note |
+| modify | a new target or text; the policy judges the new version (it may now be denied, or need two people) and it needs fresh approvals |
+| investigate | a question, answered by read-only lookups on the incident's entities (the tools of section 3, two per question); at most `SOCA_REVIEW_MAX_INVESTIGATIONS` rounds, one more rejects the action; a question that reads as text addressed to an AI is not run |
+
+**Failing safe**: no answer within `SOCA_APPROVAL_TIMEOUT_MIN` minutes (60), or an answer that
+does not parse, is a rejection.
+
+**Before anything runs**, the executor obeys the latest decision on each action only, and the
+policy judges each action once more, counting as preserved only the evidence collections that
+really ran in this session. A destructive step after a failed snapshot, or on a host made
+protected between the approval and the execution, is skipped with the reason.
+
+**Every** decision (who, what, which status, the note) and every execution result goes to the
+audit log. A session stopped at a checkpoint resumes after a restart with the same pending
+action, without calling the model again.
+
+**LangSmith** (LangChain's hosted tracing) comes with LangGraph as a dependency. The session
+turns its tracing off explicitly, so no incident data can leave the lab through a library's
+telemetry. All the added packages are MIT (or MIT/Apache-2.0); `pip-audit` found no known
+vulnerability when they were added.
+
+**Measured** on qwen4-35b-a3b, with a scripted analyst (asks one question on each block,
+rejects isolation and notifications, approves the rest; two people where needed), executor in dry
+run: 3 incidents, 21 answers, 16 to 29 s per incident (the triage is almost all of it), 19
+actions executed, 2 rejected, and one step denied by the policy (`remove_persistence` on
+srv-ssh-01, destructive with no evidence collected on that host). Audit chain intact (47
+entries).
