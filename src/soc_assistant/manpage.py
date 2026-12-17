@@ -332,7 +332,9 @@ def render() -> str:
         "0 on success, 1 when a command cannot do what was asked (with a message), 2 on a "
         "usage error.",
         ".SH SEE ALSO",
-        _roff("docs/user-guide.md, docs/war-room.md, docs/response.md, man(1)"),
+        _roff(
+            "docs/product-guide.md, docs/user-guide.md, docs/war-room.md, docs/response.md, man(1)"
+        ),
     ]
     return "\n".join(lines) + "\n"
 

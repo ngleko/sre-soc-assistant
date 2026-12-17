@@ -1,6 +1,7 @@
 # User & operator guide
 
-How to install, configure, run, test and troubleshoot the assistant. This guide grows with each
+How to install, configure, run, test and troubleshoot the assistant. What it does for a SOC and
+how the parts connect: [product guide](product-guide.md). This guide grows with each
 roadmap phase: sections marked ⏳ describe what will be added and are filled in when the
 feature lands.
 
@@ -70,7 +71,7 @@ What we measured on the same three recorded incidents ([llm-triage.md](llm-triag
 every model tried classified 3/3 correctly, but a **7 B dense model** (qwen2.5:7b) kept fewer of
 its claims after grounding (77 %) and its technique checks rejected everything, right or wrong;
 **~30 B models** (qwen3:30b-a3b, qwen4-35b-a3b, both mixtures of experts with ~3 B active)
-kept 89 to 95 % and judged techniques, with some wrong additions; a 550 B model added the only
+kept 85 to 95 % and judged techniques, with some wrong additions; a 550 B model added the only
 right technique. Below about 30 B parameters, expect a weaker triage. Three incidents are a
 small sample: run `make eval` on your own model before relying on it.
 

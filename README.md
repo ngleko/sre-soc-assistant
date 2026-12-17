@@ -16,7 +16,7 @@ plans · guardrails against prompt injection · humans approve every risky actio
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
 **New here?** [Try it in 10 minutes](#quick-start) on the recorded attacks, no lab needed ·
-[What to read next](#documentation)
+[What it does, end to end](docs/product-guide.md) · [What to read next](#documentation)
 
 </div>
 
@@ -153,7 +153,7 @@ invented value in any kept claim, concrete cited plans, 3 to 5 minutes per incid
 honest part: retrieval now offers both techniques the rules miss, and the model picks them, but
 the 7B verifier rejects them too, together with the 6 wrong ones it proposed. Nothing wrong
 reaches the analyst; nothing new either. With ~30 B models the verifier judges instead of
-rejecting everything, and grounding keeps 89 to 95 % of the claims
+rejecting everything, and grounding keeps 85 to 95 % of the claims
 ([all runs](docs/llm-triage.md#6-evaluation-socassist-eval-make-eval)).
 
 ## Quick start
@@ -304,6 +304,7 @@ Every action still goes through the policy and, when risky, through people
 
 | To... | Read |
 |---|---|
+| understand what the product does for a SOC, end to end, and how to deploy and run it | [docs/product-guide.md](docs/product-guide.md) |
 | install, configure (every `SOCA_*` setting), run every command, troubleshoot | [docs/user-guide.md](docs/user-guide.md) |
 | understand the parts and how data flows between them | [docs/architecture.md](docs/architecture.md), [docs/tech-stack.md](docs/tech-stack.md) |
 | see how alerts become incidents | [docs/detection-and-correlation.md](docs/detection-and-correlation.md) |

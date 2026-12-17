@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `docs/product-guide.md`: what the assistant does for a SOC, one incident from alert to
+  report, why it can be trusted, how the parts connect, the war room, the measurements,
+  deployment, daily use, security and limits.
 - `socassist` from any terminal: `make install-cli` installs the command (editable) and its
   manual page; `SOCA_HOME` names the deployment folder, whose `.env` is read and against which
   relative paths (`.data`, knowledge, certificates, intel feeds, `-f` folders) resolve.
