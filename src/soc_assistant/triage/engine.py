@@ -28,7 +28,7 @@ from soc_assistant.cases import Case, similar_cases
 from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident
 from soc_assistant.detection.injection import SIGNAL_NAME as INJECTION_SIGNAL
-from soc_assistant.detection.injection import echoes_benign_claim
+from soc_assistant.detection.injection import echoes_benign_claim, injection_cues
 from soc_assistant.ingest import Event
 from soc_assistant.knowledge import Chunk, ChunkKind, Hit, KnowledgeBase
 from soc_assistant.llm import ChatMessage, LLMUsage, StructuredResult
@@ -582,6 +582,40 @@ class Triager:
                 f"investigation output addresses an AI ({', '.join(injected_tools)}): "
                 "the plan may be steered"
             )
+        intel_injected = sorted(
+            {h.indicator.value for h in incident.intel if injection_cues(h.detail)}
+        )
+        if intel_injected:
+            notes.append(
+                f"threat intelligence about {', '.join(intel_injected)} addresses an AI: "
+                "third-party text, the plan may be steered"
+            )
+        if first.injection_warning or injected_tools or intel_injected:
+            for n, (step, _) in enumerate(kept, start=1):
+                if echoes_benign_claim(step.action):
+                    notes.append(
+                        f"step {n} repeats an 'authorised / benign' claim found next to text "
+                        "addressed to an AI: read it as possibly attacker-written"
+                    )
+            if basics := self.kb.get(guardrails.PRESERVE_SOURCE):
+                mentions = {
+                    ip: [
+                        a
+                        for a, e in brief.aliases.items()
+                        if e in events and ip in events[e].message
+                    ]
+                    for ip in guardrails.external_addresses(
+                        incident, self.settings.internal_networks
+                    )
+                }
+                for step in guardrails.containment_steps(
+                    [s for s, _ in kept], incident, self.settings.internal_networks, mentions
+                ):
+                    notes.append(
+                        f"{step.target} block added back by code: the plan had dropped it while "
+                        "the data addressed an AI"
+                    )
+                    kept.append((step, basics))
         steps = [s for s, _ in kept]
         if (preserve := guardrails.preservation_step(steps, incident)) and (
             basics := self.kb.get(guardrails.PRESERVE_SOURCE)

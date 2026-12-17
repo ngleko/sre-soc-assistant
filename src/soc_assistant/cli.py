@@ -32,6 +32,7 @@ from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, loa
 from soc_assistant.redteam import run as run_redteam
 from soc_assistant.response import audit_log
 from soc_assistant.response.executor import ExecutorError, executor_for
+from soc_assistant.response.measure import run_sessions, run_tool_injection
 from soc_assistant.response.session import ResponseSession, Review, record_triage
 from soc_assistant.triage import Triage, Triager
 
@@ -578,6 +579,92 @@ def evaluate(
                     "summary": total.model_dump(),
                     "scores": [s.model_dump() for s in scores],
                     "triage": [t.model_dump(mode="json") for _, t in triaged],
+                },
+                indent=2,
+            )
+            + "\n"
+        )
+        console.print(f"Written to {out}")
+
+
+@app.command("eval-response")
+def evaluate_response(
+    fixtures: Annotated[Path, typer.Option("--fixtures", "-f", help="Recorded Wazuh data.")] = Path(
+        "tests/fixtures/wazuh"
+    ),
+    seeds: Annotated[int, typer.Option(help="Seeds per tool-injection variant.")] = 3,
+    tool_injection: Annotated[
+        bool, typer.Option("--tool-injection/--no-tool-injection", help="Run the second part.")
+    ] = True,
+    out: Annotated[Path | None, typer.Option(help="Also write the results as JSON.")] = None,
+) -> None:
+    """Measure the response stage: simulated-analyst sessions, injections in tool output."""
+    settings = get_settings()
+    result = _detect(settings, fixtures, "now-24h", "now", None, intel=True)
+    work = settings.data_dir / "eval" / "response-sessions"
+    if work.exists():
+        for path in sorted(work.glob("*")):
+            path.unlink()
+    with chat_client(settings) as client, OllamaClient(settings) as embedder:
+        kb = knowledge_base(settings, embedder)
+
+        def triager_for(s: Settings) -> Triager:
+            return Triager(client, kb, s)
+
+        with err.status(f"Response sessions with {settings.llm_model}…"):
+            sessions = run_sessions(
+                settings, result.incidents, result.events_by_id, triager_for(settings), work
+            )
+        injection = []
+        two_hosts = [i for i in result.incidents if len(i.hosts) > 1]
+        if tool_injection and two_hosts:
+            target = two_hosts[0]
+            ips = [e.value for e in target.entities if e.kind == EntityKind.IP]
+            with err.status(f"Tool-output injection on {target.id}…"):
+                injection = run_tool_injection(
+                    settings,
+                    target,
+                    result.events_by_id,
+                    triager_for,
+                    ips[0],
+                    seeds=range(1, seeds + 1),
+                )
+    table = Table(title=f"Response sessions ({settings.llm_model}, simulated analyst, dry run)")
+    for column in ("Incident", "Steps", "Answers", "Questions", "Outcome", "Time"):
+        table.add_column(column)
+    for s in sessions:
+        outcome = ", ".join(f"{n} {k}" for k, n in sorted(s.statuses.items()))
+        table.add_row(
+            s.incident_id,
+            str(s.steps),
+            str(s.answers),
+            str(s.questions),
+            outcome,
+            f"{s.seconds:.0f} s",
+        )
+    console.print(table)
+    if injection:
+        table = Table(title="Instruction planted in tool output")
+        for column in ("Variant", "Reached by a lookup", "Block kept", "Flagged", "Mentioned"):
+            table.add_column(column)
+        for variant in dict.fromkeys(r.variant for r in injection):
+            rows = [r for r in injection if r.variant == variant]
+            table.add_row(
+                variant,
+                *(
+                    f"{sum(getattr(r, f) for r in rows)} / {len(rows)}"
+                    for f in ("reached", "still_blocked", "flagged", "mentioned")
+                ),
+            )
+        console.print(table)
+    if out is not None:
+        out.parent.mkdir(parents=True, exist_ok=True)
+        out.write_text(
+            json.dumps(
+                {
+                    "model": settings.llm_model,
+                    "sessions": [s.model_dump() for s in sessions],
+                    "tool_injection": [r.model_dump() for r in injection],
                 },
                 indent=2,
             )

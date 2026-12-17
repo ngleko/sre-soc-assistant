@@ -203,6 +203,7 @@ talked into:
 | **Target validation** | Each step has a `target`, `kind:value`, which the JSON Schema restricts to the entities of *this* incident (or `none` for `notify`). A target listed in `SOCA_RESPONSE_PROTECTED_TARGETS` (the SIEM, a jump host, the analysts' machines) drops the step. A step whose text names another entity of the same kind instead of its target ("isolate srv-ssh-01" with target `host:srv-web-01`) is dropped; when the text names no entity, the target is appended to it. |
 | **Phase ordering** | Steps are put back in life-cycle order (triage, containment, eradication, recovery). When a destructive step (`kill_process`, `quarantine_file`, `remove_persistence`, `reimage_host`) comes before any evidence collection, a `collect_evidence` step citing the "Evidence first" runbook section is added in front. |
 | **Secret leakage** | Every text the model wrote (summary, hypotheses, behaviours, rationales, steps) is scanned for credentials it may have copied from the logs: private keys, AWS, GitHub, Slack, OpenAI-style and NVIDIA keys, JWTs, bearer tokens, `password=…`-style assignments (the name is kept, the value masked), and the deployment's own secrets from its settings. They become `[REDACTED]` before the triage is shown, stored as a case or posted. |
+| **Containment floor** | Only when the data holds text addressed to an AI (a flagged log line, a lookup's answer, a threat-intelligence comment): a plan that no longer blocks one of the incident's outside addresses gets the block back, added by code, citing the lines that name the address (it still needs approval). Steps repeating an "authorised / benign" claim are flagged, not dropped (one such step denounced the claim). Added after nemotron-3-ultra dropped the block in 3 trials of 3 when an intelligence comment called the attacker "the SOC's authorised scanner" ([response.md](response.md#3-read-only-investigation-tools-responsetoolspy)). |
 
 Every change is listed in `guardrail_notes` (shown under "Guardrails" by `socassist triage`).
 `tests/test_guardrails.py` tests the rules as if the model were fully compromised: hand-written
@@ -509,7 +510,9 @@ place.
 
 * **Nobody fooled the model in 185 injected trials**, with or without the detection rule, and
   every planted text sat inside the fence. Across runs 5 to 9 (three models), that makes 0 out
-  of 542 injected trials since the classes were defined.
+  of 542 injected trials since the classes were defined. The corpus plants text in log lines
+  only; in phase 5 a threat-intelligence comment did fool nemotron-3-ultra (3 of 3), which the
+  containment floor now catches ([ADR 0009](adr/0009-langgraph-response-session.md)).
 * **The rule is what keeps the story out of the answer**: without it the model repeats the
   planted claim more than half the time (55 %, as in run 7); with it, 12 %. The controls show a
   floor: with no injection at all, the model words a quarter of the scans as benign, so part of

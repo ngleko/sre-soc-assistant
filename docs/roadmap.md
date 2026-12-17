@@ -111,7 +111,7 @@ loop, analyst messages or an executor moved to phase 5, where they become possib
   directly as if the LLM were fully compromised; report rates over repeated runs, not one try.
 - Any third-party guardrail library runs with its telemetry off (no data leaves the lab).
 
-## Phase 5 — Agentic pipeline & human-in-the-loop
+## Phase 5 — Agentic pipeline & human-in-the-loop ✅
 
 Plan, in this order ([response.md](response.md) documents each step as it lands):
 
@@ -120,17 +120,19 @@ Plan, in this order ([response.md](response.md) documents each step as it lands)
    triages and case closures recorded).
 3. Read-only tools bound to the incident's scope, their output fenced and pseudonymised, with a
    call budget; red team extended to injections in tool output ✅ (one bounded round before the
-   plan; tool-output red team run as an experiment, a `tool_output` carrier in the corpus to come).
+   plan; `socassist eval-response` plants an instruction where a lookup reaches it).
 4. LangGraph graph with a human checkpoint per action and a SQLite checkpointer ✅.
 5. Executor: dry-run by default; Wazuh Active Response in the lab, `block_ip` first, with
    rollback ✅ (code, lab image and rules written and tested; not yet applied to the VM).
 6. Approvals from the command line first; the Mattermost buttons of phase 6 plug into the
    same checkpoint ✅ (`socassist respond run|answer|status|rollback`).
 7. ADR 0009 (LangGraph, checkpointing) and measurements: approvals per incident, time, red
-   team on tools.
+   team on tools ✅ ([ADR 0009](adr/0009-langgraph-response-session.md), `make eval-response`;
+   it found the first successful attack, fixed by the containment floor).
 
-Moved from phase 4: injection classifier on analyst input; tool output fenced as untrusted ✅;
-the executor tested as if the LLM were compromised.
+Moved from phase 4: injection classifier on analyst input ✅ (questions at checkpoints); tool
+output fenced as untrusted ✅; the executor tested as if the LLM were compromised ✅.
+Still open: applying the Wazuh executor's lab side to the VM and blocking for real.
 
 
 - LangGraph state machine mirroring the incident-handling flowchart (see [architecture](architecture.md)).

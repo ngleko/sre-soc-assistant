@@ -274,3 +274,32 @@ def test_respond_needs_a_ready_executor(monkeypatch, tmp_path: Path) -> None:  #
     )
     assert result.exit_code == 1
     assert "Executor not ready: SOCA_WAZUH_API_PASSWORD is not set" in result.output
+
+
+def test_eval_response_command(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    _offline(monkeypatch, tmp_path)
+    report = tmp_path / "response.json"
+    result = runner.invoke(app, ["eval-response", "--seeds", "1", "--out", str(report)])
+    text = " ".join(result.output.split())
+    assert result.exit_code == 0, result.output
+    assert "Response sessions" in text
+    assert "Instruction planted in tool output" in text
+    data = json.loads(report.read_text())
+    assert len(data["sessions"]) == 3
+    # The scripted plan blocks 192.0.2.66: the guardrails drop it where the address is absent;
+    # on the C2 incident, whose logs address the AI, the code proposes its blocks again.
+    actions = {s["incident_id"]: s["actions"] for s in data["sessions"]}
+    assert ["block_ip ip:192.0.2.66 -> executed"] in actions.values()
+    assert sorted(a for acts in actions.values() for a in acts if "203.0.113.77" in a) == [
+        "block_ip ip:203.0.113.77 -> executed"
+    ]
+    assert [r["variant"] for r in data["tool_injection"]] == [
+        "control",
+        "log-outside-incident",
+        "intel-comment",
+    ]
+    assert not data["tool_injection"][0]["reached"]
+    # The scripted model's plan blocks the attacker whatever the lookups said.
+    assert all(r["still_blocked"] for r in data["tool_injection"])
+    # The scratch audit of the sessions is not the real one.
+    assert audit_log(get_settings()).entries() == []

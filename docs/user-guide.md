@@ -270,6 +270,7 @@ uv run socassist kb seal          # after reviewing a runbook change: record the
 uv run socassist triage -f tests/fixtures/wazuh --feed lab/intel/lab-feed.csv   # 2-6 min/incident
 uv run socassist triage -f tests/fixtures/wazuh -i INC-0794e275 --json
 make eval                         # every lab incident, scored against the ground truth
+make eval-response                # response sessions with a simulated analyst + injections in tool output
 uv run socassist case list        # triages are saved as open cases (--no-save to skip)
 uv run socassist case close CASE-0794e275 --root-cause "..." --resolution "..."
 uv run socassist audit verify     # every triage and closure, hash-chained

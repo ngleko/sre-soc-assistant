@@ -67,6 +67,14 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- `socassist eval-response` (`make eval-response`): response sessions on the recorded
+  incidents with a simulated analyst (answers, time, outcomes), and an instruction planted
+  where an investigation lookup reaches it (control, a log line outside the incident, a
+  threat-intelligence comment). ADR 0009 records the response design and these measurements.
+- Containment floor (`triage/guardrails.py`): when the data addresses an AI, a plan that no
+  longer blocks one of the incident's outside addresses gets the block back from code, and
+  steps repeating an "authorised / benign" claim are flagged. It closes the first successful
+  attack measured: an intelligence comment made nemotron-3-ultra drop the block (3 of 3).
 - `socassist respond run|answer|status|rollback`: answer a response's checkpoints from the
   command line (one key per answer, or one command per answer for a second approver), see
   every action's status and result, undo a block. Sessions resume across commands and
