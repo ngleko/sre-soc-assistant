@@ -217,6 +217,24 @@ class Settings(BaseSettings):
         default="soc-leads",
         description="Private channel whose members may give a two-person action its 2nd approval.",
     )
+    chat_action_key: SecretStr | None = Field(
+        default=None,
+        description="Signs the war room's buttons (Mattermost does not): SOC_ACTION_KEY of "
+        "lab/mattermost/.env. At least 16 characters.",
+    )
+    chat_listen: str = Field(
+        default="172.31.0.1",
+        description="Where the callback server listens: the war-room network's gateway only.",
+    )
+    chat_port: int = Field(default=8090, ge=1, le=65535)
+    chat_callback_url: str = Field(
+        default="http://soc-assistant:8090",
+        description="The callback server as Mattermost reaches it.",
+    )
+    chat_mattermost_address: str = Field(
+        default="172.31.0.10",
+        description="The only address the callback server accepts calls from.",
+    )
     response_executor: Literal["dry_run", "wazuh"] = Field(
         default="dry_run",
         description="What runs approved actions: a dry run that only says what it would do, or "
@@ -268,6 +286,7 @@ class Settings(BaseSettings):
                 self.wazuh_indexer_password,
                 self.wazuh_api_password,
                 self.chat_token,
+                self.chat_action_key,
                 self.virustotal_api_key,
                 self.abuseipdb_api_key,
                 self.malwarebazaar_api_key,

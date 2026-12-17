@@ -69,6 +69,11 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- `socassist chat serve` and buttons in the incident thread: Approve, Reject, Modify and
+  Investigate on each checkpoint of the response session, the outcome and the next checkpoint
+  posted in the thread. Each click is checked: from Mattermost's address only, an HMAC over the
+  incident, step, decision and action version (Mattermost does not sign button calls), the
+  clicker's Mattermost identity, a lead in the second approval of a two-person action.
 - `socassist chat check|post`: the bot opens one thread per incident in `~soc-incidents` with
   the triage card (summary, injection warning, hypotheses, the proposed response and who
   decides each step, guardrail notes). Model text is escaped before posting: no link, image,

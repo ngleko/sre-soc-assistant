@@ -130,6 +130,11 @@ Passwords and the token go to `lab/mattermost/.env` (mode 600, never committed).
 security-update pings, e-mail and the plugin marketplace are off. For now it runs on the
 analyst's laptop; ADR 0005 places it on the lab VM later.
 
+The compose file fixes the network (`172.31.0.0/24`, Mattermost at `172.31.0.10`): button clicks
+reach `socassist chat serve` on the gateway `172.31.0.1`, named `soc-assistant` inside
+Mattermost, the only internal address it may call. The bootstrap also writes `SOC_ACTION_KEY`,
+the key that signs the buttons; copy it to `SOCA_CHAT_ACTION_KEY` in `.env`.
+
 ## Recording offline fixtures
 
 ```bash

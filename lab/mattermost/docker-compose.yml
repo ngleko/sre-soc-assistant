@@ -1,7 +1,8 @@
 # The SOC war room (ADR 0005): Mattermost and its database, for the assistant's bot.
 # Development setup on the analyst's laptop: published on 127.0.0.1 only, nothing reachable from
-# the network. The button callbacks of the bot reach the assistant on the host through
-# host.docker.internal. Secrets come from lab/mattermost/.env (bootstrap.sh, never committed).
+# the network. Button clicks reach the assistant's callback server (socassist chat serve) on the
+# host at soc-assistant = 172.31.0.1, the gateway of this network: it listens there only, and
+# accepts calls from Mattermost's fixed address 172.31.0.10 only. Secrets come from lab/mattermost/.env (bootstrap.sh, never committed).
 # Telemetry, security-update pings and outgoing e-mail are off: no incident text leaves the host.
 name: soc-chat
 
@@ -37,7 +38,7 @@ services:
       MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION: "true"
       MM_SERVICESETTINGS_ENABLEUSERACCESSTOKENS: "true"
       # Interactive buttons call the assistant on the host; nothing else internal is allowed.
-      MM_SERVICESETTINGS_ALLOWEDUNTRUSTEDINTERNALCONNECTIONS: host.docker.internal
+      MM_SERVICESETTINGS_ALLOWEDUNTRUSTEDINTERNALCONNECTIONS: soc-assistant
       MM_SERVICESETTINGS_ENABLESECURITYFIXALERT: "false"
       MM_LOGSETTINGS_ENABLEDIAGNOSTICS: "false"
       MM_LOGSETTINGS_CONSOLELEVEL: WARN
@@ -48,13 +49,15 @@ services:
     ports:
       - "127.0.0.1:8065:8065"
     extra_hosts:
-      - host.docker.internal:host-gateway
+      - soc-assistant:172.31.0.1
     volumes:
       - mm_data:/mattermost/data
       - mm_config:/mattermost/config
       - mm_logs:/mattermost/logs
       - mm_plugins:/mattermost/plugins
-    networks: [chat]
+    networks:
+      chat:
+        ipv4_address: 172.31.0.10
 
 volumes:
   mm_db:
@@ -66,3 +69,7 @@ volumes:
 networks:
   chat:
     name: soc-chat
+    ipam:
+      config:
+        - subnet: 172.31.0.0/24
+          gateway: 172.31.0.1

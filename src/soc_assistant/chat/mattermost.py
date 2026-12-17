@@ -69,6 +69,14 @@ class Mattermost:
             body["props"] = props
         self._call("PUT", f"/posts/{post_id}/patch", json=body)
 
+    def open_dialog(self, trigger_id: str, url: str, dialog: dict[str, Any]) -> None:
+        """An interactive dialog, for the text a Modify or an Investigate needs."""
+        self._call(
+            "POST",
+            "/actions/dialogs/open",
+            json={"trigger_id": trigger_id, "url": url, "dialog": dialog},
+        )
+
     def usernames(self, channel_id: str) -> set[str]:
         """Who is in a channel (the leads are the members of ~soc-leads)."""
         members = self._call("GET", f"/channels/{channel_id}/members", params={"per_page": 200})

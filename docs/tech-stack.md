@@ -73,7 +73,7 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 
 ### httpx ✅
 - **What:** a modern HTTP client (sync and async).
-- **Role:** talks to Ollama's REST API (later also Wazuh and Mattermost).
+- **Role:** talks to the REST APIs of Ollama, Wazuh and Mattermost.
 - **How it works:** `httpx.Client(base_url=..., timeout=...)` keeps connections open; we set a
   long timeout because CPU inference is slow.
 
@@ -227,7 +227,7 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 - **What:** the standard Python library for arrays and linear algebra.
 - **Role:** stores the embeddings and ranks them (one matrix product per query).
 
-### LangGraph ⏳ phase 5
+### LangGraph ✅
 - **What:** a library for building agents as **state machines** (graphs of nodes sharing a state).
 - **Role:** the incident workflow (qualify → analyse → preserve → plan → human review → execute →
   report) mirrors the team's incident-handling flowchart.
@@ -292,14 +292,26 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 
 ## 8. Analyst interface
 
-### Mattermost ⏳ phase 6
+### Mattermost ✅
 - **What:** an open-source, self-hosted team chat (a Slack alternative), backed by PostgreSQL.
 - **Role:** the **war room**: one thread per incident, the triage card, interactive buttons
   (Approve / Reject / Modify / Investigate) and questions to the assistant.
 - **How it works:** the assistant is a *bot account* that posts through the REST API; *interactive
   message buttons* call back an HTTP endpoint of the assistant with the identity of the clicking
-  user, which resumes the paused LangGraph run.
+  user, which resumes the paused LangGraph run. Mattermost does not sign those calls: the
+  assistant signs each button itself ([war-room.md](war-room.md)).
 - **Why ChatOps:** see [ADR 0005](adr/0005-chatops-war-room.md).
+
+### Starlette + uvicorn ✅
+- **What:** Starlette is a small Python web framework (routes, requests, JSON responses);
+  uvicorn is the server that runs it. Both BSD-3-Clause.
+- **Role:** `socassist chat serve`, the two endpoints Mattermost calls (`/actions` for the
+  buttons, `/dialogs` for Modify and Investigate).
+- **How it works:** each call runs in a worker thread, one answer at a time, because the
+  response session is a state machine; the handlers are plain functions tested with Starlette's
+  `TestClient`, without a network.
+- **Why not FastAPI:** two routes need no validation layer or OpenAPI page; FastAPI is built on
+  Starlette anyway.
 
 ### PostgreSQL ⏳ phase 5–6
 - **What:** the reference open-source relational database.

@@ -36,7 +36,39 @@ Only `chat/cards.py` writes Markdown; every model-written field goes through `sa
 length cap. Tested with hostile strings (`tests/test_chat.py`) and checked on the live server:
 an escaped `@alice` left her mention count at 0, a raw one raised it to 1.
 
-## 3. What the bot may do
+## 3. Deciding in the thread (`chat/actions.py`, `chat/server.py`, `socassist chat serve`)
+
+```bash
+uv run socassist chat serve -f tests/fixtures/wazuh     # receives the clicks; Ctrl-C to stop
+```
+
+After the card, `chat post` posts the first checkpoint: one action, its risk, who decides, why,
+and four buttons, **Approve**, **Reject**, **Modify…** and **Investigate…** (the last two open a
+dialog; Investigate disappears once the questions allowed are used). A decision turns the post
+into its outcome (`✅ approved by alice, carol`) and the next checkpoint follows in the thread;
+when nothing waits, the results table. It is the same response session as
+`socassist respond`: the CLI and the war room can answer the same incident.
+
+Mattermost does not sign the calls its buttons make, so the server checks each call itself:
+
+| Check | Refuses |
+|---|---|
+| it comes from Mattermost's own address (`SOCA_CHAT_MATTERMOST_ADDRESS`), and the server listens on the war-room network's gateway only | anyone else on the host or the network (HTTP 403) |
+| the button's context carries an HMAC (`SOCA_CHAT_ACTION_KEY`) over incident, step, decision and the action's version | a made-up button, a signature moved to another step or incident, a Reject turned into an Approve |
+| the version is still the one waiting (target, text, when asked, answers so far) | an old button, or a dialog, once the action was decided, modified or questioned |
+| who clicked is the Mattermost user of the call; the second approval of a two-person action must come from a different person, one of the two a member of `~soc-leads` | the same person twice, two analysts without a lead |
+
+Only then does the session get the answer, with its own rules (timeout, policy re-judging a
+modified action, injection screening of questions, audit). Refusals are ephemeral: only the
+person who clicked sees them.
+
+**Checked live** (Qwen4, INC-41270d33, clicks made through Mattermost by `alice`, `bob`,
+`carol`): alice's second approval and bob's (not a lead) were refused with the message above,
+carol's completed the isolation; a question answered by the lookups in 3.3 s; a modification
+re-judged by the policy; 3 actions executed (dry run), 6 rejected; the results table in the
+thread; audit chain intact. A direct call from the host: HTTP 403.
+
+## 4. What the bot may do
 
 The bot account belongs to the team and to `~soc-incidents` and `~soc-leads` (to read who the
 leads are). It posts and edits its own messages; it creates no user and changes no setting. Its

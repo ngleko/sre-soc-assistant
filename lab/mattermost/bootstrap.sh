@@ -4,7 +4,8 @@
 #   ~soc-leads (its members are the leads who may give the second approval of a two-person
 #   action); a system admin, three analysts (alice, bob, carol: carol is a lead) and the bot
 #   "socassist" with an access token.
-# Generated passwords and the bot token go to lab/mattermost/.env (mode 600), never printed.
+# Generated passwords, the bot token and the key that signs the bot's buttons (SOC_ACTION_KEY)
+# go to lab/mattermost/.env (mode 600), never printed.
 # Usage (from the repository):  lab/mattermost/bootstrap.sh
 set -euo pipefail
 DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -23,7 +24,8 @@ get_env() { grep "^$1=" "${ENV_FILE}" 2>/dev/null | cut -d= -f2- || true; }
 
 touch "${ENV_FILE}"
 chmod 600 "${ENV_FILE}"
-for name in MM_DB_PASSWORD MM_PASSWORD_ADMIN MM_PASSWORD_ALICE MM_PASSWORD_BOB MM_PASSWORD_CAROL; do
+for name in MM_DB_PASSWORD MM_PASSWORD_ADMIN MM_PASSWORD_ALICE MM_PASSWORD_BOB MM_PASSWORD_CAROL \
+  SOC_ACTION_KEY; do
   [ -n "$(get_env "${name}")" ] || set_env "${name}" "$(secret)"
 done
 

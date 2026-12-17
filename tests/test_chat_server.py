@@ -1,0 +1,240 @@
+"""The war room's callback server, driven like Mattermost would, by legitimate and hostile calls."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Iterator
+from contextlib import contextmanager
+from pathlib import Path
+from typing import Any
+
+import pytest
+from pydantic import SecretStr
+from starlette.testclient import TestClient
+
+from soc_assistant.chat.actions import Signer, action_props
+from soc_assistant.chat.server import WarRoom, create_app, post_next
+from soc_assistant.chat.threads import Threads
+from soc_assistant.config import Settings
+from soc_assistant.response import AuditLog
+from soc_assistant.response.session import ResponseSession
+from soc_assistant.triage import Triager
+from tests.test_session import Clock, llm
+from tests.test_triage import honeytoken_incident, kb, lab
+
+KEY = "k" * 32
+USERS = {"u-alice": "alice", "u-bob": "bob", "u-carol": "carol"}
+
+
+class FakeChat:
+    """Mattermost as the server sees it: users, the leads channel, posts and dialogs."""
+
+    def __init__(self, leads: set[str]) -> None:
+        self.leads = leads
+        self.posts: list[dict[str, Any]] = []
+        self.updates: list[tuple[str, str]] = []
+        self.dialogs: list[dict[str, Any]] = []
+
+    def username(self, user_id: str) -> str:
+        return USERS[user_id]
+
+    def channel_id(self, name: str | None = None) -> str:
+        return name or "C"
+
+    def usernames(self, channel_id: str) -> set[str]:
+        return set(self.leads)
+
+    def post(
+        self, channel_id: str, message: str, root_id: str | None = None, props: Any = None
+    ) -> dict[str, Any]:
+        self.posts.append({"message": message, "root_id": root_id, "props": props or {}})
+        return {"id": f"P{len(self.posts)}"}
+
+    def update(self, post_id: str, message: str, props: Any = None) -> None:
+        self.updates.append((post_id, message))
+
+    def open_dialog(self, trigger_id: str, url: str, dialog: dict[str, Any]) -> None:
+        self.dialogs.append({"trigger_id": trigger_id, "url": url, "dialog": dialog})
+
+
+class Room:
+    def __init__(self, tmp_path: Path, leads: set[str] = frozenset({"carol"})) -> None:  # type: ignore[assignment]
+        self.settings = Settings(
+            _env_file=None,
+            data_dir=tmp_path / "data",
+            chat_action_key=SecretStr(KEY),
+            chat_mattermost_address="testclient",
+        )
+        self.chat = FakeChat(set(leads))
+        self.threads = Threads(tmp_path / "threads.json")
+        self.signer = Signer(KEY)
+        self.fake = llm()
+        self.audit = AuditLog(tmp_path / "audit.jsonl")
+        self.incident = honeytoken_incident()
+        self.threads.set(self.incident.id, "ROOT")
+        room = WarRoom(self.settings, self.chat, self.threads, self.signer, self.open)  # type: ignore[arg-type]
+        self.client = TestClient(create_app(room))
+        with self.open(self.incident.id) as session:
+            session.start()
+            post_next(self.settings, self.chat, self.threads, self.signer, session)  # type: ignore[arg-type]
+
+    @contextmanager
+    def open(self, incident_id: str) -> Iterator[ResponseSession]:
+        with ResponseSession(
+            self.settings,
+            self.incident,
+            lab().events_by_id,
+            Triager(self.fake, kb(), self.settings),
+            self.audit,
+            clock=Clock(),
+        ) as session:
+            yield session
+
+    def buttons(self) -> dict[str, dict[str, Any]]:
+        """The buttons of the latest checkpoint post, by decision."""
+        last = next(p for p in reversed(self.chat.posts) if p["props"])
+        return {a["id"]: a for a in last["props"]["attachments"][0]["actions"]}
+
+    def click(self, button: str, user: str = "u-alice", **changes: Any) -> Any:
+        context = dict(self.buttons()[button]["integration"]["context"]) | changes
+        body = {"user_id": user, "context": context, "post_id": "PX", "trigger_id": "T"}
+        return self.client.post("/actions", json=body)
+
+    def pending(self) -> dict[str, Any] | None:
+        with self.open(self.incident.id) as session:
+            return session.pending()
+
+
+def test_a_response_in_the_war_room(tmp_path: Path) -> None:
+    room = Room(tmp_path)
+    assert room.pending()["kind"] == "block_ip"  # type: ignore[index]
+    assert room.chat.posts[0]["root_id"] == "ROOT"
+    answer = room.click("approve").json()
+    assert "approved by alice" in answer["update"]["message"]
+    assert answer["update"]["props"] == {}  # the buttons are gone
+    assert room.pending()["kind"] == "isolate_host"  # type: ignore[index]
+
+    # Two-person: alice, then a lead.
+    first = room.click("approve").json()
+    assert "Approvals: 1 of 2 (alice)" in first["update"]["message"]
+    again = room.click("approve").json()
+    assert again["ephemeral_text"].startswith("You already approved")
+    not_lead = room.click("approve", user="u-bob").json()
+    assert "must come from a lead (~soc-leads)" in not_lead["ephemeral_text"]
+    lead = room.click("approve", user="u-carol").json()
+    assert "approved by alice, carol" in lead["update"]["message"]
+
+    # Reject the rest, then the results are posted in the thread.
+    while room.pending() is not None:
+        room.click("reject", user="u-bob")
+    assert room.chat.posts[-1]["message"].startswith("**Response to")
+    assert "✅ executed" in room.chat.posts[-1]["message"]
+    decisions = [e for e in room.audit.entries() if e.event == "decision"]
+    assert {e.actor for e in decisions} == {"alice", "bob", "carol"}
+    assert room.audit.verify().ok
+
+
+def test_calls_not_from_mattermost_are_refused(tmp_path: Path) -> None:
+    room = Room(tmp_path)
+    room.settings.chat_mattermost_address = "172.31.0.10"
+    assert room.click("approve").status_code == 403
+    assert room.client.post("/dialogs", json={}).status_code == 403
+    assert room.pending()["approvals"] == []  # type: ignore[index]
+
+
+@pytest.mark.parametrize(
+    "forged",
+    [
+        {"sig": "0" * 64},  # a signature made up
+        {"step": 3},  # a real signature moved to another step
+        {"decision": "approve", "incident": "INC-other"},
+    ],
+)
+def test_forged_buttons_do_nothing(tmp_path: Path, forged: dict[str, Any]) -> None:
+    room = Room(tmp_path)
+    answer = room.click("reject", **forged).json()
+    assert "not signed by the assistant" in answer["ephemeral_text"]
+    assert room.pending()["kind"] == "block_ip"  # type: ignore[index]
+
+
+def test_a_reject_button_cannot_become_an_approval(tmp_path: Path) -> None:
+    room = Room(tmp_path)
+    answer = room.click("reject", decision="approve").json()  # decision swapped, same signature
+    assert "not signed" in answer["ephemeral_text"]
+
+
+def test_an_old_button_is_stale(tmp_path: Path) -> None:
+    room = Room(tmp_path)
+    old = dict(room.buttons()["approve"]["integration"]["context"])
+    room.click("approve")
+    body = {"user_id": "u-bob", "context": old, "post_id": "PX", "trigger_id": "T"}
+    answer = room.client.post("/actions", json=body).json()
+    assert answer["ephemeral_text"].startswith("This action was already decided")
+
+
+def test_modify_and_investigate_go_through_dialogs(tmp_path: Path) -> None:
+    room = Room(tmp_path)
+    assert room.click("investigate").json() == {}
+    dialog = room.chat.dialogs[-1]
+    assert dialog["url"] == "http://soc-assistant:8090/dialogs"
+    state = dialog["dialog"]["state"]
+    asked = room.client.post(
+        "/dialogs",
+        json={
+            "user_id": "u-alice",
+            "state": state,
+            "submission": {"question": "Did it touch srv-ssh-01?"},
+        },
+    )
+    assert asked.json() == {}
+    assert room.chat.updates[-1] == (
+        "PX",
+        "**Step 2 · block_ip → ip:192\\[.\\]0\\[.\\]2\\[.\\]66** · 🔎 question asked (alice): "
+        "see below",
+    )
+    shown = room.chat.posts[-1]["message"]
+    assert "> Q: Did it touch srv-ssh-01?" in shown
+    assert "\n> " in shown.split("Did it touch", 1)[1]  # the answer follows, one line each
+    assert room.pending()["answers"]  # type: ignore[index]
+    # The same dialog submitted again is stale: the question restarted the checkpoint.
+    again = room.client.post(
+        "/dialogs", json={"user_id": "u-bob", "state": state, "submission": {"question": "x"}}
+    )
+    assert again.json()["error"].startswith("This action was already decided")
+
+    room.click("modify")
+    modified = room.client.post(
+        "/dialogs",
+        json={
+            "user_id": "u-bob",
+            "state": room.chat.dialogs[-1]["dialog"]["state"],
+            "submission": {"target": "ip:198.51.100.7", "note": "wrong address"},
+        },
+    )
+    assert modified.json() == {}
+    # The policy judged the new version: an address outside the incident is refused.
+    assert room.pending()["kind"] == "isolate_host"  # type: ignore[index]
+    assert room.client.post("/dialogs", json={"cancelled": True, "user_id": "u-bob"}).json() == {}
+    bad = room.client.post("/dialogs", json={"user_id": "u-bob", "state": "not json"}).json()
+    assert "not signed" in bad["error"]
+
+
+def test_no_investigate_button_once_the_questions_are_used(tmp_path: Path) -> None:
+    pending = {
+        "incident_id": "INC-1",
+        "step": 1,
+        "kind": "block_ip",
+        "target": "ip:192.0.2.66",
+        "action": "Block",
+        "asked_at": "t",
+        "answers": [],
+        "investigations_left": 0,
+    }
+    ids = [
+        a["id"] for a in action_props(pending, Signer(KEY), "http://x")["attachments"][0]["actions"]
+    ]
+    assert ids == ["approve", "reject", "modify"]
+    with pytest.raises(ValueError, match="16 characters"):
+        Signer("short")
+    assert not Signer(KEY).verify({"incident": "x"})
+    assert json.loads(json.dumps(Signer(KEY).context("i", 1, "approve", "t")))["sig"]

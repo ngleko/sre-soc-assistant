@@ -20,6 +20,8 @@ from rich.tree import Tree
 from soc_assistant import __version__
 from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
+from soc_assistant.chat.actions import Signer
+from soc_assistant.chat.server import WarRoom, create_app, post_next
 from soc_assistant.config import Settings, get_settings
 from soc_assistant.correlation import Incident
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
@@ -943,17 +945,8 @@ _STATUS_STYLE = {
 
 
 @contextmanager
-def _response(
-    settings: Settings, incident_id: str, fixtures: Path | None, since: str, until: str
-) -> Iterator[ResponseSession]:
-    """The incident's response session, with the model, knowledge base and executor it needs."""
-    result = _detect(settings, fixtures, since, until, None, intel=True)
-    incident = next((i for i in result.incidents if i.id == incident_id), None)
-    if incident is None:
-        console.print(
-            Text(f"No incident {incident_id} in this window (use the same --since/--fixtures)")
-        )
-        raise typer.Exit(1)
+def _sessions(settings: Settings, result: Detection) -> Iterator[Any]:
+    """Opens the response session of any incident of ``result`` (model, KB, executor ready)."""
     try:
         executor = executor_for(settings)
     except ExecutorError as exc:
@@ -962,10 +955,33 @@ def _response(
     with chat_client(settings) as client, OllamaClient(settings) as embedder:
         store = _case_store(settings)
         triager = Triager(client, knowledge_base(settings, embedder), settings, store.all())
-        with ResponseSession(
-            settings, incident, result.events_by_id, triager, audit_log(settings), executor
-        ) as session:
-            yield session
+
+        @contextmanager
+        def open_session(incident_id: str) -> Iterator[ResponseSession]:
+            incident = next((i for i in result.incidents if i.id == incident_id), None)
+            if incident is None:
+                raise KeyError(incident_id)
+            with ResponseSession(
+                settings, incident, result.events_by_id, triager, audit_log(settings), executor
+            ) as session:
+                yield session
+
+        yield open_session
+
+
+@contextmanager
+def _response(
+    settings: Settings, incident_id: str, fixtures: Path | None, since: str, until: str
+) -> Iterator[ResponseSession]:
+    """The incident's response session, with the model, knowledge base and executor it needs."""
+    result = _detect(settings, fixtures, since, until, None, intel=True)
+    if not any(i.id == incident_id for i in result.incidents):
+        console.print(
+            Text(f"No incident {incident_id} in this window (use the same --since/--fixtures)")
+        )
+        raise typer.Exit(1)
+    with _sessions(settings, result) as open_session, open_session(incident_id) as session:
+        yield session
 
 
 def _pending_panel(pending: dict[str, Any]) -> Tree:
@@ -1207,6 +1223,43 @@ def chat_post(
             threads.set(incident, post["id"])
             audit_log(settings).append("assistant", "chat.thread", incident, {"post": post["id"]})
             console.print(f"Posted: {chat.permalink(post['id'])}")
+            if settings.chat_action_key is None:
+                console.print("[yellow]No SOCA_CHAT_ACTION_KEY: the thread has no buttons.[/]")
+                return
+            signer = Signer(settings.chat_action_key.get_secret_value())
+            post_next(settings, chat, threads, signer, session)
+            console.print(
+                "First checkpoint posted: answer it in the thread (socassist chat serve)."
+            )
     except ChatError as exc:
         console.print(Text(f"War room not ready: {exc}", style="red"))
         raise typer.Exit(1) from exc
+
+
+@chat_app.command("serve")
+def chat_serve(
+    fixtures: FixturesOpt = None,
+    since: SinceOpt = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+) -> None:
+    """Receive the war room's button clicks and dialogs (Ctrl-C to stop)."""
+    import uvicorn
+
+    settings = get_settings()
+    if settings.chat_action_key is None:
+        console.print(Text("SOCA_CHAT_ACTION_KEY is not set (make chat-up writes it)", style="red"))
+        raise typer.Exit(1)
+    result = _detect(settings, fixtures, since, until, None, intel=True)
+    signer = Signer(settings.chat_action_key.get_secret_value())
+    with Mattermost(settings) as chat, _sessions(settings, result) as open_session:
+        room = WarRoom(settings, chat, _threads(settings), signer, open_session)
+        console.print(
+            f"War room callbacks on http://{settings.chat_listen}:{settings.chat_port} "
+            f"(accepting {settings.chat_mattermost_address} only)"
+        )
+        uvicorn.run(
+            create_app(room),
+            host=settings.chat_listen,
+            port=settings.chat_port,
+            log_level="warning",
+        )

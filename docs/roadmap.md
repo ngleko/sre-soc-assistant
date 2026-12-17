@@ -163,7 +163,7 @@ Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later)
    no link, image, mention or layout of the attacker's choosing; [war-room.md](war-room.md)).
 3. Approve / Reject / Modify / Investigate buttons on the same response session; the approver
    is the Mattermost user, a two-person action needs a member of `~soc-leads`; callbacks
-   signed (HMAC), since Mattermost does not sign them.
+   signed (HMAC), since Mattermost does not sign them ✅ ([war-room.md](war-room.md#3-deciding-in-the-thread-chatactionspy-chatserverpy-socassist-chat-serve)).
 4. Questions in the thread, answered with cited events, screened for injections.
 5. NIS2 and GDPR clocks with a checklist and reminders.
 6. Post-incident report generated from the audit log.
