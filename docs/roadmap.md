@@ -189,10 +189,14 @@ chain, false positives included.
    `SOCA_INGEST_MAX_EVENTS`, only the fields the normaliser uses, oversized log lines cut, and a
    warning when the cap is reached or archiving is off
    ([detection-and-correlation.md](detection-and-correlation.md#1-ingestion-and-normalisation-ingest)).
-2. Continuous mode, `socassist watch`: poll the indexer incrementally (a persisted cursor),
+2. Least privilege on the SIEM ✅: socassist reads with `socassist-reader`, allowed to read the two
+   event indices only (`make wazuh-reader`); reading as `admin` is reported.
+3. Real log sources: an agent on a workstation in daily use (normal activity, false positives) and
+   on an Internet-facing server (real attacks), observe-only (no automatic response there).
+4. Continuous mode, `socassist watch`: poll the indexer incrementally (a persisted cursor),
    recognise an incident that grows instead of opening a new one, triage new incidents and open
    their thread, survive restarts and indexer outages.
-3. Purple-team evaluation: run every scenario automatically and measure detection, triage
+5. Purple-team evaluation: run every scenario automatically and measure detection, triage
    accuracy, ATT&CK mapping, plan safety, time to triage, tokens and estimated energy; replay
    benign activity to measure **false positives**; compare rules only, model, model and
    guardrails; an **ATT&CK Navigator layer** of the coverage; a regression gate in CI on recorded

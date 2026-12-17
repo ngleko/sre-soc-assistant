@@ -5,7 +5,7 @@ CA_PATH = wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem
 API_CERT = docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt
 NEED_SSH = @test -n "$(VM_SSH)" || { echo "Set SOCA_VM_SSH=user@host (in .env or the environment)"; exit 1; }
 
-.PHONY: help install install-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert chat-up chat-down doctor lab-sync kb eval eval-response eval-chat redteam
+.PHONY: help install install-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert wazuh-reader chat-up chat-down doctor lab-sync kb eval eval-response eval-chat redteam
 
 help:  ## List the targets (the default)
 	@grep -E '^[a-z][a-z0-9-]*:[^#]*## ' $(MAKEFILE_LIST) | sed -E 's/:[^#]*## /\t/' | expand -t 18
@@ -44,6 +44,12 @@ wazuh-ca:  ## Fetch the lab's root CA (public) to .lab/ to verify the indexer's 
 wazuh-api-cert:  ## Fetch the Wazuh API's self-signed certificate (public) to .lab/ to pin it (local lab, or SOCA_VM_SSH)
 	mkdir -p .lab
 	$(if $(VM_SSH),ssh $(VM_SSH) '$(API_CERT)',$(API_CERT)) > .lab/wazuh-api.pem
+
+LAB_ON_HOST = $(if $(VM_SSH),ssh $(VM_SSH) 'cd ~/sre-soc-assistant/lab && $(1)',cd lab && $(1))
+wazuh-reader:  ## Create the read-only indexer account socassist reads with, and store it in .env (local lab, or SOCA_VM_SSH)
+	$(call LAB_ON_HOST,scripts/create-indexer-reader.sh)
+	@$(call LAB_ON_HOST,sed -n s/^WAZUH_SOC_INDEXER_PASSWORD=//p .env) | scripts/env-set.sh SOCA_WAZUH_INDEXER_PASSWORD
+	@echo socassist-reader | scripts/env-set.sh SOCA_WAZUH_INDEXER_USER
 
 install-cli: man  ## Install the socassist command and its man page for every terminal; set SOCA_HOME to this folder
 	uv tool install --force --editable .

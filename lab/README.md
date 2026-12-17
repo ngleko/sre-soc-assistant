@@ -9,7 +9,7 @@ A small, self-contained security lab that runs on any Docker host (this machine 
 | `replay/` | Attack **telemetry replay**: six scenarios of realistic, timestamped log lines and inert file changes, written where the agents look, each with its ground truth |
 | `wazuh/config/wazuh_cluster/local_rules.xml` | Two **custom Wazuh rules** (honeytoken account, cron job from a hidden directory), with expected results in `wazuh/rules-tests.tsv` |
 | `intel/lab-feed.csv` | A small, fictional threat-intelligence feed (documentation addresses and `.example` domains only) |
-| `scripts/` | `provision-host.sh` (prepare a fresh Ubuntu host) · `bootstrap.sh` (idempotent setup) · `prepare-runtime.sh` (directories + honeytokens) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) · `reload-rules.sh` (custom rules and manager configuration) / `test-rules.sh` |
+| `scripts/` | `provision-host.sh` (prepare a fresh Ubuntu host) · `bootstrap.sh` (idempotent setup) · `prepare-runtime.sh` (directories + honeytokens) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) · `create-indexer-reader.sh` (the assistant's read-only indexer account; `make wazuh-reader` runs it and fills `.env`) · `reload-rules.sh` (custom rules and manager configuration) / `test-rules.sh` |
 
 ```mermaid
 flowchart LR
@@ -108,6 +108,7 @@ container also resets event archiving; re-run `bootstrap.sh` afterwards.
 scripts/upgrade-targets.sh   # once: rebuild the targets with iptables, jq and soc-firewall (keeps agent ids)
 scripts/reload-rules.sh      # rule 100200: what soc-firewall did, confirmed by alert
 scripts/create-api-user.sh   # API user soc-assistant: active response + read on agents 001, 002 only
+scripts/create-indexer-reader.sh  # indexer user socassist-reader: read on wazuh-alerts-*, wazuh-archives-* only
 ```
 
 Then on your machine: `make tunnel-wazuh` (now also forwards the API, 55000), `make wazuh-api-cert`,

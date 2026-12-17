@@ -263,7 +263,7 @@ replayable attacks, in Docker on this machine or on a server ([lab/README.md](la
 cd lab && scripts/provision-host.sh && scripts/bootstrap.sh   # once, on the lab host (Ubuntu)
 replay/replay.py ssh-bruteforce-ato                            # play an attack
 cd .. && make wazuh-ca                                         # the lab's CA, to verify its TLS
-export SOCA_WAZUH_INDEXER_PASSWORD=...    # WAZUH_INDEXER_PASSWORD of lab/.env; or put it in .env
+make wazuh-reader                         # a read-only indexer account, stored in .env
 uv run socassist incidents --since now-1h                      # live: no -f
 ```
 

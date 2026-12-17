@@ -130,7 +130,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_WAZUH_INDEXER_URL` | `https://localhost:9200` | Wazuh indexer API (through `make tunnel-wazuh`) |
 | `SOCA_INGEST_MAX_EVENTS` | `200000` | Most documents read per run: alerts first, then archived events; reaching it is reported (memory: about 1 KB each) |
 | `SOCA_INGEST_MAX_LINE_CHARS` | `4096` | Longest raw log line kept; longer ones are cut and marked |
-| `SOCA_WAZUH_INDEXER_USER` | `admin` | Indexer user |
+| `SOCA_WAZUH_INDEXER_USER` | `admin` | Indexer user: use a read-only account (`make wazuh-reader` creates `socassist-reader`); reading as `admin` is reported |
 | `SOCA_WAZUH_INDEXER_PASSWORD` | *(none)* | Indexer password: set it in your shell, never in a committed file |
 | `SOCA_WAZUH_CA_CERT` | *(none)* | CA used to verify the indexer certificate (`make wazuh-ca` → `.lab/wazuh-root-ca.pem`) |
 | `SOCA_WAZUH_TLS_SERVER_NAME` | *(none)* | Name in the certificate when reached through a tunnel (`wazuh.indexer` in the lab) |
@@ -313,7 +313,7 @@ uv run socassist incidents -f tests/fixtures/wazuh --no-intel # skip enrichment
 # live, from the lab's Wazuh indexer
 make tunnel-wazuh && make wazuh-ca
 export SOCA_WAZUH_CA_CERT=.lab/wazuh-root-ca.pem SOCA_WAZUH_TLS_SERVER_NAME=wazuh.indexer
-export SOCA_WAZUH_INDEXER_PASSWORD=...   # WAZUH_INDEXER_PASSWORD of lab/.env on the lab host
+make wazuh-reader                        # read-only account socassist-reader, stored in .env
 uv run socassist incidents --since now-2h
 ```
 
@@ -563,7 +563,7 @@ the team decides with the buttons in the thread, and asks `@socassist …` there
 | Dashboard log: `duplicated mapping key` | `wazuh.yml` lost the host id `1513629884013` | re-run `scripts/bootstrap.sh` (it re-renders the file) |
 | Agent not `Active` | manager unreachable or agent still enrolling | `docker logs soc-targets-<host>-1`; `agent_control -l` on the manager |
 | A replay raises no alert | agent not reading the file, or wrong log format | check `runtime/<host>/logs/` got the lines; check the agent's `ossec.conf` `<localfile>` |
-| `Cannot read events: SOCA_WAZUH_INDEXER_PASSWORD is not set` | live mode without credentials | export the variable, or use `--fixtures` |
+| `Cannot read events: SOCA_WAZUH_INDEXER_PASSWORD is not set` | live mode without credentials | `make wazuh-reader` (lab), or set it for your own read-only account; or use `--fixtures` |
 | `Cannot read events: … ConnectError` | indexer tunnel not open | `make tunnel-wazuh` |
 | `CERTIFICATE_VERIFY_FAILED` / `hostname mismatch` | CA or server name not set | `make wazuh-ca`, then set `SOCA_WAZUH_CA_CERT` and `SOCA_WAZUH_TLS_SERVER_NAME` |
 | Unrelated alerts merged into one incident | host links too wide on a busy host | lower `SOCA_HOST_GAP_MIN` (0 = entities only) |

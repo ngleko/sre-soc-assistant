@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `make wazuh-reader` and `lab/scripts/create-indexer-reader.sh`: a read-only indexer account,
+  `socassist-reader`, allowed to read `wazuh-alerts-*` and `wazuh-archives-*` and nothing else
+  (verified: writes, deletes, other indices, cluster settings and the security API are refused).
+  No password is printed or passed on a command line. Reading as `admin` is now reported.
 - Bounded ingestion for a real Wazuh: alerts are read first, then archived events up to
   `SOCA_INGEST_MAX_EVENTS` (200,000); only the fields the normaliser uses are requested; log
   lines longer than `SOCA_INGEST_MAX_LINE_CHARS` (4,096) are cut. The CLI warns when the cap is

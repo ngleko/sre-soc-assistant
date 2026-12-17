@@ -254,7 +254,7 @@ def test_alerts_come_first_and_the_cap_bounds_what_is_read() -> None:
     assert (report.alerts, report.archived, report.truncated) == (600, 400, True)
     assert sum(e.is_alert for e in events) == 600  # every alert kept, archives cut
     assert len(events) == 1_000
-    assert "SOCA_INGEST_MAX_EVENTS" in report.warnings()[0]
+    assert any("SOCA_INGEST_MAX_EVENTS" in w for w in report.warnings())
     assert "full_log" in bodies[0]["_source"]["includes"]  # type: ignore[index]
     assert "data.srcip" in bodies[0]["_source"]["includes"]  # type: ignore[index]
 
@@ -275,3 +275,14 @@ def test_a_huge_log_line_is_cut() -> None:
     event = normaliser.normalise(doc(full_log="A" * 10_000))
     assert len(event.message) < 340
     assert event.message.endswith("chars cut]")
+
+
+@respx.mock
+def test_reading_as_admin_is_flagged() -> None:
+    respx.post("https://localhost:9200/wazuh-alerts-*/_search").mock(side_effect=_paged([doc()]))
+    respx.post("https://localhost:9200/wazuh-archives-*/_search").mock(side_effect=_paged([doc()]))
+    for user, flagged in (("admin", True), ("socassist-reader", False)):
+        settings = Settings(wazuh_indexer_password=SecretStr("x"), wazuh_indexer_user=user)
+        with WazuhIndexer(settings, http=httpx.Client(base_url="https://localhost:9200")) as idx:
+            idx.fetch("now-1h")
+        assert any("read-only" in w for w in idx.report.warnings()) is flagged

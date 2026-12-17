@@ -55,9 +55,16 @@ class IngestReport:
     archived: int = 0
     cap: int = 0
     truncated: bool = False
+    as_admin: bool = False
 
     def warnings(self) -> list[str]:
         out = []
+        if self.as_admin:
+            out.append(
+                "reading with the indexer's admin account: create a read-only one "
+                "(lab/scripts/create-indexer-reader.sh, or make wazuh-reader) and set "
+                "SOCA_WAZUH_INDEXER_USER"
+            )
         if self.truncated:
             out.append(
                 f"stopped at {self.cap:,} documents (SOCA_INGEST_MAX_EVENTS): alerts are all "
@@ -295,7 +302,8 @@ class WazuhIndexer:
         archived = self.search("wazuh-archives-*", since, until, limit=room + 1) if room else []
         truncated = truncated or len(archived) > room
         archived = archived[:room]
-        self.report = IngestReport(len(alerts), len(archived), cap, truncated)
+        as_admin = self._settings.wazuh_indexer_user == "admin"
+        self.report = IngestReport(len(alerts), len(archived), cap, truncated, as_admin)
         return merge(normaliser.normalise(doc) for doc in archived + alerts if _relevant(doc))
 
 
