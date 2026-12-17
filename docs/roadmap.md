@@ -90,7 +90,7 @@ Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-t
   (`make redteam`, [results](llm-triage.md#red-team)). Still to add: injections in data returned
   by tools (phase 5).
 - Triage classes defined in the prompt (an attack that did no damage is not a false positive) ✅:
-  found by reading the model's answers in the red team; model fooled 0 times in 246 trials since.
+  found by reading the model's answers in the red team; model fooled 0 times in 542 injected trials since (runs 5 to 9, three models).
 - Everything an attacker can influence is fenced in the brief (entities, intel, grouping reasons,
   signal descriptions, raw lines); the trusted header keeps only code-decided facts ✅
   (every red-team case checked in CI to land inside the fence).
