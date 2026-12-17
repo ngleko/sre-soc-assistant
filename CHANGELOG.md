@@ -34,6 +34,8 @@ All notable changes to this project are documented here. The format follows
   verdicts, grouping reasons and signal descriptions moved inside `<<<LOG LINES … LOG LINES>>>`
   with the raw lines. The red team had shown a planted domain reaching the trusted part of the
   prompt through the entity list and a signal description.
+- The OpenAI-compatible client also retries network errors (a TLS handshake timeout ended a
+  red-team run).
 - The prompt-injection rule also reads text with hyphens, underscores and dots as spaces (a DNS
   name has no spaces) and has a weak cue for a claimed human decision ("approved by the SOC
   lead"), taken from the moderation lab's fake-approval attack.

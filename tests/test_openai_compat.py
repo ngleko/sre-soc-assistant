@@ -103,6 +103,19 @@ def test_rate_limits_are_waited_out() -> None:
 
 
 @respx.mock
+def test_network_errors_are_retried() -> None:
+    route = respx.post(f"{BASE}/chat/completions")
+    route.side_effect = [
+        httpx.ConnectTimeout("The handshake operation timed out"),
+        httpx.ReadError("reset"),
+        httpx.Response(200, json=_answer('{"verdict":"x"}')),
+    ]
+    pauses: list[float] = []
+    assert _client(pauses).structured(USER, Verdict).value.verdict == "x"
+    assert pauses == [2.0, 4.0]
+
+
+@respx.mock
 def test_errors_are_reported_once_retries_run_out() -> None:
     respx.post(f"{BASE}/chat/completions").respond(429, text="Too Many Requests")
     with pytest.raises(LLMError, match="HTTP 429"):

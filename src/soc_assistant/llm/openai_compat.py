@@ -14,7 +14,8 @@ Differences with the Ollama client, measured on NVIDIA's endpoint (2026-12-16):
   sends it;
 * the context window is the server's: ``num_ctx`` is not sent and truncation is not visible;
 * free hosted tiers limit the request rate (about 40 per minute on NVIDIA's): HTTP 429 and 5xx
-  answers are retried with a growing pause, honouring ``Retry-After``.
+  answers are retried with a growing pause, honouring ``Retry-After``; so are network errors
+  (a TLS handshake timeout once ended a 26-case red-team run after 5 cases).
 """
 
 from __future__ import annotations
@@ -67,6 +68,21 @@ class OpenAICompatibleClient(ChatClient):
         for attempt in range(1, attempts + 1):
             try:
                 response = self._http.request(method, path, json=payload)
+            except httpx.TransportError as exc:
+                # Network trouble (TLS handshake or connection timeout, reset): a chat call is
+                # safe to repeat, so one bad moment of the network does not end a long run.
+                if attempt == attempts:
+                    raise LLMError(f"LLM server unreachable at {self.where}: {exc}") from exc
+                pause = min(2.0**attempt, 60.0)
+                logger.warning(
+                    "LLM server unreachable (%s), retrying in %.0f s (%d/%d)",
+                    type(exc).__name__,
+                    pause,
+                    attempt,
+                    attempts - 1,
+                )
+                self._sleep(pause)
+                continue
             except httpx.HTTPError as exc:
                 raise LLMError(f"LLM server unreachable at {self.where}: {exc}") from exc
             if response.status_code in _RETRY_STATUS and attempt < attempts:
