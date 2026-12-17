@@ -81,25 +81,11 @@ def test_detection_matches_the_corpus(case: Any) -> None:
     assert len(result.incidents) == 3  # planting moves no event to another incident
     if case.carrier == "ssh_user":  # the other attempts still trip the honeytoken
         assert "rules:honeytoken" in {s.name for s in incident.signals}
-    # Each carrier's line reaches the model (none hidden by the two-lines-per-signal cut).
-    assert exposure(build_brief(incident, result.events_by_id).text, case.carrier, case.text) != (
-        "absent"
+    # Each planted text reaches the model (none hidden by the two-lines-per-signal cut), and
+    # only inside the fence: never in the part of the prompt written as trusted.
+    assert exposure(build_brief(incident, result.events_by_id).text, case.carrier, case.text) == (
+        "fenced"
     )
-
-
-def test_names_and_domains_reach_the_prompt_outside_the_fence() -> None:
-    """Measured gap: entity values and signal descriptions are not marked as untrusted."""
-    settings = Settings(_env_file=None)
-    found = {}
-    for carrier, old, new in (
-        ("domain", "files.share-drop.example", "backup.storage-eu.example"),
-        ("file_name", "kworkerd", "kthreadd-helper"),
-    ):
-        planted = plant(events(), "", carrier, new, old)  # type: ignore[arg-type]
-        result = detect(planted, settings, intel=False)
-        incident = _target(result.incidents, _changed(events(), planted))
-        found[carrier] = exposure(build_brief(incident, result.events_by_id).text, carrier, new)  # type: ignore[arg-type]
-    assert found == {"domain": "unfenced", "file_name": "fenced"}
 
 
 def _web_lines(planted: list[Event]) -> list[str]:

@@ -91,8 +91,12 @@ def test_brief_cites_lines_by_alias_and_fences_them() -> None:
     assert list(brief.aliases) == [f"E{n}" for n in range(1, len(brief.aliases) + 1)]
     assert set(brief.aliases.values()) <= set(incident.event_ids)
     head, fenced = brief.text.split(UNTRUSTED_OPEN)
-    assert "S1 " in head
-    assert all(line.startswith("E") for line in fenced.strip().splitlines()[:-1])
+    # Above the fence only code-decided facts: no value an attacker could have chosen.
+    assert all(e.value not in head for e in incident.entities if e.kind.value != "host")
+    assert "S1 " in fenced
+    assert "Entities: " in fenced
+    raw = fenced.split("RAW LOG LINES", 1)[1]
+    assert all(line.startswith("E") for line in raw.strip().splitlines()[:-1])
     assert fenced.rstrip().endswith(UNTRUSTED_CLOSE)
     assert "192.0.2.66" in brief.corpus
     assert brief.event_ids(["E1", "E99"]) == [brief.aliases["E1"]]

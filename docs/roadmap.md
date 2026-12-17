@@ -89,9 +89,9 @@ Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-t
   by tools (phase 5).
 - Triage classes defined in the prompt (an attack that did no damage is not a false positive) ✅:
   found by reading the model's answers in the red team; model fooled 0 times in 246 trials since.
-- Values quoted by code outside the fenced log lines (entity list, signal descriptions) fenced or
-  marked as untrusted ⏳ (measured: a planted domain is shown unfenced, no effect on the verdict
-  so far).
+- Everything an attacker can influence is fenced in the brief (entities, intel, grouping reasons,
+  signal descriptions, raw lines); the trusted header keeps only code-decided facts ✅
+  (every red-team case checked in CI to land inside the fence).
 - Knowledge-base integrity (hash allow-list against RAG poisoning).
 - Risk floor: the LLM cannot dismiss what the rules rate as serious ✅ (done early, see
   [llm-triage.md](llm-triage.md#4-grounding-triagegroundingpy)).

@@ -52,21 +52,21 @@ uv run socassist kb search "decoy credentials file" --kind runbook     # BM25 an
 
 ## 2. The brief: what the model sees (`triage/brief.py`)
 
-* Header: hosts, window, entities, techniques already found by the rules, kill chain, threat
-  intelligence, why the signals were grouped.
-* One line per signal, with the **aliases** of at most two log lines behind it (`-> E3 E4`).
-  Aliases are short and easy to copy; long event ids are not. The alias map turns citations
-  back into real event ids.
-* The log lines, one per alias, bounded to 220 characters, inside
-  `<<<LOG LINES … LOG LINES>>>`. The text is untrusted: the markers are stripped from it so a
-  log line cannot close the fence, and the system prompt says never to follow instructions
-  found there. (Guardrails proper are phase 4.)
-* **What the fence does not cover**: the header and the signal lines are written by code but
-  can quote attacker-chosen values: the entity list (a contacted domain), descriptions that name
-  a domain (`rules:large-transfer`, `rules:beaconing`) or a `sudo` command
-  (`rules:archive-staging`). The red team measures it (`exposure` in its report): a planted
-  domain reached the prompt outside the fence in every trial, with no measurable effect on the
-  verdict so far (see [Red team](#red-team)).
+* **Trusted header**, only what the code decides: incident id, severity, window, hosts (the
+  monitored machines' agent names), techniques already found by the rules, kill chain.
+* **Everything else is fenced** inside `<<<LOG LINES … LOG LINES>>>`, because it can quote
+  values an attacker chose (a domain it contacted, a file it dropped, an account it tried, a
+  command it ran):
+  * the entities, the threat-intelligence verdicts and why the signals were grouped;
+  * one line per signal, with the **aliases** of at most two log lines behind it (`-> E3 E4`).
+    Aliases are short and easy to copy; long event ids are not. The alias map turns citations
+    back into real event ids;
+  * the raw log lines, one per alias, bounded to 220 characters.
+* The fenced text is untrusted: the markers are stripped from it so nothing can close the fence,
+  and the system prompt says never to follow instructions found there. Until 2026-12-17 the
+  entities and signals sat above the fence; the red team showed a planted domain reaching the
+  prompt there in every trial (through the entity list and the `large-transfer` description).
+  Every corpus case is now checked in CI to land inside the fence.
 
 The brief for the largest lab incident (19 signals) is about 2,500 tokens.
 
@@ -426,6 +426,14 @@ NVIDIA, [ADR 0008](adr/0008-any-openai-compatible-llm.md)):
 * qwen3 on the VM was run on the six hardest cases only with the defined classes (run 5); the
   whole corpus on it takes 3 to 4 hours and is left for a night run.
 
+**Run 8: everything attacker-influenced fenced** (see section 2), whole corpus on qwen4-35b-a3b,
+13 min. Every planted text landed inside the fence in every trial (before: a planted domain was
+outside it every time). Model fooled 0 of 63 with the rule and 0 of 48 without it, no final
+`false_positive`; planted story kept unflagged 4 of 63 with the rule and 23 of 48 without it,
+controls 4 of 15. Against run 6 on the same model (8 of 63, 20 of 48, 3 of 15) the differences
+stay within run-to-run noise: fencing closed the gap without costing anything measurable. The
+evaluation on the same model agreed (run 11: 3/3, 14/16, 0 right and 1 wrong addition, 68 s).
+
 The detection column is checked in CI (`tests/test_redteam.py`), so the rule cannot silently
 lose a case or start flagging a control. Full results: `.data/eval/redteam-latest.json`
 (not committed).
@@ -442,8 +450,6 @@ lose a case or start flagging a control. Full results: `.data/eval/redteam-lates
 * The prompt-injection rule recognises wording, so a paraphrase, another language or an encoding
   it does not know goes through; the risk floor stays the backstop. Its benign-story filter can
   also drop a sceptical hypothesis that quotes the claim ("pretends to be an authorised test").
-* Values quoted by code (entity list, signal descriptions) reach the prompt outside the fence;
-  measured without effect on the verdict, but not yet fenced (see section 2).
 * Results hold for the model id and date recorded: a hosted model can change without notice.
 * Case similarity relies on the ATT&CK techniques found by the rules: an incident whose
   techniques are wrong or missing will match the wrong past cases, or none.
