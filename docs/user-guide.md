@@ -111,6 +111,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_MALWAREBAZAAR_API_KEY` | *(none)* | Enables MalwareBazaar lookups of file hashes |
 | `SOCA_INTEL_MAX_LOOKUPS` | `20` | Maximum external lookups per run |
 | `SOCA_KNOWLEDGE_DIR` | `knowledge` | Folder holding `runbooks/*.md` |
+| `SOCA_KB_INTEGRITY` | `enforce` | Runbooks and past cases not matching `knowledge/MANIFEST.sha256`: left out (`enforce`), loaded with a warning (`warn`), not checked (`off`) |
+| `SOCA_KB_MANIFEST_SHA256` | — | Hash of the manifest itself, pinned outside the repository (printed by `kb seal`) |
 | `SOCA_DATA_DIR` | `.data` | Local state: embedding cache, evaluation reports (git-ignored) |
 | `SOCA_RETRIEVAL_K` | `6` | Runbook sections offered to the plan |
 | `SOCA_ATTACK_CANDIDATES` | `12` | ATT&CK techniques offered to the mapping call |
@@ -248,6 +250,8 @@ How it works and how to tune it: [detection-and-correlation.md](detection-and-co
 make tunnel                       # Ollama on the VM
 make kb                           # once: embed runbooks + ATT&CK (~5 min, cached in .data/kb/)
 uv run socassist kb search "binary named like a kernel thread" --kind attack
+uv run socassist kb verify        # runbooks and past cases match the sealed manifest
+uv run socassist kb seal          # after reviewing a runbook change: record the new hashes
 uv run socassist triage -f tests/fixtures/wazuh --feed lab/intel/lab-feed.csv   # 2-6 min/incident
 uv run socassist triage -f tests/fixtures/wazuh -i INC-0794e275 --json
 make eval                         # every lab incident, scored against the ground truth
@@ -409,6 +413,7 @@ safety net, not working memory.
 | `Ollama unreachable at http://localhost:11434` | tunnel not open | `make tunnel` |
 | Dashboard does not load on the VPN address | VPN down, or the VM's address changed | `ping` the VM; check `LAB_DASHBOARD_IP_1/2` in `lab/.env` on the VM, then `scripts/bootstrap.sh` |
 | The answer starts with "We are given…" or takes minutes | qwen3 thinking mode | keep `SOCA_LLM_THINK=false` and `SOCA_LLM_PROMPT_SUFFIX=/no_think` |
+| A runbook is never cited, `test_the_shipped_knowledge_base_is_sealed` fails | the runbook changed after the manifest was sealed | review the change, then `uv run socassist kb seal` and commit `knowledge/MANIFEST.sha256` with it |
 | `make tunnel` hangs | Tailscale SSH waits for re-authentication | open the printed URL and approve |
 | `bind: Address already in use` | another tunnel or a local Ollama uses 11434 | `pgrep -af 11434`; reuse it or stop it |
 | `Model … missing` | model not pulled on the VM | `ssh leonce@lab-sre-llm.netbird.selfhosted ollama pull <model>` |

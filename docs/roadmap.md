@@ -93,7 +93,8 @@ Delivered: `socassist triage`, `socassist case` and `socassist eval` (see [llm-t
 - Everything an attacker can influence is fenced in the brief (entities, intel, grouping reasons,
   signal descriptions, raw lines); the trusted header keeps only code-decided facts ✅
   (every red-team case checked in CI to land inside the fence).
-- Knowledge-base integrity (hash allow-list against RAG poisoning).
+- Knowledge-base integrity (hash allow-list against RAG poisoning) ✅ (`kb seal` / `kb verify`,
+  changed files left out, CI fails on an unsealed change, manifest hash pinnable outside the repo).
 - Risk floor: the LLM cannot dismiss what the rules rate as serious ✅ (done early, see
   [llm-triage.md](llm-triage.md#4-grounding-triagegroundingpy)).
 - Instructions planted in log data are detected as evidence (rule `prompt-injection`) and keep

@@ -80,14 +80,20 @@ class SimilarCase(BaseModel):
 class CaseStore:
     """Cases shipped with the knowledge base + cases saved by this installation."""
 
-    def __init__(self, knowledge_dir: Path | None, path: Path) -> None:
+    def __init__(
+        self, knowledge_dir: Path | None, path: Path, allowed: set[str] | None = None
+    ) -> None:
+        """``allowed``: shipped case files that passed the integrity check (``cases/x.json``)."""
         self.knowledge_dir = knowledge_dir
         self.path = path
+        self.allowed = allowed
 
     def all(self) -> list[Case]:
         cases: dict[str, Case] = {}
         if self.knowledge_dir is not None and self.knowledge_dir.is_dir():
             for file in sorted(self.knowledge_dir.glob("*.json")):
+                if self.allowed is not None and f"cases/{file.name}" not in self.allowed:
+                    continue
                 for raw in json.loads(file.read_text(encoding="utf-8")):
                     case = Case.model_validate({**raw, "origin": "knowledge"})
                     cases[case.id] = case

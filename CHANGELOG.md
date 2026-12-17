@@ -30,6 +30,10 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- Knowledge-base integrity: `knowledge/MANIFEST.sha256` (`socassist kb seal`, `kb verify`)
+  lists the hash of every runbook and past-case file; a changed or unlisted file is left out of
+  retrieval (`SOCA_KB_INTEGRITY`), CI fails on an unsealed change, and a deployment can pin the
+  manifest's own hash (`SOCA_KB_MANIFEST_SHA256`).
 - Output guardrails on the response plan: each step names an action from a closed catalogue
   (phases, target kinds, minimum risk) and a target restricted to the incident's entities;
   protected assets (`SOCA_RESPONSE_PROTECTED_TARGETS`) are never targets; steps are put in

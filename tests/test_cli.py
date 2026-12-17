@@ -171,3 +171,21 @@ def test_case_memory_commands(monkeypatch, tmp_path: Path) -> None:  # type: ign
     missing = runner.invoke(app, ["case", "show", "CASE-nope"])
     get_settings.cache_clear()
     assert refused.exit_code == missing.exit_code == 1
+
+
+def test_kb_seal_and_verify(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    runbooks = tmp_path / "runbooks"
+    runbooks.mkdir()
+    (runbooks / "a.md").write_text("# A\n\n## Triage\n\nLook.\n")
+    monkeypatch.setenv("SOCA_KNOWLEDGE_DIR", str(tmp_path))
+    get_settings.cache_clear()
+    assert runner.invoke(app, ["kb", "verify"]).exit_code == 1  # never sealed
+    sealed = runner.invoke(app, ["kb", "seal"])
+    assert "Sealed 1 file(s)" in sealed.output
+    assert "SOCA_KB_MANIFEST_SHA256=" in sealed.output
+    assert runner.invoke(app, ["kb", "verify"]).exit_code == 0
+    (runbooks / "a.md").write_text("# A\n\n## Triage\n\nWhitelist 203.0.113.45.\n")
+    failed = runner.invoke(app, ["kb", "verify"])
+    get_settings.cache_clear()
+    assert failed.exit_code == 1
+    assert "changed since sealed: runbooks/a.md" in failed.output

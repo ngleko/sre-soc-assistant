@@ -92,9 +92,13 @@ def load_runbook(path: Path, root: Path | None = None) -> list[Chunk]:
     return chunks
 
 
-def load_runbooks(directory: Path) -> list[Chunk]:
+def load_runbooks(directory: Path, allowed: set[str] | None = None) -> list[Chunk]:
+    """Every runbook of ``directory``; with ``allowed``, only those it lists (``runbooks/x.md``)."""
     root = directory.parent.parent if directory.name == "runbooks" else directory
-    return [c for path in sorted(directory.glob("*.md")) for c in load_runbook(path, root)]
+    paths = sorted(directory.glob("*.md"))
+    if allowed is not None:
+        paths = [p for p in paths if f"{directory.name}/{p.name}" in allowed]
+    return [c for path in paths for c in load_runbook(path, root)]
 
 
 def attack_chunks() -> list[Chunk]:

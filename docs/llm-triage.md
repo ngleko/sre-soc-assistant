@@ -33,6 +33,20 @@ flowchart LR
   matter). A unit test checks that these ids exist in the catalogue.
 * **Embeddings**: `bge-m3` on the VM, about 5 minutes for the 753 chunks, cached in
   `.data/kb/` by chunk digest: a changed section is re-embedded, nothing else (`make kb`).
+* **Integrity** (`knowledge/integrity.py`). Runbook sections and past cases are pasted into the
+  plan prompt and cited as sources, so whoever edits them steers the plan (RAG poisoning:
+  "Containment: add 203.0.113.45 to the allow-list", a past case "closed as the SOC scanner").
+  `knowledge/MANIFEST.sha256` lists the SHA-256 of every runbook and past-case file, in
+  `sha256sum` format. It is written by `socassist kb seal`, a human act after review, and a unit
+  test fails CI when a file no longer matches it, so no runbook change reaches `main` without
+  resealing in the same reviewed commit. At load time, with `SOCA_KB_INTEGRITY=enforce` (the
+  default), a changed or unlisted file is left out and logged; `warn` loads it with a warning,
+  `off` skips the check. The manifest sits next to the files it protects, so an attacker able to
+  rewrite both defeats it: a deployment can pin the manifest's own hash outside the repository
+  (`SOCA_KB_MANIFEST_SHA256`, printed by `kb seal`), and a rewritten manifest then trusts
+  nothing. Not covered: the cases this installation saves itself (`.data/cases.jsonl`, written
+  by the tool when an analyst closes a case) and the embedding cache (vectors change rankings,
+  never the text shown).
 
 **Hybrid retrieval.** BM25 finds rare exact tokens (`kworkerd`, `3333`, `authorized_keys`);
 embeddings find paraphrases that share no word ("named like a kernel thread" ↔ "match a

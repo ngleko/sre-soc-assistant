@@ -21,7 +21,7 @@ from soc_assistant.correlation import Incident
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
 from soc_assistant.ingest import EntityKind, Event, IngestError, WazuhIndexer, load_fixtures
 from soc_assistant.intel import defang
-from soc_assistant.knowledge import ChunkKind, knowledge_base
+from soc_assistant.knowledge import ChunkKind, integrity, knowledge_base
 from soc_assistant.llm import ChatClient, ChatMessage, LLMError, OllamaClient, chat_client
 from soc_assistant.logging import configure_logging
 from soc_assistant.pipeline import Detection, detect
@@ -104,6 +104,14 @@ def doctor(
                 )
         table.add_row("Provider", settings.llm_provider)
         table.add_row("Context window (num_ctx)", str(settings.num_ctx))
+        kb_check = integrity.verify(settings.knowledge_dir, settings.kb_manifest_sha256)
+        table.add_row(
+            f"Knowledge integrity ({settings.kb_integrity})",
+            f"[green]ok[/] - {kb_check.describe()}"
+            if kb_check.ok
+            else f"[{'red' if settings.kb_integrity == 'enforce' else 'yellow'}]"
+            f"{kb_check.describe()}[/]",
+        )
         if probe and ok:
             start = time.perf_counter()
             result = client.structured(
@@ -286,6 +294,30 @@ def kb_build() -> None:
     )
 
 
+@kb_app.command("seal")
+def kb_seal() -> None:
+    """Record the SHA-256 of every runbook and past-case file, after reviewing them."""
+    settings = get_settings()
+    path = integrity.seal(settings.knowledge_dir)
+    digest = integrity.sha256(path)
+    console.print(f"Sealed {len(integrity.files(settings.knowledge_dir))} file(s) in {path}")
+    console.print(
+        f"To pin it outside the repository: SOCA_KB_MANIFEST_SHA256={digest}", soft_wrap=True
+    )
+
+
+@kb_app.command("verify")
+def kb_verify() -> None:
+    """Check the runbooks and past cases against the sealed manifest."""
+    settings = get_settings()
+    result = integrity.verify(settings.knowledge_dir, settings.kb_manifest_sha256)
+    if result.ok:
+        console.print(f"[green]ok[/]: {result.describe()}")
+        return
+    err.print(f"[red]integrity check failed[/]: {result.describe()}")
+    raise typer.Exit(1)
+
+
 @kb_app.command("search")
 def kb_search(
     query: str,
@@ -318,7 +350,10 @@ def kb_search(
 
 # ---------------------------------------------------------------------- triage
 def _case_store(settings: Settings) -> CaseStore:
-    return CaseStore(settings.knowledge_dir / "cases", settings.data_dir / "cases.jsonl")
+    allowed = integrity.allowed(
+        settings.knowledge_dir, settings.kb_integrity, settings.kb_manifest_sha256
+    )
+    return CaseStore(settings.knowledge_dir / "cases", settings.data_dir / "cases.jsonl", allowed)
 
 
 def _triage_all(

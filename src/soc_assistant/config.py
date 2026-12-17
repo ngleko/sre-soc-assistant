@@ -138,6 +138,16 @@ class Settings(BaseSettings):
     knowledge_dir: Path = Field(
         default=Path("knowledge"), description="Runbooks (knowledge/runbooks/*.md)."
     )
+    kb_integrity: Literal["enforce", "warn", "off"] = Field(
+        default="enforce",
+        description="Runbooks and past cases not matching knowledge/MANIFEST.sha256 are left "
+        "out (enforce), loaded with a warning (warn) or not checked (off).",
+    )
+    kb_manifest_sha256: str | None = Field(
+        default=None,
+        description="SHA-256 of MANIFEST.sha256 itself, pinned outside the repository: "
+        "a rewritten manifest is then rejected too.",
+    )
     data_dir: Path = Field(
         default=Path(".data"), description="Local state: embedding cache, case memory."
     )
