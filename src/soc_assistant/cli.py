@@ -367,9 +367,12 @@ def kb_verify() -> None:
 
 @kb_app.command("search")
 def kb_search(
-    query: str,
+    query: Annotated[str, typer.Argument(help="What to look for, in plain words.")],
     k: Annotated[int, typer.Option("-k", help="Results.")] = 5,
-    kind: Annotated[ChunkKind | None, typer.Option(help="runbook or attack.")] = None,
+    kind: Annotated[
+        ChunkKind | None,
+        typer.Option(help="Only this kind of result: runbooks, ATT&CK techniques or past cases."),
+    ] = None,
     mode: Annotated[
         Literal["hybrid", "bm25", "vector"], typer.Option(help="Ranking to use.")
     ] = "hybrid",
@@ -956,7 +959,7 @@ def case_show(case_id: str) -> None:
 
 @case_app.command("close")
 def case_close(
-    case_id: str,
+    case_id: Annotated[str, typer.Argument(help="The case id (CASE-…), from case list.")],
     root_cause: Annotated[str, typer.Option(help="What made the incident possible.")],
     resolution: Annotated[str, typer.Option(help="What was done to resolve it.")],
     lessons: Annotated[str, typer.Option(help="What to do differently next time.")] = "",
@@ -1220,7 +1223,10 @@ def respond_run(
 
 @respond_app.command("answer")
 def respond_answer(
-    decision: Annotated[Literal["approve", "reject", "modify", "investigate"], typer.Argument()],
+    decision: Annotated[
+        Literal["approve", "reject", "modify", "investigate"],
+        typer.Argument(help="What to do with the pending step."),
+    ],
     incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
     fixtures: FixturesOpt = None,
     since: SinceOpt = "now-24h",

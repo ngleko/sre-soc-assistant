@@ -1,9 +1,14 @@
 # SSH target of a remote model server or lab (tunnel, lab-sync...): SOCA_VM_SSH=user@host,
 # from the environment or .env.
 VM_SSH ?= $(or $(SOCA_VM_SSH),$(shell sed -n 's/^SOCA_VM_SSH=//p' .env 2>/dev/null))
+CA_PATH = wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem
+API_CERT = docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt
 NEED_SSH = @test -n "$(VM_SSH)" || { echo "Set SOCA_VM_SSH=user@host (in .env or the environment)"; exit 1; }
 
-.PHONY: install install-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert chat-up chat-down doctor lab-sync kb eval eval-response eval-chat redteam
+.PHONY: help install install-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert chat-up chat-down doctor lab-sync kb eval eval-response eval-chat redteam
+
+help:  ## List the targets (the default)
+	@grep -E '^[a-z][a-z0-9-]*:[^#]*## ' $(MAKEFILE_LIST) | sed -E 's/:[^#]*## /\t/' | expand -t 18
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -20,29 +25,25 @@ test:  ## Unit tests (no LLM needed)
 test-live:  ## Tests against the real model configured in .env (slow on CPU)
 	uv run pytest -m live --no-cov -v
 
-check: lint test
+check: lint test  ## Lint, type-check and unit tests: what CI runs
 
 tunnel:  ## Forward a remote server's Ollama to localhost:11434 (SOCA_VM_SSH)
 	$(NEED_SSH)
 	scripts/tunnel.sh $(VM_SSH)
 
-tunnel-wazuh:  ## Forward the Wazuh dashboard (https://localhost:8443), indexer (9200) and API (55000)
+tunnel-wazuh:  ## Remote lab only: forward its dashboard (https://localhost:8443), indexer (9200), API (55000)
 	$(NEED_SSH)
 	ssh -f -N -o ExitOnForwardFailure=yes -L 8443:localhost:8443 -L 9200:localhost:9200 \
 	  -L 55000:localhost:55000 $(VM_SSH)
 
-wazuh-ca:  ## Fetch the lab's root CA (public) to .lab/ so the indexer's TLS can be verified
-	$(NEED_SSH)
+wazuh-ca:  ## Fetch the lab's root CA (public) to .lab/ to verify the indexer's TLS (local lab, or SOCA_VM_SSH)
 	mkdir -p .lab
-	ssh $(VM_SSH) \
-	  'sudo cat ~/sre-soc-assistant/lab/wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem' \
+	$(if $(VM_SSH),ssh $(VM_SSH) 'sudo cat ~/sre-soc-assistant/lab/$(CA_PATH)',sudo cat lab/$(CA_PATH)) \
 	  > .lab/wazuh-root-ca.pem
 
-wazuh-api-cert:  ## Fetch the Wazuh API's self-signed certificate (public) to .lab/ to pin it
-	$(NEED_SSH)
+wazuh-api-cert:  ## Fetch the Wazuh API's self-signed certificate (public) to .lab/ to pin it (local lab, or SOCA_VM_SSH)
 	mkdir -p .lab
-	ssh $(VM_SSH) 'docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt' \
-	  > .lab/wazuh-api.pem
+	$(if $(VM_SSH),ssh $(VM_SSH) '$(API_CERT)',$(API_CERT)) > .lab/wazuh-api.pem
 
 install-cli: man  ## Install the socassist command and its man page for every terminal; set SOCA_HOME to this folder
 	uv tool install --force --editable .
@@ -70,7 +71,7 @@ lab-sync:  ## Copy lab/ to a remote lab host, SOCA_VM_SSH (secrets, certificates
 doctor:  ## Check the LLM backend end to end
 	uv run socassist doctor --probe
 
-kb:  ## Embed runbooks + ATT&CK for hybrid retrieval (needs the tunnel; ~5 min once, cached)
+kb:  ## Embed runbooks + ATT&CK for hybrid retrieval (Ollama with SOCA_EMBED_MODEL; ~5 min once, cached)
 	uv run socassist kb build
 
 eval:  ## Triage the recorded incidents with the LLM and score them against the ground truth

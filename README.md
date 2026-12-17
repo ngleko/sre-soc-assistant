@@ -165,7 +165,7 @@ rejecting everything, and grounding keeps 89 to 95 % of the claims
 | Linux or macOS with `git` and `make` | clone and run the helpers | your package manager |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | installs Python 3.12 and the locked dependencies by itself | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
 | A chat model, of your choice | the triage and the answers in the war room | **self-hosted**: [Ollama](https://ollama.com), vLLM, llama.cpp, LM Studio, on this machine or a server; **or hosted**: any OpenAI-compatible API with a key (NVIDIA, OpenAI, Mistral...) |
-| Docker with Compose | only for the war room (`make demo`) | [docs.docker.com](https://docs.docker.com/engine/install/) |
+| Docker with Compose | only for the war room (`make demo`) and the Wazuh lab | [docs.docker.com](https://docs.docker.com/engine/install/) |
 
 You do **not** need the attack lab: the attacks it ran (an SSH brute force followed by mining and
 exfiltration, a web shell beaconing to its controller, a decoy credential being used) were recorded from Wazuh into
@@ -236,16 +236,69 @@ stops Mattermost.
 `export SOCA_HOME=<this folder>` to `~/.zshrc` or `~/.bashrc`. `socassist --help`,
 `socassist <command> --help` and `man socassist` describe every command.
 
-### Going further: live alerts from a Wazuh lab
+**Every command, option and `make` target** is in the manual page, with examples that run as is
+on the recorded attacks: `man socassist` once installed, or `man ./man/man1/socassist.1` from
+the repository; `make help` lists the targets.
 
-The lab (Wazuh, monitored targets, replayable attacks) runs with Docker on this machine or on a
-server: [lab/README.md](lab/README.md). The assistant then reads live alerts instead of the
-recorded ones ([user guide](docs/user-guide.md#11-the-soc-lab-wazuh)). For development:
+### Adding the optional parts
+
+Each part is independent: add the ones you need, in any order. The [user guide](docs/user-guide.md)
+has every setting.
+
+**Embeddings: semantic search in the runbooks.** Without them the knowledge base matches
+keywords only. They come from an Ollama server (this machine or the one of your chat model),
+even when the chat model is a hosted API:
 
 ```bash
-make check                   # lint + type-check + tests (no LLM needed)
-make test-live               # tests against the model configured in .env
+ollama pull bge-m3                        # on the Ollama server (SOCA_EMBED_MODEL, any embedding model)
+make kb                                   # once: embed runbooks + ATT&CK (~5 min on CPU, cached in .data/kb/)
+uv run socassist kb search "binary named like a kernel thread" --kind attack
 ```
+
+**The Wazuh lab: live alerts and real attacks.** Wazuh, two monitored targets and six
+replayable attacks, in Docker on this machine or on a server ([lab/README.md](lab/README.md)):
+
+```bash
+cd lab && scripts/provision-host.sh && scripts/bootstrap.sh   # once, on the lab host (Ubuntu)
+replay/replay.py ssh-bruteforce-ato                            # play an attack
+cd .. && make wazuh-ca                                         # the lab's CA, to verify its TLS
+export SOCA_WAZUH_INDEXER_PASSWORD=...    # WAZUH_INDEXER_PASSWORD of lab/.env; or put it in .env
+uv run socassist incidents --since now-1h                      # live: no -f
+```
+
+A lab on another machine: `make lab-sync` copies `lab/` there and `make tunnel-wazuh` brings
+its ports to `localhost` (both use `SOCA_VM_SSH`).
+
+**Mattermost: the war room.** A thread per incident, decisions with signed buttons, questions
+to the bot, regulatory clocks. `make demo` does all of this on the recorded attacks; by hand:
+
+```bash
+make chat-up                              # Mattermost in Docker on http://localhost:8065: team, channels, analysts, bot
+# copy MM_BOT_TOKEN and SOC_ACTION_KEY of lab/mattermost/.env into .env as
+# SOCA_CHAT_TOKEN and SOCA_CHAT_ACTION_KEY
+uv run socassist chat check               # the bot reaches its channels
+uv run socassist chat serve               # leave running: receives the clicks and the questions
+uv run socassist chat post -i <incident>  # in another terminal: open an incident's thread
+```
+
+Without the lab, add `-f tests/fixtures/wazuh` to `serve` and `post`.
+
+**The executor: containment for real.** By default approved actions are only recorded
+(`dry_run`). With the Wazuh lab, the `wazuh` executor runs approved `block_ip` steps on the
+targets through Wazuh Active Response, with a least-privilege API account:
+
+```bash
+cd lab && scripts/upgrade-targets.sh && scripts/reload-rules.sh && scripts/create-api-user.sh
+cd .. && make wazuh-api-cert              # pin the API's certificate
+# in .env: SOCA_RESPONSE_EXECUTOR=wazuh, SOCA_WAZUH_API_PASSWORD=<WAZUH_SOC_API_PASSWORD of lab/.env>,
+#          SOCA_WAZUH_API_CERT=.lab/wazuh-api.pem
+```
+
+Every action still goes through the policy and, when risky, through people
+([response.md](docs/response.md)).
+
+**Development checks**: `make check` (lint, types, tests; no model needed) and `make test-live`
+(against the model of `.env`).
 
 ## Documentation
 

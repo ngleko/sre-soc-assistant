@@ -12,6 +12,14 @@ All notable changes to this project are documented here. The format follows
   relative paths (`.data`, knowledge, certificates, intel feeds, `-f` folders) resolve.
 - `socassist --version` (`-V`), read from the package metadata; `man socassist`, generated from
   the command tree (`make man`), with a test that fails when the committed page is stale.
+- The README shows how to add each optional part (embeddings, the Wazuh lab, Mattermost, the
+  Wazuh executor); the user guide explains `make tunnel` step by step (when it is needed,
+  checking it, closing it, another local port) and direct access to a remote Ollama.
+- `man socassist` shows what each option takes (text, path, number or its allowed values), its
+  default and whether it is required, one or more examples per command (a test parses each
+  against the command), and every `make` target. `make help` (now the default target) lists
+  the targets.
+- `make wazuh-ca` and `make wazuh-api-cert` also work with the lab on this machine (no SSH).
 - `make demo` (`scripts/demo.sh`): a war-room demo from zero on the recorded attacks (Mattermost,
   bot, token copy, its own state in `.data/demo`, `RESET=1` to start over).
 

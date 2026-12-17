@@ -216,22 +216,51 @@ SOCA_LLM_PROMPT_SUFFIX=
 ## 5. Reaching a remote model server or lab
 
 Nothing to do when the model server (and the lab, if any) runs on the machine where you run
-socassist, or on a machine of the same network: set its URL in `.env` and go. When it is on
-another network, use the access you already have; two common options:
+socassist: the defaults point to `localhost`. When it is another machine, two common options:
 
-- **A VPN** (WireGuard, Tailscale, NetBird, OpenVPN...) that puts both machines on one private
-  network: use the server's private name or address in `SOCA_OLLAMA_HOST`.
-- **An SSH tunnel**, with only SSH open on the server. Set the target once in `.env`
-  (`SOCA_VM_SSH=user@host`), then:
+- **The network directly** (the same LAN, or a VPN such as WireGuard, Tailscale, NetBird or
+  OpenVPN that puts both machines on one private network): put the server's private name or
+  address in `SOCA_OLLAMA_HOST=http://<host>:11434`. Ollama listens on `localhost` only by
+  default; on the server, make it listen on that private address
+  (`OLLAMA_HOST`, see the [Ollama FAQ](https://docs.ollama.com/faq)) and let its
+  firewall accept port 11434 from your network only.
+- **An SSH tunnel**, when you can log in to the server over SSH (section below).
 
-```bash
-make tunnel          # the server's Ollama -> http://localhost:11434
-make tunnel-wazuh    # Wazuh dashboard -> https://localhost:8443, indexer -> localhost:9200, API -> 55000
-```
+### The SSH tunnel: `make tunnel`
 
-- `make tunnel` does nothing if port 11434 is already listening locally.
-- Manual, foreground form (stops with Ctrl+C): `ssh -L 11434:localhost:11434 user@host`.
-- Close a background tunnel: `pkill -f "11434:localhost:11434"` (find it with `pgrep -af 11434`).
+Ollama listens on the server's own `localhost:11434` by default, which nothing else can reach,
+and it has no authentication: that is the right setting. An SSH tunnel makes that port appear on
+your machine, inside the encrypted SSH connection, so socassist talks to
+`http://localhost:11434` as if Ollama ran locally. Needed only when the model server is another
+machine that you reach by SSH.
+
+1. **Once**: make sure `ssh user@host` works from this machine (a key is best: the tunnel then
+   opens without a prompt), and write the target in `.env`:
+   ```bash
+   SOCA_VM_SSH=user@host          # the server's SSH login, as you would type it after ssh
+   ```
+2. **Each session** (after a reboot, a sleep or a network change, the tunnel is gone):
+   ```bash
+   make tunnel                    # opens it in the background; does nothing if it is already up
+   ```
+3. **Keep** `SOCA_OLLAMA_HOST=http://localhost:11434` (the default) and check:
+   ```bash
+   curl -s http://localhost:11434/api/tags | head -c 200   # the server's models, as JSON
+   uv run socassist doctor                                  # end-to-end, one structured call
+   ```
+4. **Close** it when done: `pkill -f "11434:localhost:11434"`.
+
+If an Ollama already runs on your machine, port 11434 is taken: `make tunnel` then reports a
+port already listening and does nothing. Use another local port for the tunnel:
+`SOCA_OLLAMA_PORT=11435 make tunnel`, with `SOCA_OLLAMA_HOST=http://localhost:11435`.
+The manual, foreground form is `ssh -L 11434:localhost:11434 user@host` (Ctrl+C to stop).
+
+**Remote Wazuh lab**: `make tunnel-wazuh` does the same for the lab's dashboard
+(<https://localhost:8443>), indexer (`localhost:9200`) and manager API (`localhost:55000`), with
+the same `SOCA_VM_SSH`. The indexer's certificate names `wazuh.indexer`, not `localhost`: keep
+`SOCA_WAZUH_TLS_SERVER_NAME=wazuh.indexer` and fetch the lab's CA once with `make wazuh-ca`.
+Close it with `pkill -f "9200:localhost:9200"`. With the lab on this machine, these ports are
+already on `localhost`: no tunnel, and `make wazuh-ca` reads the CA locally.
 
 Whatever the path, keep Ollama (11434), the Wazuh indexer (9200) and its API (55000) off the
 Internet: Ollama has no authentication. The lab publishes the Wazuh dashboard only on the
@@ -244,9 +273,16 @@ a VPN or LAN interface ([lab/README.md](../lab/README.md)).
 
 ## 6. Using the CLI
 
+**The reference is the manual page**: `man socassist` (after `make install-cli` or `make man`;
+from the repository without installing: `man ./man/man1/socassist.1`). It lists every command,
+its arguments and options (what each takes, its default, whether it is required), one or more
+examples per command that run as is on the recorded attacks, and every `make` target.
+`socassist COMMAND --help` shows the same for one command, `make help` the targets. This section
+explains the outputs.
+
 ```bash
 uv run socassist --help
-uv run socassist version
+uv run socassist --version
 uv run socassist doctor            # backend reachable? models pulled? context size?
 uv run socassist doctor --probe    # + one real structured call, with its cost
 ```

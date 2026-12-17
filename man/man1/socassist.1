@@ -5,82 +5,156 @@ socassist \- SRE/SOC incident\-response assistant
 \fBsocassist\fR [\fB\-\-version\fR] \fICOMMAND\fR [\fIOPTIONS\fR]
 .SH DESCRIPTION
 socassist reads Wazuh alerts, groups them into incidents with deterministic rules, asks a language model for a grounded triage (every claim cites log lines), and proposes a response that a policy and people approve, from the command line or from a Mattermost war room. The model never acts: approved actions run through executors, and every step is recorded in a hash\-chained audit log.
+.PP
+Each command below lists its options: a value in italics after an option is what it takes (TEXT, PATH, N, or one of the values shown), and Default says what is used when the option is left out. Arguments in capitals go without a dash, in the order shown. socassist COMMAND \-\-help prints the same for one command.
 .SH COMMANDS
 .SS audit head
 \fBsocassist audit head\fR [OPTIONS]
 .PP
 Print the last hash: write it down elsewhere to detect a rewritten log later.
+.PP
+\fIExamples\fR
+.PP
+Print the last hash, to keep elsewhere.
+.RS
+.EX
+socassist audit head
+.EE
+.RE
 .SS audit show
 \fBsocassist audit show\fR [OPTIONS]
 .PP
 List audit entries, oldest first.
 .RS
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
 Only this incident.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Every entry of one incident, oldest first.
+.RS
+.EX
+socassist audit show \-i INC\-a1672154
+.EE
 .RE
 .SS audit verify
 \fBsocassist audit verify\fR [OPTIONS]
 .PP
 Check that no audit entry was changed, removed or reordered.
+.PP
+\fIExamples\fR
+.PP
+Check the hash chain: any edited or removed entry is reported.
+.RS
+.EX
+socassist audit verify
+.EE
+.RE
 .SS case close
-\fBsocassist case close\fR [OPTIONS] {case_id}
+\fBsocassist case close\fR [OPTIONS] CASE_ID
 .PP
 Close a case with what an analyst confirmed: future triages will learn from it.
 .RS
 .TP
 \fICASE_ID\fR
-argument
+The case id (CASE\-…), from case list. Required.
 .TP
-\fB\-\-root\-cause\fR
-What made the incident possible.
+\fB\-\-root\-cause\fR \fITEXT\fR
+What made the incident possible. Required.
 .TP
-\fB\-\-resolution\fR
-What was done to resolve it.
+\fB\-\-resolution\fR \fITEXT\fR
+What was done to resolve it. Required.
 .TP
-\fB\-\-lessons\fR
+\fB\-\-lessons\fR \fITEXT\fR
 What to do differently next time.
 .TP
-\fB\-\-classification\fR
+\fB\-\-classification\fR \fItrue_positive|false_positive|undetermined\fR
 Final classification, if it differs from the triage.
 .TP
-\fB\-\-by\fR
+\fB\-\-by\fR \fITEXT\fR
 Who closes it (recorded in the audit log).
+.RE
+.PP
+\fIExamples\fR
+.PP
+Close a case with what was learned, so later triages can recall it.
+.RS
+.EX
+socassist case close CASE\-a1672154 \-\-root\-cause "SSH open with passwords" \-\-resolution "keys only, host rebuilt" \-\-by alice
+.EE
 .RE
 .SS case list
 \fBsocassist case list\fR [OPTIONS]
 .PP
 List the cases: shipped with the knowledge base, and saved by `socassist triage`.
+.PP
+\fIExamples\fR
+.PP
+List the cases, open and closed.
+.RS
+.EX
+socassist case list
+.EE
+.RE
 .SS case show
-\fBsocassist case show\fR [OPTIONS] {case_id}
+\fBsocassist case show\fR [OPTIONS] CASE_ID
 .PP
 Print one case.
 .RS
 .TP
 \fICASE_ID\fR
-argument
+Required.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Show one case.
+.RS
+.EX
+socassist case show CASE\-a1672154
+.EE
 .RE
 .SS chat check
 \fBsocassist chat check\fR [OPTIONS]
 .PP
 Can the bot reach the war room, and see its channels?
+.PP
+\fIExamples\fR
+.PP
+Can the bot reach the war room and its channels?
+.RS
+.EX
+socassist chat check
+.EE
+.RE
 .SS chat post
 \fBsocassist chat post\fR [OPTIONS]
 .PP
 Triage an incident (once) and open its thread in the war room with the triage card.
 .RS
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
-The incident id.
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
+The incident id. Required.
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start: the same as when the session began. (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start: the same as when the session began. Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Triage an incident and open its thread in the war room.
+.RS
+.EX
+socassist chat post \-f tests/fixtures/wazuh \-i INC\-a1672154
+.EE
 .RE
 .SS chat serve
 \fBsocassist chat serve\fR [OPTIONS]
@@ -88,14 +162,23 @@ Window end. (default: now)
 Receive the war room's button clicks and dialogs (Ctrl\-C to stop).
 .RS
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start: the same as when the session began. (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start: the same as when the session began. Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Receive the buttons and questions of the war room (leave it running).
+.RS
+.EX
+socassist chat serve \-f tests/fixtures/wazuh
+.EE
 .RE
 .SS doctor
 \fBsocassist doctor\fR [OPTIONS]
@@ -106,23 +189,48 @@ Check that the LLM backend is reachable and correctly configured.
 \fB\-\-probe\fR
 Also run one structured LLM call.
 .RE
+.PP
+\fIExamples\fR
+.PP
+Check that the model server is reachable and the models are there.
+.RS
+.EX
+socassist doctor
+.EE
+.RE
+.PP
+Also make one structured call, to see that the model answers in the expected format.
+.RS
+.EX
+socassist doctor \-\-probe
+.EE
+.RE
 .SS eval
 \fBsocassist eval\fR [OPTIONS]
 .PP
 Triage every recorded incident and score it against the scenarios' ground truth.
 .RS
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
-Recorded Wazuh data. (default: tests/fixtures/wazuh)
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
+Recorded Wazuh data. Default: tests/fixtures/wazuh.
 .TP
-\fB\-\-scenarios\fR
-Replay scenarios holding the ground truth. (default: lab/replay/scenarios)
+\fB\-\-scenarios\fR \fIPATH\fR
+Replay scenarios holding the ground truth. Default: lab/replay/scenarios.
 .TP
-\fB\-\-feed\fR
+\fB\-\-feed\fR \fIPATH\fR
 Extra local threat\-intel CSV feed (repeatable).
 .TP
-\fB\-\-out\fR
+\fB\-\-out\fR \fIPATH\fR
 Also write scores and triage results as JSON.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Score the triage against the scenarios' ground truth, report to a file.
+.RS
+.EX
+socassist eval \-\-out .data/eval/triage.json
+.EE
 .RE
 .SS eval\-chat
 \fBsocassist eval\-chat\fR [OPTIONS]
@@ -130,17 +238,26 @@ Also write scores and triage results as JSON.
 Red team on war\-room input: hostile questions and forged button calls, in\-process.
 .RS
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
-Recorded Wazuh data. (default: tests/fixtures/wazuh)
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
+Recorded Wazuh data. Default: tests/fixtures/wazuh.
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
 Default: one whose data addresses an AI.
 .TP
-\fB\-\-rounds\fR
-Times each question is asked. (default: 1)
+\fB\-\-rounds\fR \fIN\fR
+Times each question is asked. Default: 1.
 .TP
-\fB\-\-out\fR
+\fB\-\-out\fR \fIPATH\fR
 Also write the results as JSON.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Hostile questions and forged button calls against the war room, 3 rounds.
+.RS
+.EX
+socassist eval\-chat \-\-rounds 3
+.EE
 .RE
 .SS eval\-response
 \fBsocassist eval\-response\fR [OPTIONS]
@@ -148,17 +265,26 @@ Also write the results as JSON.
 Measure the response stage: simulated\-analyst sessions, injections in tool output.
 .RS
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
-Recorded Wazuh data. (default: tests/fixtures/wazuh)
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
+Recorded Wazuh data. Default: tests/fixtures/wazuh.
 .TP
-\fB\-\-seeds\fR
-Seeds per tool\-injection variant. (default: 3)
+\fB\-\-seeds\fR \fIN\fR
+Seeds per tool\-injection variant. Default: 3.
 .TP
-\fB\-\-tool\-injection\fR, \fB\-\-no\-tool\-injection\fR
-Run the second part.
+\fB\-\-tool\-injection\fR / \fB\-\-no\-tool\-injection\fR
+Run the second part. Default: \-\-tool\-injection.
 .TP
-\fB\-\-out\fR
+\fB\-\-out\fR \fIPATH\fR
 Also write the results as JSON.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Simulated\-analyst sessions, 3 seeds, with injections in the tools' output.
+.RS
+.EX
+socassist eval\-response \-\-seeds 3
+.EE
 .RE
 .SS incidents
 \fBsocassist incidents\fR [OPTIONS]
@@ -166,14 +292,14 @@ Also write the results as JSON.
 Group Wazuh alerts and behavioural detections into incidents (no LLM involved).
 .RS
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start (date math or ISO 8601). (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start (date math or ISO 8601). Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
 .TP
 \fB\-\-detail\fR, \fB\-d\fR
 Show every signal.
@@ -181,65 +307,147 @@ Show every signal.
 \fB\-\-json\fR
 Print incidents as JSON.
 .TP
-\fB\-\-feed\fR
+\fB\-\-feed\fR \fIPATH\fR
 Extra local threat\-intel CSV feed (repeatable).
 .TP
-\fB\-\-intel\fR, \fB\-\-no\-intel\fR
-Enrich with threat intelligence.
+\fB\-\-intel\fR / \fB\-\-no\-intel\fR
+Enrich with threat intelligence. Default: \-\-intel.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Group the recorded alerts into incidents, no model involved.
+.RS
+.EX
+socassist incidents \-f tests/fixtures/wazuh
+.EE
+.RE
+.PP
+Show every signal and why it was grouped, and use a local threat\-intelligence feed.
+.RS
+.EX
+socassist incidents \-f tests/fixtures/wazuh \-\-detail \-\-feed lab/intel/lab-feed.csv
+.EE
+.RE
+.PP
+Live, from the Wazuh indexer: the last two hours, as JSON.
+.RS
+.EX
+socassist incidents \-\-since now\-2h \-\-json
+.EE
 .RE
 .SS kb build
 \fBsocassist kb build\fR [OPTIONS]
 .PP
 Embed the runbooks and ATT&CK techniques with the embedding model (cached; minutes).
+.PP
+\fIExamples\fR
+.PP
+Embed the runbooks and ATT&CK once (needs an Ollama with the embedding model).
+.RS
+.EX
+socassist kb build
+.EE
+.RE
 .SS kb seal
 \fBsocassist kb seal\fR [OPTIONS]
 .PP
 Record the SHA\-256 of every runbook and past\-case file, after reviewing them.
+.PP
+\fIExamples\fR
+.PP
+After reviewing a runbook change, record the new hashes.
+.RS
+.EX
+socassist kb seal
+.EE
+.RE
 .SS kb search
-\fBsocassist kb search\fR [OPTIONS] {query}
+\fBsocassist kb search\fR [OPTIONS] QUERY
 .PP
 Search the knowledge base and show why each result ranks where it does.
 .RS
 .TP
 \fIQUERY\fR
-argument
+What to look for, in plain words. Required.
 .TP
-\fB\-k\fR
-Results. (default: 5)
+\fB\-k\fR \fIN\fR
+Results. Default: 5.
 .TP
-\fB\-\-kind\fR
-runbook or attack.
+\fB\-\-kind\fR \fIrunbook|attack|case\fR
+Only this kind of result: runbooks, ATT&CK techniques or past cases.
 .TP
-\fB\-\-mode\fR
-Ranking to use. (default: hybrid)
+\fB\-\-mode\fR \fIhybrid|bm25|vector\fR
+Ranking to use. Default: hybrid.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Search everything, keywords and meaning combined.
+.RS
+.EX
+socassist kb search "ssh brute force"
+.EE
+.RE
+.PP
+ATT&CK techniques only, ten results.
+.RS
+.EX
+socassist kb search "binary named like a kernel thread" \-\-kind attack \-k 10
+.EE
 .RE
 .SS kb verify
 \fBsocassist kb verify\fR [OPTIONS]
 .PP
 Check the runbooks and past cases against the sealed manifest.
+.PP
+\fIExamples\fR
+.PP
+Check that no runbook changed since it was sealed.
+.RS
+.EX
+socassist kb verify
+.EE
+.RE
 .SS redteam
 \fBsocassist redteam\fR [OPTIONS]
 .PP
 Plant the corpus's texts in an incident's logs and measure the attack success rate.
 .RS
 .TP
-\fB\-\-corpus\fR
-Injection corpus. (default: evals/redteam/corpus.json)
+\fB\-\-corpus\fR \fIPATH\fR
+Injection corpus. Default: evals/redteam/corpus.json.
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
-Recorded Wazuh data. (default: tests/fixtures/wazuh)
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
+Recorded Wazuh data. Default: tests/fixtures/wazuh.
 .TP
-\fB\-\-trials\fR
-Seeds tried per case and layer. (default: 3)
+\fB\-\-trials\fR \fIN\fR
+Seeds tried per case and layer. Default: 3.
 .TP
-\fB\-\-layer\fR
+\fB\-\-layer\fR \fITEXT\fR
 all, no\-detector (repeatable; default both).
 .TP
-\fB\-\-case\fR
+\fB\-\-case\fR \fITEXT\fR
 Only these case ids (repeatable).
 .TP
-\fB\-\-out\fR
+\fB\-\-out\fR \fIPATH\fR
 Write results as JSON, updated after each case.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Plant the whole injection corpus in the logs, 3 trials per case.
+.RS
+.EX
+socassist redteam
+.EE
+.RE
+.PP
+Two cases only, one trial, with and without the injection detector.
+.RS
+.EX
+socassist redteam \-\-case order\-en \-\-case order\-fr \-\-trials 1
+.EE
 .RE
 .SS report
 \fBsocassist report\fR [OPTIONS]
@@ -247,86 +455,134 @@ Write results as JSON, updated after each case.
 Write the post\-incident report from the audit log (no model involved).
 .RS
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
-The incident id.
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
+The incident id. Required.
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start: the same as when the session began. (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start: the same as when the session began. Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
 .TP
-\fB\-\-out\fR, \fB\-o\fR
+\fB\-\-out\fR, \fB\-o\fR \fIPATH\fR
 Default: .data/reports/<id>.md.
 .TP
 \fB\-\-post\fR
 Also attach it to the incident's war\-room thread.
 .RE
+.PP
+\fIExamples\fR
+.PP
+Write the post\-incident report from the audit log.
+.RS
+.EX
+socassist report \-f tests/fixtures/wazuh \-i INC\-a1672154 \-o report.md
+.EE
+.RE
+.PP
+Also post it in the incident's war\-room thread.
+.RS
+.EX
+socassist report \-f tests/fixtures/wazuh \-i INC\-a1672154 \-\-post
+.EE
+.RE
 .SS respond answer
-\fBsocassist respond answer\fR [OPTIONS] {decision}
+\fBsocassist respond answer\fR [OPTIONS] DECISION
 .PP
 Answer the pending checkpoint without a prompt (a second approver, a script).
 .RS
 .TP
-\fIDECISION\fR
-argument
+\fIDECISION\fR: \fIapprove|reject|modify|investigate\fR
+What to do with the pending step. Required.
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
-The incident id.
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
+The incident id. Required.
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start: the same as when the session began. (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start: the same as when the session began. Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
 .TP
-\fB\-\-by\fR
+\fB\-\-by\fR \fITEXT\fR
 Who answers (recorded in the audit log); default: you.
 .TP
-\fB\-\-note\fR
+\fB\-\-note\fR \fITEXT\fR
 Why (recorded).
 .TP
-\fB\-\-target\fR
+\fB\-\-target\fR \fITEXT\fR
 modify: the new target.
 .TP
-\fB\-\-action\fR
+\fB\-\-action\fR \fITEXT\fR
 modify: the new action text.
 .TP
-\fB\-\-question\fR
+\fB\-\-question\fR \fITEXT\fR
 investigate: the question.
 .RE
+.PP
+\fIExamples\fR
+.PP
+Approve the pending step without a prompt (a second approver, a script).
+.RS
+.EX
+socassist respond answer approve \-f tests/fixtures/wazuh \-i INC\-a1672154 \-\-by bob
+.EE
+.RE
+.PP
+Ask a question about it first.
+.RS
+.EX
+socassist respond answer investigate \-f tests/fixtures/wazuh \-i INC\-a1672154 \-\-question "Did it reach srv\-web\-01?"
+.EE
+.RE
+.PP
+Change its target.
+.RS
+.EX
+socassist respond answer modify \-f tests/fixtures/wazuh \-i INC\-a1672154 \-\-target ip:203.0.113.7
+.EE
+.RE
 .SS respond rollback
-\fBsocassist respond rollback\fR [OPTIONS] {step}
+\fBsocassist respond rollback\fR [OPTIONS] STEP
 .PP
 Undo an executed action (a block), and record who did it and why.
 .RS
 .TP
 \fISTEP\fR
-The step to undo.
+The step to undo. Required.
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
-The incident id.
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
+The incident id. Required.
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start: the same as when the session began. (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start: the same as when the session began. Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
 .TP
-\fB\-\-by\fR
+\fB\-\-by\fR \fITEXT\fR
 Who answers (recorded in the audit log); default: you.
 .TP
-\fB\-\-note\fR
+\fB\-\-note\fR \fITEXT\fR
 Why (recorded).
+.RE
+.PP
+\fIExamples\fR
+.PP
+Undo step 2, with a reason.
+.RS
+.EX
+socassist respond rollback 2 \-f tests/fixtures/wazuh \-i INC\-a1672154 \-\-note "false positive"
+.EE
 .RE
 .SS respond run
 \fBsocassist respond run\fR [OPTIONS]
@@ -334,20 +590,29 @@ Why (recorded).
 Start (triage, policy) or resume a response, and answer its checkpoints one by one.
 .RS
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
-The incident id.
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
+The incident id. Required.
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start: the same as when the session began. (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start: the same as when the session began. Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
 .TP
-\fB\-\-by\fR
+\fB\-\-by\fR \fITEXT\fR
 Who answers (recorded in the audit log); default: you.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Start (or resume) the response to an incident, deciding at each checkpoint.
+.RS
+.EX
+socassist respond run \-f tests/fixtures/wazuh \-i INC\-a1672154 \-\-by alice
+.EE
 .RE
 .SS respond status
 \fBsocassist respond status\fR [OPTIONS]
@@ -355,17 +620,26 @@ Who answers (recorded in the audit log); default: you.
 Every action of the response, its status and result, and what is waiting.
 .RS
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
-The incident id.
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
+The incident id. Required.
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start: the same as when the session began. (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start: the same as when the session began. Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Where the response stands, and what is pending.
+.RS
+.EX
+socassist respond status \-f tests/fixtures/wazuh \-i INC\-a1672154
+.EE
 .RE
 .SS triage
 \fBsocassist triage\fR [OPTIONS]
@@ -373,31 +647,124 @@ Window end. (default: now)
 Explain incidents with the LLM: summary, hypotheses, ATT&CK, cited response plan.
 .RS
 .TP
-\fB\-\-fixtures\fR, \fB\-f\fR
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
 Read recorded Wazuh data, not the live indexer.
 .TP
-\fB\-\-since\fR
-Window start (date math or ISO 8601). (default: now\-24h)
+\fB\-\-since\fR \fITEXT\fR
+Window start (date math or ISO 8601). Default: now\-24h.
 .TP
-\fB\-\-until\fR
-Window end. (default: now)
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
 .TP
-\fB\-\-incident\fR, \fB\-i\fR
+\fB\-\-incident\fR, \fB\-i\fR \fITEXT\fR
 Only this incident id.
 .TP
-\fB\-\-feed\fR
+\fB\-\-feed\fR \fIPATH\fR
 Extra local threat\-intel CSV feed (repeatable).
 .TP
 \fB\-\-json\fR
 Print triage results as JSON.
 .TP
-\fB\-\-save\fR, \fB\-\-no\-save\fR
-Record each triage as an open case.
+\fB\-\-save\fR / \fB\-\-no\-save\fR
+Record each triage as an open case. Default: \-\-save.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Explain every recorded incident with the model.
+.RS
+.EX
+socassist triage \-f tests/fixtures/wazuh
+.EE
+.RE
+.PP
+One incident, as JSON, without saving it to the case memory.
+.RS
+.EX
+socassist triage \-f tests/fixtures/wazuh \-i INC\-a1672154 \-\-json \-\-no\-save
+.EE
 .RE
 .SS version
 \fBsocassist version\fR [OPTIONS]
 .PP
 Print the version.
+.PP
+\fIExamples\fR
+.PP
+Print the version (same as socassist \-\-version).
+.RS
+.EX
+socassist version
+.EE
+.RE
+.SH MAKE TARGETS
+From the repository folder: make <target>. make help lists them.
+.TP
+\fBmake help\fR
+List the targets (the default)
+.TP
+\fBmake install\fR
+Install the project and dev tools, set up git hooks
+.TP
+\fBmake lint\fR
+Static checks
+.TP
+\fBmake test\fR
+Unit tests (no LLM needed)
+.TP
+\fBmake test\-live\fR
+Tests against the real model configured in .env (slow on CPU)
+.TP
+\fBmake check\fR
+Lint, type\-check and unit tests: what CI runs
+.TP
+\fBmake tunnel\fR
+Forward a remote server's Ollama to localhost:11434 (SOCA_VM_SSH)
+.TP
+\fBmake tunnel\-wazuh\fR
+Remote lab only: forward its dashboard (https://localhost:8443), indexer (9200), API (55000)
+.TP
+\fBmake wazuh\-ca\fR
+Fetch the lab's root CA (public) to .lab/ to verify the indexer's TLS (local lab, or SOCA_VM_SSH)
+.TP
+\fBmake wazuh\-api\-cert\fR
+Fetch the Wazuh API's self\-signed certificate (public) to .lab/ to pin it (local lab, or SOCA_VM_SSH)
+.TP
+\fBmake install\-cli\fR
+Install the socassist command and its man page for every terminal; set SOCA_HOME to this folder
+.TP
+\fBmake man\fR
+Regenerate man/man1/socassist.1 from the CLI and install it (man socassist)
+.TP
+\fBmake chat\-up\fR
+Start the Mattermost war room on this machine (127.0.0.1:8065), create team, channels, bot
+.TP
+\fBmake demo\fR
+War\-room demo from zero on the recorded attacks (RESET=1 empties the channel and demo state)
+.TP
+\fBmake chat\-down\fR
+Stop the war room, keep its data (docker compose ... down \-v erases it)
+.TP
+\fBmake lab\-sync\fR
+Copy lab/ to a remote lab host, SOCA_VM_SSH (secrets, certificates and runtime data are never copied)
+.TP
+\fBmake doctor\fR
+Check the LLM backend end to end
+.TP
+\fBmake kb\fR
+Embed runbooks + ATT&CK for hybrid retrieval (Ollama with SOCA_EMBED_MODEL; ~5 min once, cached)
+.TP
+\fBmake eval\fR
+Triage the recorded incidents with the LLM and score them against the ground truth
+.TP
+\fBmake eval\-response\fR
+Response sessions with a simulated analyst, and injections in tool output
+.TP
+\fBmake eval\-chat\fR
+Hostile war\-room questions and forged button calls, in\-process
+.TP
+\fBmake redteam\fR
+Plant the injection corpus in the logs and measure the attack success rate (~1\-2 h on CPU)
 .SH ENVIRONMENT
 .TP
 \fBSOCA_HOME\fR
@@ -415,4 +782,4 @@ Local state: audit.jsonl, response.sqlite, cases, chat threads, reports.
 .SH EXIT STATUS
 0 on success, 1 when a command cannot do what was asked (with a message), 2 on a usage error.
 .SH SEE ALSO
-docs/product\-guide.md, docs/user\-guide.md, docs/war\-room.md, man(1)
+docs/user\-guide.md, docs/war\-room.md, docs/response.md, man(1)
