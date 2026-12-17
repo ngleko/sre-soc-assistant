@@ -213,5 +213,7 @@ chain, false positives included.
   re-measured with `make redteam` and `make eval-chat`.
 - **Packaging**: a container image and service units for `watch` and `chat serve`, health
   checks, structured logs, TLS between the war room and the callback server.
-- **Executor** on Wazuh's standard active response (`firewall-drop`), not only the lab's script.
+- **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
+  agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows
+  and macOS agents, directory accounts, proxy and DNS blocks.
 - **Release** on PyPI and GitHub Releases.

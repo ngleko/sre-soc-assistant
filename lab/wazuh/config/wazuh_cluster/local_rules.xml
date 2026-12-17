@@ -55,7 +55,7 @@
   The executor waits for this alert to confirm a block or its removal.
   -->
   <rule id="100200" level="3">
-    <program_name>^soc-firewall$</program_name>
+    <program_name>^soc-response$|^soc-firewall$</program_name>
     <description>SOC assistant active response ran.</description>
     <group>soc_assistant_response,</group>
   </rule>

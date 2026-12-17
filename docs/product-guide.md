@@ -116,8 +116,10 @@ in the thread (`@socassist did deploy log in elsewhere?`) and get the same kind 
 
 **6. Execution.** Only now does an executor act, on the latest decision of each step, after
 the policy has judged the step once more. By default it is a dry run (the action is recorded,
-nothing changes); with the Wazuh executor, an approved `block_ip` becomes a firewall rule on the
-target through Wazuh Active Response, confirmed by an alert, and can be rolled back.
+nothing changes); with the Wazuh executor, approved steps run on the incident's agents through
+Wazuh Active Response: evidence is collected, the address blocked, the host isolated, the account
+locked out, the file quarantined. Each is confirmed by the agent's own report and can be rolled
+back ([active-response.md](active-response.md)).
 
 **7. Compliance clocks.** Because the organisation declared itself a NIS2 entity, the thread
 shows the NIS2 early warning (24 h), notification (72 h) and final report (one month after the
@@ -163,7 +165,7 @@ flowchart LR
     POL --> SES["Response session<br/>(LangGraph, checkpointed)"]
     SES <--> WR["War room<br/>(Mattermost thread)"]
     SES --> EXE["Executor<br/>dry run or Wazuh Active Response"]
-    EXE -->|block_ip| A
+    EXE -->|evidence · block · isolate · lock · quarantine| A
     TRI & SES & EXE --> AUD[("Hash-chained audit log")]
     AUD --> REP["Post-incident report"] --> WR
 ```
@@ -393,8 +395,10 @@ which refused them).
 - **Validated on a lab, not on a production SOC.** Three recorded incidents, six scenarios,
   realistic but synthetic. A pilot on real traffic, in dry run, is the next honest step.
 - **One SIEM.** Ingest reads Wazuh; another SIEM needs its own ingest module.
-- **One real action.** The Wazuh executor runs `block_ip`; the other catalogue actions are
-  recorded in dry run until an executor exists for them.
+- **Five real actions, Linux only.** The Wazuh executor collects evidence, blocks an address,
+  isolates a host, locks a local account and quarantines a file on Linux agents. Killing a
+  process, removing persistence, rotating secrets, patching, rebuilding, and acting on Windows
+  agents, directory accounts, proxies or DNS stay manual (approved, then done by hand).
 - **The ATT&CK verifier is the weak point** of the triage: models add techniques that are
   merely related. They are shown as such and never drive the response.
 - **Coming in phase 7** ([roadmap](roadmap.md)): a purple-team evaluation of the whole chain and

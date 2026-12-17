@@ -1,41 +1,82 @@
 """Executors: what runs an approved action.
 
 * ``DryRun`` (the default) says what it would do and does nothing;
-* ``WazuhActiveResponse`` runs ``block_ip`` on the lab's agents through the Wazuh manager API
-  (the ``soc-firewall`` active response of ``lab/targets/agent/``), then waits for each agent's
-  confirmation alert (rule 100200) in the indexer. Every other kind of action stays manual.
+* ``WazuhActiveResponse`` runs the actions below on the incident's Wazuh agents, through the
+  manager API and the ``soc-response`` active response (``lab/targets/agent/soc-response``), then
+  waits for each agent's own report of the result (rule 100200) in the indexer.
+
+=================  ==========================  ==========================  ==================
+action kind        target                      on which agents             undo
+=================  ==========================  ==========================  ==================
+collect_evidence   host, file or hash          that host, or all of them   (evidence kept)
+block_ip           a public IPv4 address       every host of the incident  unblock
+isolate_host       a host of the incident      that host                   release
+disable_account    a local account (uid≥1000)  every host of the incident  enable
+quarantine_file    a file of the incident      the file's host             restore
+=================  ==========================  ==========================  ==================
+
+Every other kind (``kill_process``, ``remove_persistence``, ``reset_credentials``, ``patch``,
+``reimage_host``, ``restore_service``, ``block_domain``, ``notify``) stays manual: it needs a
+choice the incident does not carry (which process, which secret, which patch) or a system the
+agent does not run (proxy, DNS, directory). ``SOCA_RESPONSE_AUTOMATED_KINDS`` narrows the list.
 
 The executor is written as if the model were compromised: it does not trust the action it is
-handed. It accepts one kind, a public address only (the lab agents' own script refuses the same
-ranges again), the incident's own hosts only, and an API account that can do nothing but run
-active responses on, and read, the two lab agents (``lab/scripts/create-api-user.sh``).
-Each block carries its undo, recorded with the result.
+handed. Each target is validated here and again by the agent's script; it acts on the incident's
+own hosts only, never on the manager; through an API account that can do nothing but run
+active responses on, and read, the agents it is given (``lab/scripts/create-api-user.sh``).
+An action that was sent carries its undo, recorded with the result, even when unconfirmed.
 """
 
 from __future__ import annotations
 
 import ipaddress
+import re
 import ssl
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
-from typing import Any, Protocol
+from typing import Any, NamedTuple, Protocol
 
 import httpx
 
 from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident
 from soc_assistant.ingest.wazuh import IngestError, WazuhIndexer
+from soc_assistant.response.policy import PRIVILEGED_ACCOUNTS
 
-SCRIPT = "!soc-firewall"  # "!": a script name on the agent, not a command of the manager's
+SCRIPT = "!soc-response"  # "!": a script name on the agent, not a command of the manager's
 CONFIRM_RULES = ("100200", "100201")
 POLL_S = 5.0
 
-# What the lab may block: a public address, or one of the documentation ranges the lab's
+# What may be blocked: a public address, or one of the documentation ranges the lab's
 # attackers use. Never a private, shared, loopback, link-local, multicast or reserved one.
 _DOCUMENTATION = tuple(
     ipaddress.ip_network(n) for n in ("192.0.2.0/24", "198.51.100.0/24", "203.0.113.0/24")
 )
+_ACCOUNT = re.compile(r"^[a-z_][a-z0-9_.-]{0,31}$")
+_HOST = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$")
+_PATH = re.compile(r"^/[A-Za-z0-9._@+/-]{1,1023}$")
+_SYSTEM_PATHS = ("/bin/", "/sbin/", "/usr/", "/lib/", "/lib64/", "/boot/", "/proc/", "/sys/",
+                 "/dev/", "/run/", "/var/ossec/")  # fmt: skip
+_SYSTEM_FILES = frozenset(
+    {"/etc/passwd", "/etc/shadow", "/etc/group", "/etc/gshadow", "/etc/sudoers"}
+)
+
+
+class Verbs(NamedTuple):
+    do: str
+    undo: str | None  # None: nothing to undo (evidence is kept)
+    field: str  # where the agent's script reads the target, in alert.data
+
+
+SCRIPTED: dict[str, Verbs] = {
+    "collect_evidence": Verbs("collect", None, "host"),
+    "block_ip": Verbs("block", "unblock", "srcip"),
+    "isolate_host": Verbs("isolate", "release", "host"),
+    "disable_account": Verbs("disable", "enable", "dstuser"),
+    "quarantine_file": Verbs("quarantine", "restore", "file"),
+}
+_UNDO_KIND = {v.undo: kind for kind, v in SCRIPTED.items() if v.undo}
 
 
 class Executor(Protocol):
@@ -57,6 +98,57 @@ def blockable(value: str) -> bool:
     return ip.is_global or any(ip in net for net in _DOCUMENTATION)
 
 
+def disableable(account: str) -> bool:
+    """A plain local account name, never a privileged one (the agent refuses uid < 1000 too)."""
+    return bool(_ACCOUNT.fullmatch(account)) and account not in PRIVILEGED_ACCOUNTS
+
+
+def movable(path: str) -> bool:
+    """An absolute path of plain characters, no ``.``/``..`` component, outside system paths."""
+    if not _PATH.fullmatch(path) or path in _SYSTEM_FILES:
+        return False
+    if any(part in (".", "..") for part in path.split("/")):
+        return False
+    return not path.startswith(_SYSTEM_PATHS)
+
+
+def _plan(
+    kind: str, target: str, incident: Incident
+) -> tuple[str, tuple[str, ...], dict[str, str]] | str:
+    """(value, agents' hosts, extra data) for an action, or why it cannot be sent."""
+    entity, _, value = target.partition(":")
+    hosts = tuple(sorted(incident.hosts))
+    if kind == "block_ip":
+        if entity != "ip":
+            return f"block_ip needs an address, got {target}"
+        return (
+            (value, hosts, {}) if blockable(value) else f"{value} is not a public address: not sent"
+        )
+    if kind == "isolate_host":
+        if entity != "host" or value not in hosts or not _HOST.fullmatch(value):
+            return f"isolate_host needs a host of the incident, got {target}"
+        return value, (value,), {}
+    if kind == "disable_account":
+        if entity != "user" or not disableable(value):
+            return f"{target}: not an account the executor may disable"
+        return value, hosts, {}
+    if kind == "quarantine_file":
+        host, _, path = value.partition(":")
+        if entity != "file" or host not in hosts or not movable(path):
+            return f"{target}: not a file of the incident the executor may move"
+        return path, (host,), {}
+    # collect_evidence: one host, a file's host (with the file), or every host for a hash
+    if entity == "host" and value in hosts:
+        return value, (value,), {}
+    if entity == "file":
+        host, _, path = value.partition(":")
+        if host in hosts and movable(path):
+            return host, (host,), {"file": path}
+    if entity == "hash":
+        return "", hosts, {}
+    return f"collect_evidence cannot act on {target}"
+
+
 class DryRun:
     """Says what would be done and does nothing."""
 
@@ -76,7 +168,7 @@ class ExecutorError(RuntimeError):
 
 
 class WazuhActiveResponse:
-    """``block_ip`` on the incident's lab agents, confirmed by their alerts, with its undo."""
+    """The scripted actions on the incident's agents, confirmed by their alerts, with their undo."""
 
     def __init__(
         self,
@@ -111,7 +203,7 @@ class WazuhActiveResponse:
         return str(response.json()["data"]["token"])
 
     def _agents(self, token: str, hosts: tuple[str, ...]) -> dict[str, str]:
-        """Active agent id by name, for the incident's hosts."""
+        """Active agent id by name, for the incident's hosts (never the manager, 000)."""
         response = self._http.get(
             "/agents",
             params={"name": ",".join(hosts), "select": "id,name,status"},
@@ -124,20 +216,20 @@ class WazuhActiveResponse:
             if a.get("status") == "active" and a["name"] in hosts and a["id"] != "000"
         }
 
-    def _send(self, verb: str, ip: str, agents: dict[str, str], token: str) -> None:
+    def _send(self, verb: str, data: dict[str, str], agent_ids: list[str], token: str) -> None:
         response = self._http.put(
             "/active-response",
-            params={"agents_list": ",".join(agents)},
-            json={"command": SCRIPT, "arguments": [verb], "alert": {"data": {"srcip": ip}}},
+            params={"agents_list": ",".join(agent_ids)},
+            json={"command": SCRIPT, "arguments": [verb], "alert": {"data": data}},
             headers={"Authorization": f"Bearer {token}"},
         )
         response.raise_for_status()
-        data = response.json()["data"]
-        if data.get("total_failed_items"):
-            raise ExecutorError(f"the manager refused it: {data.get('failed_items')}")
+        data_out = response.json()["data"]
+        if data_out.get("total_failed_items"):
+            raise ExecutorError(f"the manager refused it: {data_out.get('failed_items')}")
 
-    def _confirm(self, verb: str, ip: str, agents: dict[str, str], since: str) -> dict[str, str]:
-        """Each agent's own report of what it did ("active", "removed", "failed"...)."""
+    def _confirm(self, verb: str, expected: dict[str, str], since: str) -> dict[str, str]:
+        """Each agent's own report: the word after "<verb> <target> " in its soc-response line."""
         if self._indexer is None:
             return {}
         seen: dict[str, str] = {}
@@ -150,61 +242,97 @@ class WazuhActiveResponse:
             for alert in alerts:
                 name = alert.get("agent", {}).get("name")
                 log = str(alert.get("full_log", ""))
-                if name in agents.values() and name not in seen and f"{verb} {ip} " in log:
-                    seen[name] = log.rsplit(" ", 1)[-1]
-            if len(seen) == len(agents) or self._clock() >= deadline:
+                marker = f": {verb} {expected.get(name, chr(0))} "
+                if name in expected and name not in seen and marker in log:
+                    seen[name] = log.split(marker, 1)[1].split(" ", 1)[0]
+            if len(seen) == len(expected) or self._clock() >= deadline:
                 return seen
             self._sleep(POLL_S)
 
-    def _apply(self, verb: str, ip: str, hosts: tuple[str, ...]) -> dict[str, Any]:
-        if not blockable(ip):
-            return {"ok": False, "detail": f"{ip} is not a public address: not sent"}
+    def _apply(
+        self, kind: str, verb: str, value: str, hosts: tuple[str, ...], extra: dict[str, str]
+    ) -> dict[str, Any]:
+        field = SCRIPTED[kind].field
         since = datetime.now(UTC).isoformat()
         try:
             token = self._token()
             agents = self._agents(token, hosts)
             if not agents:
-                return {"ok": False, "detail": f"no active lab agent among {', '.join(hosts)}"}
-            self._send(verb, ip, agents, token)
+                return {"ok": False, "detail": f"no active agent among {', '.join(hosts) or '-'}"}
+            # The script's target: the agent's own name for host actions, else the value.
+            expected = {name: name if field == "host" else value for name in agents.values()}
+            if field == "host":
+                for agent_id, name in agents.items():
+                    self._send(verb, {field: name, **extra}, [agent_id], token)
+            else:
+                self._send(verb, {field: value, **extra}, list(agents), token)
         except (httpx.HTTPError, ExecutorError, KeyError) as exc:
-            return {"ok": False, "detail": f"{verb} {ip} not sent: {exc}"}
-        reports = self._confirm(verb, ip, agents, since)
-        expected = "active" if verb == "block" else "removed"
-        confirmed = sorted(name for name, word in reports.items() if word == expected)
-        missing = sorted(set(agents.values()) - set(confirmed))
-        detail = f"{verb} {ip} on {', '.join(sorted(agents.values()))}: " + (
+            return {"ok": False, "detail": f"{verb} {value or kind} not sent: {exc}"}
+        reports = self._confirm(verb, expected, since)
+        done = "removed" if verb == SCRIPTED[kind].undo else "active"
+        confirmed = sorted(n for n, word in reports.items() if word == done)
+        absent = sorted(n for n, word in reports.items() if word == "absent")
+        # An account need not exist on every host; anything else must be there to act on.
+        tolerated = absent if kind == "disable_account" and confirmed else []
+        missing = sorted(set(agents.values()) - set(confirmed) - set(tolerated))
+        shown = value if field != "host" else ", ".join(sorted(agents.values()))
+        detail = f"{verb} {shown} on {', '.join(sorted(agents.values()))}: " + (
             "confirmed by every agent"
             if not missing
             else f"not confirmed by {', '.join(missing)} ({reports or 'no report'}): check by hand"
         )
+        if tolerated:
+            detail += f" (no such account on {', '.join(tolerated)})"
         return {
             "ok": not missing,
             "dry_run": False,
             "detail": detail,
-            "agents": sorted(agents.values()),
+            "agents": sorted(set(agents.values()) - set(absent)),
             "confirmed": confirmed,
         }
 
     # ------------------------------------------------------------------ the executor
     def run(self, action: Mapping[str, Any], incident: Incident) -> dict[str, Any]:
-        if action["kind"] != "block_ip":
+        kind = str(action["kind"])
+        verbs = SCRIPTED.get(kind)
+        if verbs is None or kind not in self.settings.response_automated_kinds:
             return {
                 "ok": False,
                 "manual": True,
-                "detail": f"no lab executor for {action['kind']}: to be done by hand",
+                "detail": f"no executor for {kind}: to be done by hand",
             }
-        kind, _, ip = str(action["target"]).partition(":")
-        if kind != "ip":
-            return {"ok": False, "detail": f"block_ip needs an address, got {action['target']}"}
-        result = self._apply("block", ip, tuple(sorted(incident.hosts)))
-        if result.get("agents"):
+        plan = _plan(kind, str(action["target"]), incident)
+        if isinstance(plan, str):
+            return {"ok": False, "detail": plan}
+        value, hosts, extra = plan
+        result = self._apply(kind, verbs.do, value, hosts, extra)
+        if verbs.undo and result.get("agents"):
             # Sent: the undo is recorded even if the confirmation did not come.
-            result["rollback"] = {"verb": "unblock", "ip": ip, "hosts": result["agents"]}
+            result["rollback"] = {
+                "kind": kind,
+                "verb": verbs.undo,
+                "value": value,
+                "hosts": result["agents"],
+            }
         return result
 
     def undo(self, rollback: Mapping[str, Any], incident: Incident) -> dict[str, Any]:
+        verb = str(rollback.get("verb", ""))
+        kind = str(rollback.get("kind") or _UNDO_KIND.get(verb, ""))
+        value = str(rollback.get("value", rollback.get("ip", "")))  # "ip": before 0.6
+        if kind not in SCRIPTED or SCRIPTED[kind].undo != verb:
+            return {"ok": False, "detail": f"no undo {verb!r} for {kind or 'this action'}"}
         hosts = tuple(h for h in rollback.get("hosts", ()) if h in incident.hosts)
-        return self._apply("unblock", str(rollback.get("ip", "")), hosts)
+        # The recorded undo is data too: checked again before anything is sent.
+        valid = {
+            "block_ip": blockable,
+            "isolate_host": lambda v: v in hosts and bool(_HOST.fullmatch(v)),
+            "disable_account": disableable,
+            "quarantine_file": movable,
+        }[kind]
+        if not valid(value):
+            return {"ok": False, "detail": f"{verb} {value}: refused, not a valid target"}
+        return self._apply(kind, verb, value, hosts, {})
 
 
 def executor_for(settings: Settings) -> Executor:

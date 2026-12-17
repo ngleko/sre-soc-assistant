@@ -1,0 +1,276 @@
+#!/bin/sh
+# soc-response: the Wazuh active response the SOC assistant's executor runs on a Linux agent.
+#
+# One request per run, as one JSON line on stdin (Wazuh 4.x active-response protocol). The verb is
+# the first extra argument; its target is in alert.data:
+#
+#   verb        target (alert.data)   effect                                        undo
+#   collect     host [, file]         evidence archive (processes, sockets, users,  (kept)
+#                                     cron, SSH keys, recent auth logs, the file)
+#   block       srcip                 drop traffic to and from a public IPv4         unblock
+#   isolate     host                  drop all traffic but loopback and the manager  release
+#   disable     dstuser               expire a local account (password and keys)     enable
+#   quarantine  file                  move a file out of reach, mode 000, hashed     restore
+#   status      srcip                 report whether an address is blocked
+#
+# Every run checks its own result and writes one line, "<verb> <target> <word>", to $LOG, where
+# <word> is active (done), removed (undone), absent (nothing to act on), failed or refused. The
+# agent ships that log; the manager's rule 100200 (100201 for failed/refused) turns it into an
+# alert; the executor waits for it. The script trusts nothing it is sent: it validates every
+# target again, whatever the caller checked.
+#
+# Needs: root (active responses run as root), jq, iptables, coreutils, shadow-utils (usermod).
+# Install: /var/ossec/active-response/bin/soc-response, owner root:wazuh, mode 0750; add
+# $LOG to the agent's <localfile> entries (syslog format).
+set -u
+LOG=${SOC_RESPONSE_LOG:-/var/ossec/logs/soc-response.log}
+STATE=${SOC_RESPONSE_STATE:-/var/ossec/var/soc-response}
+TAG=soc-assistant
+OSSEC_CONF=/var/ossec/etc/ossec.conf
+MAX_FILE_BYTES=52428800  # 50 MB: the largest file copied into an evidence archive
+
+log() {
+  printf '%s %s soc-response[%s]: %s\n' "$(date '+%b %e %H:%M:%S')" "$(uname -n)" "$$" "$1" >>"$LOG"
+}
+clean() {  # a value sent by the caller, made safe to log: no newline, space or control character
+  printf '%s' "$1" | tr -c 'A-Za-z0-9._:/@+-' '?' | cut -c 1-200
+}
+done_with() {  # verb target word [note]: report, then exit 0 unless it failed or was refused
+  # Verb and target come from the request: cleaned, so a crafted value cannot forge a line
+  # (a fake "block <ip> active" confirmation) or break the rule that reads it.
+  log "$(clean "$1") $(clean "$2") $3${4:+ ($4)}"
+  case "$3" in failed | refused) exit 1 ;; *) exit 0 ;; esac
+}
+
+read -r INPUT || INPUT=""
+field() { printf '%s' "$INPUT" | jq -r "$1 // empty" 2>/dev/null; }
+VERB=$(field '.parameters.extra_args[0]')
+IP=$(field '.parameters.alert.data.srcip')
+HOST=$(field '.parameters.alert.data.host')
+ACCOUNT=$(field '.parameters.alert.data.dstuser')
+FILE=$(field '.parameters.alert.data.file')
+umask 077
+mkdir -p "$STATE"
+
+# --- validation (the same rules as the executor, checked again here) -------------------------
+# grep checks line by line: a value on two lines, one of them valid, would pass. So every check
+# first refuses anything that is not one line of printable characters.
+plain() { case "$1" in "" | *[![:print:]]*) return 1 ;; esac; }
+valid_public_ipv4() {
+  plain "$1" || return 1
+  printf '%s' "$1" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$' || return 1
+  for octet in $(printf '%s' "$1" | tr '.' ' '); do
+    [ "$octet" -le 255 ] || return 1
+  done
+  case "$1" in
+    0.* | 10.* | 127.* | 169.254.* | 192.168.* | 255.*) return 1 ;;
+    172.1[6-9].* | 172.2[0-9].* | 172.3[01].*) return 1 ;;
+    100.6[4-9].* | 100.[7-9][0-9].* | 100.1[01][0-9].* | 100.12[0-7].*) return 1 ;;
+    22[4-9].* | 23[0-9].* | 24[0-9].* | 25[0-4].*) return 1 ;;
+  esac
+  return 0
+}
+valid_name() { plain "$1" && printf '%s' "$1" | grep -Eq '^[A-Za-z0-9][A-Za-z0-9._-]{0,252}$'; }
+valid_account() { plain "$1" && printf '%s' "$1" | grep -Eq '^[a-z_][a-z0-9_.-]{0,31}$'; }
+valid_path() {  # absolute, plain characters, no . or .. component, not a system or agent path
+  plain "$1" || return 1
+  printf '%s' "$1" | grep -Eq '^/[A-Za-z0-9._@+/-]{1,1023}$' || return 1
+  case "/$1/" in */./* | */../*) return 1 ;; esac
+  case "$1" in
+    /bin/* | /sbin/* | /usr/* | /lib/* | /lib64/* | /boot/* | /proc/* | /sys/* | /dev/* | /run/*) return 1 ;;
+    /var/ossec/* | /etc/passwd | /etc/shadow | /etc/group | /etc/gshadow | /etc/sudoers) return 1 ;;
+  esac
+  return 0
+}
+
+# --- block / unblock / status: one address ---------------------------------------------------
+blocked() {
+  iptables -C INPUT -s "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null &&
+    iptables -C OUTPUT -d "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null
+}
+do_block() {
+  valid_public_ipv4 "$IP" || done_with "$VERB" "${IP:-?}" refused "not a public IPv4 address"
+  case "$VERB" in
+    block)
+      blocked || {
+        iptables -I INPUT -s "$IP" -m comment --comment "$TAG" -j DROP
+        iptables -I OUTPUT -d "$IP" -m comment --comment "$TAG" -j DROP
+      }
+      if blocked; then done_with block "$IP" active; else done_with block "$IP" failed; fi ;;
+    unblock)
+      while iptables -D INPUT -s "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null; do :; done
+      while iptables -D OUTPUT -d "$IP" -m comment --comment "$TAG" -j DROP 2>/dev/null; do :; done
+      if blocked; then done_with unblock "$IP" failed; else done_with unblock "$IP" removed; fi ;;
+    status)
+      if blocked; then done_with status "$IP" active; else done_with status "$IP" absent; fi ;;
+  esac
+}
+
+# --- isolate / release: the whole host, except the path to the manager -----------------------
+manager_ips() {  # the manager addresses of ossec.conf, resolved now (DNS is cut once isolated)
+  sed -n 's:.*<address>[[:space:]]*\([^<[:space:]]*\)[[:space:]]*</address>.*:\1:p' "$OSSEC_CONF" |
+    while read -r name; do
+      if printf '%s' "$name" | grep -Eq '^([0-9]{1,3}\.){3}[0-9]{1,3}$'; then
+        echo "$name"
+      else
+        getent ahostsv4 "$name" | awk '{print $1}'
+      fi
+    done | sort -u
+}
+isolated() {
+  iptables -C INPUT -j SOC-ISOLATE-IN 2>/dev/null && iptables -C OUTPUT -j SOC-ISOLATE-OUT 2>/dev/null
+}
+do_isolate() {
+  valid_name "$HOST" || done_with "$VERB" "${HOST:-?}" refused "invalid host name"
+  case "$VERB" in
+    isolate)
+      if ! isolated; then
+        managers=$(manager_ips)
+        # Without a path to the manager, the release could never arrive: refuse.
+        [ -n "$managers" ] || done_with isolate "$HOST" refused "no manager address in $OSSEC_CONF"
+        for chain in SOC-ISOLATE-IN SOC-ISOLATE-OUT; do
+          iptables -N "$chain" 2>/dev/null || iptables -F "$chain"
+        done
+        iptables -A SOC-ISOLATE-IN -i lo -j ACCEPT
+        iptables -A SOC-ISOLATE-OUT -o lo -j ACCEPT
+        for m in $managers; do
+          iptables -A SOC-ISOLATE-IN -s "$m" -j ACCEPT
+          iptables -A SOC-ISOLATE-OUT -d "$m" -j ACCEPT
+        done
+        iptables -A SOC-ISOLATE-IN -j DROP
+        iptables -A SOC-ISOLATE-OUT -j DROP
+        iptables -I INPUT 1 -j SOC-ISOLATE-IN
+        iptables -I OUTPUT 1 -j SOC-ISOLATE-OUT
+      fi
+      if isolated; then done_with isolate "$HOST" active; else done_with isolate "$HOST" failed; fi ;;
+    release)
+      while iptables -D INPUT -j SOC-ISOLATE-IN 2>/dev/null; do :; done
+      while iptables -D OUTPUT -j SOC-ISOLATE-OUT 2>/dev/null; do :; done
+      for chain in SOC-ISOLATE-IN SOC-ISOLATE-OUT; do
+        iptables -F "$chain" 2>/dev/null
+        iptables -X "$chain" 2>/dev/null
+      done
+      if isolated; then done_with release "$HOST" failed; else done_with release "$HOST" removed; fi ;;
+  esac
+}
+
+# --- disable / enable: a local account --------------------------------------------------------
+# The account is expired (chage field 8 = 1), which stops password and SSH-key logins alike (PAM
+# account check), without touching its password hash. Its previous expiry date is kept, so
+# enable restores exactly what was there. Running processes are reported, not killed: killing
+# them destroys volatile evidence (kill_process is a separate, approved step).
+expiry() { getent shadow "$ACCOUNT" | cut -d: -f8; }
+do_account() {
+  valid_account "$ACCOUNT" || done_with "$VERB" "${ACCOUNT:-?}" refused "invalid account name"
+  uid=$(id -u "$ACCOUNT" 2>/dev/null) || done_with "$VERB" "$ACCOUNT" absent "no such local account"
+  [ "$uid" -ge 1000 ] || done_with "$VERB" "$ACCOUNT" refused "system or root account (uid $uid)"
+  saved="$STATE/account.$ACCOUNT.expiry"
+  case "$VERB" in
+    disable)
+      [ -f "$saved" ] || expiry >"$saved"
+      usermod -e 1 "$ACCOUNT" 2>/dev/null
+      running=$(pgrep -c -u "$ACCOUNT" 2>/dev/null)
+      running=${running:-0}
+      if [ "$(expiry)" = 1 ]; then
+        done_with disable "$ACCOUNT" active "$running process(es) still running"
+      else
+        done_with disable "$ACCOUNT" failed
+      fi ;;
+    enable)
+      # Only what soc-response disabled: never unlock an account someone else locked.
+      [ -f "$saved" ] || done_with enable "$ACCOUNT" refused "not disabled by soc-response"
+      before=$(cat "$saved")
+      usermod -e "$before" "$ACCOUNT" 2>/dev/null || usermod -e '' "$ACCOUNT"
+      if [ "$(expiry)" = "$before" ]; then
+        rm -f "$saved"
+        done_with enable "$ACCOUNT" removed
+      else
+        done_with enable "$ACCOUNT" failed
+      fi ;;
+  esac
+}
+
+# --- quarantine / restore: one file ------------------------------------------------------------
+# The file is moved, not deleted, under $STATE/quarantine/<sha256>, mode 000, with its path,
+# owner and mode recorded: restore puts it back exactly, and never over a newer file.
+do_file() {
+  valid_path "$FILE" || done_with "$VERB" "${FILE:-?}" refused "path not allowed"
+  vault="$STATE/quarantine"
+  mkdir -p "$vault"
+  case "$VERB" in
+    quarantine)
+      [ -e "$FILE" ] || done_with quarantine "$FILE" absent "no such file"
+      { [ -f "$FILE" ] && [ ! -L "$FILE" ]; } || done_with quarantine "$FILE" refused "not a regular file"
+      sum=$(sha256sum "$FILE" | cut -d' ' -f1)
+      printf 'path=%s\nmode=%s\nowner=%s\nsha256=%s\n' "$FILE" "$(stat -c %a "$FILE")" \
+        "$(stat -c %u:%g "$FILE")" "$sum" >"$vault/$sum.meta"
+      mv -f "$FILE" "$vault/$sum" && chmod 000 "$vault/$sum"
+      if [ ! -e "$FILE" ] && [ -f "$vault/$sum" ]; then
+        done_with quarantine "$FILE" active "sha256 $sum"
+      else
+        done_with quarantine "$FILE" failed
+      fi ;;
+    restore)
+      meta=$(grep -Flx "path=$FILE" "$vault"/*.meta 2>/dev/null | head -n 1)
+      [ -n "$meta" ] || done_with restore "$FILE" refused "not quarantined by soc-response"
+      [ ! -e "$FILE" ] || done_with restore "$FILE" refused "a file is there again: not overwritten"
+      sum=$(sed -n 's/^sha256=//p' "$meta")
+      mkdir -p "$(dirname "$FILE")"
+      mv "$vault/$sum" "$FILE" &&
+        chown "$(sed -n 's/^owner=//p' "$meta")" "$FILE" &&
+        chmod "$(sed -n 's/^mode=//p' "$meta")" "$FILE"
+      if [ -f "$FILE" ] && [ "$(sha256sum "$FILE" | cut -d' ' -f1)" = "$sum" ]; then
+        rm -f "$meta"
+        done_with restore "$FILE" removed
+      else
+        done_with restore "$FILE" failed
+      fi ;;
+  esac
+}
+
+# --- collect: preserve evidence before anything destroys it ----------------------------------
+# Read-only on the system: it only writes the archive under $STATE/evidence, hashed in the log.
+do_collect() {
+  valid_name "$HOST" || done_with collect "${HOST:-?}" refused "invalid host name"
+  if [ -n "$FILE" ]; then valid_path "$FILE" || done_with collect "$HOST" refused "path not allowed"; fi
+  stamp=$(date -u +%Y%m%dT%H%M%SZ)
+  work="$STATE/evidence/$stamp"
+  mkdir -p "$work"
+  {
+    echo "host=$HOST collected=$stamp kernel=$(uname -r)"
+    echo "## processes"; ps -eo pid,ppid,user,lstart,args 2>&1
+    echo "## sockets"; (ss -tunap 2>/dev/null || netstat -tunap 2>&1)
+    echo "## sessions"; (who 2>&1; last -n 50 2>&1) || true
+  } >"$work/system.txt" 2>&1
+  cp -p /etc/passwd "$work/passwd" 2>/dev/null
+  for dir in /etc/crontab /etc/cron.d /var/spool/cron /etc/systemd/system; do
+    [ -e "$dir" ] && cp -Rp "$dir" "$work/" 2>/dev/null
+  done
+  for keys in /root/.ssh/authorized_keys /home/*/.ssh/authorized_keys; do
+    [ -f "$keys" ] && cp -p "$keys" "$work/authorized_keys.$(echo "$keys" | tr '/' '_')"
+  done
+  for logf in /var/log/auth.log /var/log/secure /var/log/syslog /var/log/messages /var/log/lab/auth.log; do
+    [ -f "$logf" ] && tail -n 5000 "$logf" >"$work/$(echo "$logf" | tr '/' '_')"
+  done
+  if [ -n "$FILE" ] && [ -f "$FILE" ] && [ ! -L "$FILE" ] &&
+    [ "$(stat -c %s "$FILE")" -le "$MAX_FILE_BYTES" ]; then
+    cp -p "$FILE" "$work/file$(echo "$FILE" | tr '/' '_')"
+  fi
+  (cd "$work" && find . -type f -exec sha256sum {} + >SHA256SUMS)
+  archive="$STATE/evidence/$HOST-$stamp.tar.gz"
+  tar -czf "$archive" -C "$STATE/evidence" "$stamp" 2>/dev/null && rm -rf "$work"
+  if [ -s "$archive" ]; then
+    done_with collect "$HOST" active "$archive sha256 $(sha256sum "$archive" | cut -d' ' -f1)"
+  else
+    done_with collect "$HOST" failed
+  fi
+}
+
+case "$VERB" in
+  block | unblock | status) do_block ;;
+  isolate | release) do_isolate ;;
+  disable | enable) do_account ;;
+  quarantine | restore) do_file ;;
+  collect) do_collect ;;
+  *) done_with "${VERB:-?}" - refused "unknown verb" ;;
+esac

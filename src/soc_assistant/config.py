@@ -5,10 +5,15 @@ from __future__ import annotations
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, get_args
 
 from pydantic import Field, HttpUrl, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# What the wazuh executor can run (response/executor.py, lab/targets/agent/soc-response).
+AutomatedKind = Literal[
+    "collect_evidence", "block_ip", "isolate_host", "disable_account", "quarantine_file"
+]
 
 
 class Settings(BaseSettings):
@@ -264,7 +269,12 @@ class Settings(BaseSettings):
     response_executor: Literal["dry_run", "wazuh"] = Field(
         default="dry_run",
         description="What runs approved actions: a dry run that only says what it would do, or "
-        "Wazuh active response on the lab agents (block_ip only; the rest stays manual).",
+        "Wazuh active response on the incident's agents (soc-response; see docs/response.md).",
+    )
+    response_automated_kinds: list[AutomatedKind] = Field(
+        default_factory=lambda: list(get_args(AutomatedKind)),
+        description="With the wazuh executor: the kinds it runs once approved; the others are "
+        "approved but left to do by hand. JSON list.",
     )
     wazuh_api_url: HttpUrl = Field(
         default=HttpUrl("https://localhost:55000"),

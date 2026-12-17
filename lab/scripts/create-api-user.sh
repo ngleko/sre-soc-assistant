@@ -1,15 +1,23 @@
 #!/usr/bin/env bash
-# Create (or rotate the password of) the Wazuh API user of the SOC assistant's executor, with the
-# least it needs: run active responses on, and read, the two lab agents. Nothing else: not the
-# manager, no rules, no users. The admin account (wazuh-wui) is used only to run this script.
+# Create (or rotate the password of) the Wazuh API account of the SOC assistant's executor, with
+# the least it needs: run active responses on, and read, the agents it may act on. Nothing else:
+# not the manager, no rules, no users, no other agent. The admin account (wazuh-wui) is used
+# only to run this script.
+# The agents are given as ids (default: the lab's 001 and 002). Running it again with another
+# list replaces the scope. Leave out the agents that must never be acted on (the SIEM, a VPN
+# server, the analysts' machines): the executor cannot reach them, whatever is approved.
 # The new password is written to lab/.env as WAZUH_SOC_API_PASSWORD (mode 600), never printed.
-# Usage (on the VM, from lab/):  scripts/create-api-user.sh
+# Usage (on the manager host, from lab/):  scripts/create-api-user.sh [AGENT_ID ...]
 set -euo pipefail
 LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ENV_FILE="${LAB_DIR}/.env"
 API=https://127.0.0.1:55000
 USER_NAME=soc-assistant
-AGENTS=(001 002)
+AGENTS=("$@")
+[ ${#AGENTS[@]} -gt 0 ] || AGENTS=(001 002)
+for id in "${AGENTS[@]}"; do
+  [[ "${id}" =~ ^[0-9]{3,}$ && "${id}" != 000 ]] || { echo "not an agent id: ${id} (never 000)" >&2; exit 1; }
+done
 
 admin_password="$(grep '^WAZUH_API_PASSWORD=' "${ENV_FILE}" | cut -d= -f2-)"
 token="$(curl -sfk -u "wazuh-wui:${admin_password}" -X POST \

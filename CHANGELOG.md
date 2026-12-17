@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Real response actions with the `wazuh` executor, each validated twice (executor and agent),
+  confirmed by the agent's own report and undoable: `collect_evidence` (hashed triage archive),
+  `block_ip`, `isolate_host` (keeps the path to the manager), `disable_account` (expiry, keys
+  included, previous date restored) and `quarantine_file` (moved to a vault by hash, restored
+  with owner and mode). `SOCA_RESPONSE_AUTOMATED_KINDS` narrows them.
+- `soc-response`, the agent-side active response (replaces `soc-firewall`), hardened against log
+  forgery and multi-line values; `docs/active-response.md`, the guide to deploy it on a real
+  Wazuh (prerequisites, centralised configuration, API scope, checks, break-glass, limits).
+- `lab/scripts/create-api-user.sh` takes the agents in scope as arguments.
 - `make wazuh-reader` and `lab/scripts/create-indexer-reader.sh`: a read-only indexer account,
   `socassist-reader`, allowed to read `wazuh-alerts-*` and `wazuh-archives-*` and nothing else
   (verified: writes, deletes, other indices, cluster settings and the security API are refused).

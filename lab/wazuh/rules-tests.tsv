@@ -5,7 +5,12 @@
 100110	Dec  7 03:22:44 srv-web-01 CRON[4321]: (www-data) CMD (/srv/app/.cache/updater --quiet >/dev/null 2>&1)
 100110	Dec  7 03:19:20 srv-ssh-01 CRON[4322]: (deploy) CMD (/srv/app/.cache/kworkerd -B --donate-level 0)
 none	Dec  7 03:30:01 srv-web-01 CRON[4323]: (root) CMD (/usr/lib/php/sessionclean)
-100200	Dec 17 04:30:00 srv-web-01 soc-firewall[812]: block 203.0.113.45 active
-100200	Dec 17 04:31:00 srv-web-01 soc-firewall[813]: unblock 203.0.113.45 removed
-100201	Dec 17 04:32:00 srv-web-01 soc-firewall[814]: block 203.0.113.45 failed
-100201	Dec 17 04:33:00 srv-web-01 soc-firewall[815]: block refused: not a public IPv4 address
+100200	Dec 17 04:30:00 srv-web-01 soc-response[812]: block 203.0.113.45 active
+100200	Dec 17 04:31:00 srv-web-01 soc-response[813]: unblock 203.0.113.45 removed
+100201	Dec 17 04:32:00 srv-web-01 soc-response[814]: block 203.0.113.45 failed
+100201	Dec 17 04:33:00 srv-web-01 soc-response[815]: block 10.0.0.1 refused (not a public IPv4 address)
+100200	Dec 17 04:34:00 srv-ssh-01 soc-response[816]: isolate srv-ssh-01 active
+100200	Dec 17 04:35:00 srv-ssh-01 soc-response[817]: disable deploy active (2 process(es) still running)
+100200	Dec 17 04:36:00 srv-ssh-01 soc-response[818]: quarantine /srv/app/.cache/kworkerd active (sha256 ab12)
+100201	Dec 17 04:37:00 srv-ssh-01 soc-response[819]: enable root refused (system or root account (uid 0))
+100200	Dec 17 04:38:00 srv-ssh-01 soc-response[820]: collect srv-ssh-01 active (/var/ossec/var/soc-response/evidence/srv-ssh-01-20261217T043800Z.tar.gz sha256 cd34)

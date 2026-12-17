@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Rebuild the lab targets on the agent image of targets/agent/ (iptables, jq, soc-firewall) and
+# Rebuild the lab targets on the agent image of targets/agent/ (soc-response and its tools) and
 # recreate them with NET_ADMIN, keeping each agent's enrolment key (and so its agent id).
 # Run once after pulling a change to targets/agent/; later recreations reuse lab/agent-keys/.
 # Usage (on the VM, from lab/):  scripts/upgrade-targets.sh

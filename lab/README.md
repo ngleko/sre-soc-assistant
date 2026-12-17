@@ -105,8 +105,8 @@ container also resets event archiving; re-run `bootstrap.sh` afterwards.
 ## The SOC assistant's executor (active response)
 
 ```bash
-scripts/upgrade-targets.sh   # once: rebuild the targets with iptables, jq and soc-firewall (keeps agent ids)
-scripts/reload-rules.sh      # rule 100200: what soc-firewall did, confirmed by alert
+scripts/upgrade-targets.sh   # rebuild the targets with soc-response and its tools (keeps agent ids)
+scripts/reload-rules.sh      # rules 100200/100201: what soc-response did, confirmed by alert
 scripts/create-api-user.sh   # API user soc-assistant: active response + read on agents 001, 002 only
 scripts/create-indexer-reader.sh  # indexer user socassist-reader: read on wazuh-alerts-*, wazuh-archives-* only
 ```

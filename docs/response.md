@@ -181,38 +181,75 @@ entries).
 | Executor | Does |
 |---|---|
 | `dry_run` (default) | says what it would do, does nothing |
-| `wazuh` | `block_ip` on the lab agents through the Wazuh manager API; every other kind is marked **manual** (approved, to be done by hand) |
+| `wazuh` | runs the scripted actions below on the incident's Wazuh agents, through the manager API and the `soc-response` active response; every other kind is marked **manual** (approved, to be done by hand) |
 
-The `wazuh` executor is written as if the model were compromised: it trusts nothing in the
-action it is handed.
+### 5.1 What runs, where, and how it is undone
 
-* **one kind**: `block_ip`, on a public IPv4 address only (documentation ranges allowed for the
-  lab). Private, shared (100.64/10), loopback, link-local, multicast and reserved addresses are
-  refused before anything is sent, and the agent's own script refuses the same ranges again;
-* **the incident's hosts only**: the address is blocked on the incident's agents, looked up by
-  name; the manager (agent 000) never;
-* **least privilege**: a dedicated API account, `soc-assistant`, can run active responses on,
-  and read, the two lab agents and nothing else (`lab/scripts/create-api-user.sh`). The admin
-  account is never given to the assistant;
-* **pinned TLS**: the API's self-signed certificate is pinned (`make wazuh-api-cert`), reached
-  through the SSH tunnel; there is no "skip verification" setting;
-* **confirmed, not assumed**: the manager accepting the command proves nothing. Each agent's
-  `soc-firewall` script checks its own firewall after the change and writes one line
-  (`block 203.0.113.45 active`), which the agent ships and the lab's rule 100200 turns into an
-  alert. The executor waits up to `SOCA_RESPONSE_VERIFY_TIMEOUT_S` (90 s) for that alert from
-  every agent; a missing or failed report fails the action, with "check by hand";
-* **undo recorded with the result**: a block that was sent carries its rollback (`unblock`, same
-  address, same hosts), even when it was not confirmed. `ResponseSession.rollback(step, by)`
-  runs it, marks the action `rolled_back` and records who and why in the audit log.
+| Action kind | Target | Runs on | What the agent does | Undo |
+|---|---|---|---|---|
+| `collect_evidence` | `host:`, `file:` or `hash:` | that host, the file's host, or every host of the incident | a timestamped archive of processes, sockets, sessions, accounts, cron and systemd units, SSH authorised keys, the last 5,000 lines of each auth/system log, and the file itself (up to 50 MB), with a SHA-256 of each item and of the archive | none: evidence is kept |
+| `block_ip` | `ip:` a public IPv4 address | every host of the incident | drop traffic from and to the address (iptables INPUT and OUTPUT, tagged `soc-assistant`) | `unblock` |
+| `isolate_host` | `host:` a host of the incident | that host | drop all traffic except loopback and the Wazuh manager's addresses, resolved before the cut, so the release can still arrive | `release` |
+| `disable_account` | `user:` a local account, uid ≥ 1000 | every host of the incident (hosts without the account report it and are skipped) | expire the account, which stops password **and** SSH-key logins; the previous expiry date is saved; running processes are counted, not killed | `enable`: restores the saved expiry, and only for an account `soc-response` disabled |
+| `quarantine_file` | `file:` a file of the incident | the file's host | move the file into a vault (mode 000), named by its SHA-256, with its path, owner and mode recorded; nothing is deleted | `restore`: puts it back with its owner and mode, checks the hash, never overwrites a file that is there again |
+
+The other kinds stay **manual**, by design: `kill_process` (the incident names no process),
+`remove_persistence` (a cron job, a key, a service or an account: a judgement), `reset_credentials`
+(secrets live in a directory or a vault, not on the agent), `patch`, `reimage_host`,
+`restore_service`, `block_domain` (the proxy or DNS, not the host) and `notify`.
+`SOCA_RESPONSE_AUTOMATED_KINDS` narrows the automated list further (a company may start with
+`["collect_evidence", "block_ip"]` only).
+
+Each kind keeps its policy (section 1): `isolate_host` needs two people, `quarantine_file`
+destroys evidence and is **denied** until a `collect_evidence` step really ran on that host in the
+same session, an action on a protected target (`SOCA_RESPONSE_PROTECTED_TARGETS`) is denied.
+
+### 5.2 Written as if the model were compromised
+
+The executor trusts nothing in the action it is handed, nor in the undo it recorded:
+
+* **targets validated twice**: here (a public address; a host of the incident; a plain account
+  name, never `root`, `admin`, `administrator` or `toor`; an absolute path of plain characters,
+  no `.` or `..` component, never under `/bin`, `/sbin`, `/usr`, `/lib`, `/boot`, `/proc`,
+  `/sys`, `/dev`, `/run` or `/var/ossec`, never `/etc/passwd`, `shadow`, `group`, `gshadow`,
+  `sudoers`), then again by the agent's script, which also refuses system accounts (uid < 1000)
+  and anything that is not one line of printable characters;
+* **the incident's hosts only**: agents are looked up by name among the incident's hosts; the
+  manager (agent 000) never;
+* **least privilege**: the API account `soc-assistant` may run active responses on, and read,
+  the agents it was given and nothing else (`lab/scripts/create-api-user.sh [AGENT_ID ...]`).
+  An agent left out of that list cannot be acted on, whatever is approved;
+* **pinned TLS**: the API's self-signed certificate is pinned (`make wazuh-api-cert`); there is
+  no "skip verification" setting;
+* **confirmed, not assumed**: the manager accepting a command proves nothing. The script checks
+  its own result and writes one line, `<verb> <target> <word>`, which the agent ships and rule
+  100200 (100201 for `failed` or `refused`) turns into an alert. The executor reads it with the
+  read-only indexer account and waits up to `SOCA_RESPONSE_VERIFY_TIMEOUT_S` (90 s) for every
+  agent. A missing, failed or refused report fails the action, with "check by hand";
+* **no forged confirmation**: the values the script logs are reduced to plain characters, so a
+  crafted target cannot write a second, fake `... active` line;
+* **undo recorded with the result**: an action that was sent carries its undo (same target, the
+  hosts it was sent to), even when unconfirmed. `socassist respond rollback` runs it, marks the
+  action `rolled_back` and records who and why in the audit log. The recorded undo is validated
+  again before anything is sent.
 
 Action statuses after execution: `executed`, `failed`, `manual`, `skipped` (the last policy check
 refused it), `rolled_back`.
 
-**Lab side** (`lab/targets/agent/`): the agent image adds `iptables` and `jq` and the
-`soc-firewall` active response (`block`, `unblock`, `status`; rules tagged `soc-assistant` in
-INPUT and OUTPUT); the targets run with `NET_ADMIN`, which changes only the container's own
-network namespace, never the VM's. `lab/scripts/upgrade-targets.sh` rebuilds them and keeps
-their enrolment keys.
+### 5.3 Agent side
+
+The `soc-response` script (`lab/targets/agent/soc-response`) is a POSIX shell script for Linux
+agents, run as root by the Wazuh agent. It needs `jq`, `iptables` (the nftables-backed one is
+fine), `usermod`, `ps`, `tar` and `sha256sum`; it writes its log to
+`/var/ossec/logs/soc-response.log` and its state (saved expiry dates, quarantine vault, evidence
+archives) under `/var/ossec/var/soc-response/`. Installing it on a real fleet, the agent and
+manager configuration, the break-glass procedure and the limits are in
+[active-response.md](active-response.md).
+
+In the lab, the agent image (`lab/targets/agent/Dockerfile`) adds the script, its tools and the
+local account `deploy`; the targets run with `NET_ADMIN`, which changes only the container's own
+network namespace, never the VM's. `lab/scripts/upgrade-targets.sh` rebuilds them and keeps their
+enrolment keys.
 
 **Measured** (executor in dry run; the lab side is written and its rules are tested in
 `wazuh/rules-tests.tsv`, but not yet applied to the VM). The same scripted analyst as above, on

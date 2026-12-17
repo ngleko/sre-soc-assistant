@@ -285,8 +285,10 @@ uv run socassist chat post -i <incident>  # in another terminal: open an inciden
 Without the lab, add `-f tests/fixtures/wazuh` to `serve` and `post`.
 
 **The executor: containment for real.** By default approved actions are only recorded
-(`dry_run`). With the Wazuh lab, the `wazuh` executor runs approved `block_ip` steps on the
-targets through Wazuh Active Response, with a least-privilege API account:
+(`dry_run`). With the `wazuh` executor, approved steps really run on the incident's agents
+through Wazuh Active Response: evidence collection, address block, host isolation, account
+lock-out and file quarantine, each confirmed by the agent and undoable, with a least-privilege
+API account. In the lab:
 
 ```bash
 cd lab && scripts/upgrade-targets.sh && scripts/reload-rules.sh && scripts/create-api-user.sh
@@ -296,7 +298,7 @@ cd .. && make wazuh-api-cert              # pin the API's certificate
 ```
 
 Every action still goes through the policy and, when risky, through people
-([response.md](docs/response.md)).
+([response.md](docs/response.md)). On your own Wazuh: [active-response.md](docs/active-response.md).
 
 **Development checks**: `make check` (lint, types, tests; no model needed) and `make test-live`
 (against the model of `.env`).
@@ -311,6 +313,7 @@ Every action still goes through the policy and, when risky, through people
 | see how alerts become incidents | [docs/detection-and-correlation.md](docs/detection-and-correlation.md) |
 | see how the model triages without inventing (grounding, pseudonyms, guardrails) | [docs/llm-triage.md](docs/llm-triage.md) |
 | see how a response is approved and run | [docs/response.md](docs/response.md) |
+| let it act on your Wazuh agents (install, scope, break-glass) | [docs/active-response.md](docs/active-response.md) |
 | run the Mattermost war room | [docs/war-room.md](docs/war-room.md) |
 | know why each design choice was made | [docs/adr/](docs/adr/) |
 | follow what is done and what comes next | [docs/roadmap.md](docs/roadmap.md), [CHANGELOG.md](CHANGELOG.md) |
