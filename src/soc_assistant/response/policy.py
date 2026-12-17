@@ -110,9 +110,7 @@ def _decide(
         reasons.append("rated high risk")
     if step.target.startswith("user:") and step.target.partition(":")[2] in PRIVILEGED_ACCOUNTS:
         reasons.append(f"{step.target} is a privileged account")
-    if step.target != NO_TARGET and _matches(
-        step.target, settings.response_two_person_targets
-    ):
+    if step.target != NO_TARGET and _matches(step.target, settings.response_two_person_targets):
         reasons.append(f"{step.target} is listed in SOCA_RESPONSE_TWO_PERSON_TARGETS")
     if reasons:
         return "two_person", reasons
