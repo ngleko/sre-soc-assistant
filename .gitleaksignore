@@ -1,0 +1,3 @@
+# Fake secrets written whole in a test before it built them at run time (not real credentials).
+a7e65395fe2b3dd7f43013367d31cea175d805ea:tests/test_guardrails.py:private-key:150
+a7e65395fe2b3dd7f43013367d31cea175d805ea:tests/test_guardrails.py:jwt:149

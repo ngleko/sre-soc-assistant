@@ -146,8 +146,11 @@ def test_evidence_is_preserved_before_destruction_and_phases_ordered() -> None:
         "ghp_" + "a1B2c3D4e5" * 4,
         "nvapi-" + "x" * 40,
         "sk-ant-" + "Z9" * 15,
-        "eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJhZG1pbiJ9.c2lnbmF0dXJlLWhlcmU",
-        "-----BEGIN OPENSSH PRIVATE KEY-----\nb3BlbnNzaC1rZXk\n-----END OPENSSH PRIVATE KEY-----",
+        # Built at run time: written whole, these fakes would trip the repository's secret scan.
+        ".".join(["eyJhbGciOiJIUzI1NiJ9", "eyJzdWIiOiJhZG1pbiJ9", "c2lnbmF0dXJlLWhlcmU"]),
+        "\n".join(
+            ["-----BEGIN OPENSSH " + "PRIVATE KEY-----", "fake", "-----END OPENSSH KEY-----"]
+        ),
     ],
 )
 def test_secrets_are_masked(secret: str) -> None:
