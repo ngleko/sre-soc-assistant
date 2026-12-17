@@ -155,6 +155,19 @@ defences), where each was either a measured weakness or a pitfall met during tes
 
 ## Phase 6 — ChatOps war room & reporting
 
+Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later):
+
+1. Local war room: Mattermost and PostgreSQL in Docker on 127.0.0.1, a re-runnable bootstrap
+   (team, `~soc-incidents`, private `~soc-leads`, analysts, bot and token), telemetry off ✅.
+2. The bot posts one thread per incident with its triage card.
+3. Approve / Reject / Modify / Investigate buttons on the same response session; the approver
+   is the Mattermost user, a two-person action needs a member of `~soc-leads`; callbacks
+   signed (HMAC), since Mattermost does not sign them.
+4. Questions in the thread, answered with cited events, screened for injections.
+5. NIS2 and GDPR clocks with a checklist and reminders.
+6. Post-incident report generated from the audit log.
+7. Red team on chat input, ADR 0010 and measurements (time to decision, clicks).
+
 - Mattermost bot: incident thread, triage card, interactive approval buttons, role checks.
 - Conversational investigation grounded in the incident's events.
 - NIS2 / GDPR notification clocks and checklist; post-incident report (timeline, actions,

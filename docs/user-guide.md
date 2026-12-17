@@ -446,6 +446,16 @@ Testing the detection chain end to end:
 Memory: Wazuh adds ~3–4 GB to Ollama's ~21 GB. Check with `free -h`; the 4 GB swap file is a
 safety net, not working memory.
 
+### The war room (Mattermost, phase 6)
+
+```bash
+make chat-up      # Mattermost on http://localhost:8065, team "soc", bot "socassist"
+make chat-down
+```
+
+Sign in as `alice`, `bob` or `carol` (a lead) with the password in `lab/mattermost/.env`. Details:
+[lab/README.md](../lab/README.md#the-war-room-mattermost).
+
 ## 12. Troubleshooting
 
 | Symptom | Likely cause | Fix |

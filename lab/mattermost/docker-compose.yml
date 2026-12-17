@@ -1,0 +1,68 @@
+# The SOC war room (ADR 0005): Mattermost and its database, for the assistant's bot.
+# Development setup on the analyst's laptop: published on 127.0.0.1 only, nothing reachable from
+# the network. The button callbacks of the bot reach the assistant on the host through
+# host.docker.internal. Secrets come from lab/mattermost/.env (bootstrap.sh, never committed).
+# Telemetry, security-update pings and outgoing e-mail are off: no incident text leaves the host.
+name: soc-chat
+
+services:
+  postgres:
+    image: postgres:17.12-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: mmuser
+      POSTGRES_PASSWORD: ${MM_DB_PASSWORD:?run bootstrap.sh first}
+      POSTGRES_DB: mattermost
+    volumes:
+      - mm_db:/var/lib/postgresql/data
+    networks: [chat]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U mmuser -d mattermost"]
+      interval: 5s
+      retries: 20
+
+  mattermost:
+    image: mattermost/mattermost-team-edition:12.2.1
+    restart: unless-stopped
+    mem_limit: 1g
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      MM_SQLSETTINGS_DRIVERNAME: postgres
+      MM_SQLSETTINGS_DATASOURCE: postgres://mmuser:${MM_DB_PASSWORD}@postgres:5432/mattermost?sslmode=disable&connect_timeout=10
+      MM_SERVICESETTINGS_SITEURL: http://localhost:8065
+      MM_SERVICESETTINGS_ENABLELOCALMODE: "true"  # mmctl --local, from inside the container only
+      MM_SERVICESETTINGS_ENABLEBOTACCOUNTCREATION: "true"
+      MM_SERVICESETTINGS_ENABLEUSERACCESSTOKENS: "true"
+      # Interactive buttons call the assistant on the host; nothing else internal is allowed.
+      MM_SERVICESETTINGS_ALLOWEDUNTRUSTEDINTERNALCONNECTIONS: host.docker.internal
+      MM_SERVICESETTINGS_ENABLESECURITYFIXALERT: "false"
+      MM_LOGSETTINGS_ENABLEDIAGNOSTICS: "false"
+      MM_LOGSETTINGS_CONSOLELEVEL: WARN
+      MM_TEAMSETTINGS_ENABLEOPENSERVER: "false"
+      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "false"
+      MM_PLUGINSETTINGS_ENABLEUPLOADS: "false"
+      MM_PLUGINSETTINGS_ENABLEMARKETPLACE: "false"
+    ports:
+      - "127.0.0.1:8065:8065"
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    volumes:
+      - mm_data:/mattermost/data
+      - mm_config:/mattermost/config
+      - mm_logs:/mattermost/logs
+      - mm_plugins:/mattermost/plugins
+    networks: [chat]
+
+volumes:
+  mm_db:
+  mm_data:
+  mm_config:
+  mm_logs:
+  mm_plugins:
+
+networks:
+  chat:
+    name: soc-chat

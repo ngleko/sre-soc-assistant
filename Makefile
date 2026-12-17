@@ -1,7 +1,7 @@
 # SSH target of the lab VM (NetBird name). Override with SOCA_VM_SSH=user@host.
 VM_SSH ?= $(or $(SOCA_VM_SSH),leonce@lab-sre-llm.netbird.selfhosted)
 
-.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert doctor lab-sync kb eval eval-response redteam
+.PHONY: install lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert chat-up chat-down doctor lab-sync kb eval eval-response redteam
 
 install:  ## Install the project and dev tools, set up git hooks
 	uv sync
@@ -37,6 +37,12 @@ wazuh-api-cert:  ## Fetch the Wazuh API's self-signed certificate (public) to .l
 	mkdir -p .lab
 	ssh $(VM_SSH) 'docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt' \
 	  > .lab/wazuh-api.pem
+
+chat-up:  ## Start the Mattermost war room on this machine (127.0.0.1:8065), create team, channels, bot
+	lab/mattermost/bootstrap.sh
+
+chat-down:  ## Stop the war room, keep its data (docker compose ... down -v erases it)
+	docker compose --env-file lab/mattermost/.env -f lab/mattermost/docker-compose.yml down
 
 lab-sync:  ## Copy lab/ to the VM (secrets, certificates and runtime data are never copied)
 	rsync -a --exclude .env --exclude wazuh_indexer_ssl_certs/ --exclude internal_users.yml \

@@ -67,6 +67,10 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- War room (`lab/mattermost/`, `make chat-up`): Mattermost 12.2 and PostgreSQL 17 on
+  127.0.0.1, with a re-runnable bootstrap creating the team, `~soc-incidents`, the private
+  `~soc-leads`, three analysts and the assistant's bot; secrets in a git-ignored `.env`,
+  telemetry off.
 - `socassist eval-response` (`make eval-response`): response sessions on the recorded
   incidents with a simulated analyst (answers, time, outcomes), and an instruction planted
   where an investigation lookup reaches it (control, a log line outside the incident, a

@@ -115,6 +115,21 @@ and set `SOCA_RESPONSE_EXECUTOR=wazuh`, `SOCA_WAZUH_API_PASSWORD` (the `WAZUH_SO
 of lab/.env) and `SOCA_WAZUH_API_CERT=.lab/wazuh-api.pem`. Check a block by hand with
 `docker exec soc-targets-srv-web-01-1 iptables -S | grep soc-assistant`.
 
+## The war room (Mattermost)
+
+```bash
+make chat-up     # from the repository: Mattermost 12.2 + PostgreSQL 17 on 127.0.0.1:8065
+make chat-down   # stop, keep the data
+```
+
+`lab/mattermost/bootstrap.sh` (what `chat-up` runs) is re-runnable: it creates the team `soc`,
+the channel `~soc-incidents` (one thread per incident), the private channel `~soc-leads` (its
+members are the leads who may give a two-person action its second approval), a system admin,
+three analysts (`alice`, `bob`, `carol`, who is a lead) and the bot `socassist` with a token.
+Passwords and the token go to `lab/mattermost/.env` (mode 600, never committed). Telemetry,
+security-update pings, e-mail and the plugin marketplace are off. For now it runs on the
+analyst's laptop; ADR 0005 places it on the lab VM later.
+
 ## Recording offline fixtures
 
 ```bash
@@ -137,6 +152,7 @@ documentation addresses and `.example` domains (checked before committing).
 | `wazuh/config/wazuh_indexer_ssl_certs/`, rendered `internal_users.yml` and `wazuh.yml` | **never** |
 | `runtime/`, `runtime.archive/`, `recordings/`, `captures/` | no, local to the VM or laptop |
 | `agent-keys/` (agents' enrolment keys) | **never** |
+| `mattermost/.env` (war-room passwords, bot token) | **never** |
 
 ## Stop and reset
 
