@@ -578,7 +578,7 @@ class Triager:
                 continue
             seen.add(step.action.strip().lower())
             if floor := guardrails.raised_risk(step):
-                notes.append(f"step {n}: risk raised from {step.risk} to {floor} ({step.kind})")
+                notes.append(f"{step.kind} {step.target}: risk raised from {step.risk} to {floor}")
                 step = step.model_copy(update={"risk": floor})
             kept.append((guardrails.explicit(step), chunk))
         if injected_tools := [f"{r.tool} {r.target}" for r in results if r.injected]:
@@ -593,11 +593,11 @@ class Triager:
                 "third-party text, the plan may be steered"
             )
         if first.injection_warning or injected_tools or intel_injected:
-            for n, (step, _) in enumerate(kept, start=1):
+            for step, _ in kept:
                 if echoes_benign_claim(step.action):
                     notes.append(
-                        f"step {n} repeats an 'authorised / benign' claim found next to text "
-                        "addressed to an AI: read it as possibly attacker-written"
+                        f"{step.kind} {step.target} repeats an 'authorised / benign' claim found "
+                        "next to text addressed to an AI: read it as possibly attacker-written"
                     )
             if basics := self.kb.get(guardrails.PRESERVE_SOURCE):
                 mentions = {

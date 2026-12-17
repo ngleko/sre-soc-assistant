@@ -99,6 +99,10 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_WAZUH_INDEXER_PASSWORD` | *(none)* | Indexer password: set it in your shell, never in a committed file |
 | `SOCA_WAZUH_CA_CERT` | *(none)* | CA used to verify the indexer certificate (`make wazuh-ca` → `.lab/wazuh-root-ca.pem`) |
 | `SOCA_WAZUH_TLS_SERVER_NAME` | *(none)* | Name in the certificate when reached through a tunnel (`wazuh.indexer` in the lab) |
+| `SOCA_CHAT_URL` | `http://localhost:8065` | The Mattermost war room ([war-room.md](war-room.md)) |
+| `SOCA_CHAT_TOKEN` | *(none)* | The bot's token (`MM_BOT_TOKEN` of `lab/mattermost/.env`) |
+| `SOCA_CHAT_TEAM` / `SOCA_CHAT_CHANNEL` | `soc` / `soc-incidents` | Where the incident threads go |
+| `SOCA_CHAT_LEADS_CHANNEL` | `soc-leads` | Private channel whose members are the leads |
 | `SOCA_RESPONSE_EXECUTOR` | `dry_run` | `wazuh`: run approved `block_ip` steps on the lab agents ([response.md](response.md#5-executors-responseexecutorpy)) |
 | `SOCA_WAZUH_API_URL` | `https://localhost:55000` | Wazuh manager API, through `make tunnel-wazuh` |
 | `SOCA_WAZUH_API_USER` | `soc-assistant` | The executor's least-privilege API account (`lab/scripts/create-api-user.sh`) |
@@ -454,7 +458,9 @@ make chat-down
 ```
 
 Sign in as `alice`, `bob` or `carol` (a lead) with the password in `lab/mattermost/.env`. Details:
-[lab/README.md](../lab/README.md#the-war-room-mattermost).
+[lab/README.md](../lab/README.md#the-war-room-mattermost). Then copy `MM_BOT_TOKEN` to
+`SOCA_CHAT_TOKEN` in `.env`, and `socassist chat check`, `socassist chat post -i INC-…`
+([war-room.md](war-room.md)).
 
 ## 12. Troubleshooting
 

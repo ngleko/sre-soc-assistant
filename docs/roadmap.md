@@ -159,7 +159,8 @@ Plan, in this order (Mattermost on the analyst's laptop first, the lab VM later)
 
 1. Local war room: Mattermost and PostgreSQL in Docker on 127.0.0.1, a re-runnable bootstrap
    (team, `~soc-incidents`, private `~soc-leads`, analysts, bot and token), telemetry off ✅.
-2. The bot posts one thread per incident with its triage card.
+2. The bot posts one thread per incident with its triage card ✅ (model text escaped:
+   no link, image, mention or layout of the attacker's choosing; [war-room.md](war-room.md)).
 3. Approve / Reject / Modify / Investigate buttons on the same response session; the approver
    is the Mattermost user, a two-person action needs a member of `~soc-leads`; callbacks
    signed (HMAC), since Mattermost does not sign them.

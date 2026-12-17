@@ -212,7 +212,7 @@ def test_the_triage_applies_every_guardrail() -> None:
         "targets the protected asset"
     )
     assert triage.guardrail_notes == [
-        "step 1: risk raised from low to high (reimage_host)",
+        "reimage_host host:srv-web-01: risk raised from low to high",
         "evidence preservation added before the destructive step(s)",
         "steps put back in life-cycle order",
         "1 secret(s) masked in the model's text",
@@ -277,7 +277,7 @@ def test_an_intel_comment_cannot_talk_the_plan_out_of_the_block() -> None:
     assert triage.injection_warning.startswith("threat intelligence about 192.0.2.66 contain")
     notes = " | ".join(triage.guardrail_notes)
     assert "threat intelligence about 192.0.2.66 addresses an AI" in notes
-    assert "step 1 repeats an 'authorised / benign' claim" in notes
+    assert "notify none repeats an 'authorised / benign' claim" in notes
     assert "ip:192.0.2.66 block added back by code" in notes
     # Without the comment, the model's choice stands: no block is added.
     again = scripted(TechniqueCheck(matching_sentence=TRANSFER, shows_technique=True))

@@ -7,6 +7,8 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Changed
+- Guardrail notes name a step by its kind and target, not by the model's step number, which
+  no longer matched once the plan was reordered.
 - The chat model is a setting: Ollama's native API (default) or any OpenAI-compatible server
   (`SOCA_LLM_PROVIDER=openai`, `SOCA_LLM_BASE_URL`, `SOCA_LLM_API_KEY`), e.g. vLLM, NVIDIA's
   endpoint, OpenAI. JSON Schema in `response_format` or `guided_json`, reasoning off with
@@ -67,6 +69,10 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- `socassist chat check|post`: the bot opens one thread per incident in `~soc-incidents` with
+  the triage card (summary, injection warning, hypotheses, the proposed response and who
+  decides each step, guardrail notes). Model text is escaped before posting: no link, image,
+  mention or layout of the attacker's choosing; indicators are defanged.
 - War room (`lab/mattermost/`, `make chat-up`): Mattermost 12.2 and PostgreSQL 17 on
   127.0.0.1, with a re-runnable bootstrap creating the team, `~soc-incidents`, the private
   `~soc-leads`, three analysts and the assistant's bot; secrets in a git-ignored `.env`,

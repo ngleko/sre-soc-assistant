@@ -19,6 +19,7 @@ from rich.tree import Tree
 
 from soc_assistant import __version__
 from soc_assistant.cases import CaseStore, case_id_for, open_case
+from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.config import Settings, get_settings
 from soc_assistant.correlation import Incident
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
@@ -43,6 +44,8 @@ case_app = typer.Typer(help="Case memory: triaged incidents and how analysts res
 app.add_typer(case_app, name="case")
 audit_app = typer.Typer(help="Audit log: every triage and decision, hash-chained.")
 app.add_typer(audit_app, name="audit")
+chat_app = typer.Typer(help="War room: the assistant's Mattermost bot.")
+app.add_typer(chat_app, name="chat")
 respond_app = typer.Typer(
     help="Respond to an incident: approve, reject, modify or question each proposed action."
 )
@@ -1043,6 +1046,15 @@ def _ask(pending: dict[str, Any], by: str) -> Review | None:
     return Review(decision="investigate", by=by, question=typer.prompt("Question"))
 
 
+def _open_case(settings: Settings, session: ResponseSession) -> Triage:
+    """The session's triage, recorded as an open case the first time."""
+    tri = Triage.model_validate(session.state()["triage"])
+    store = _case_store(settings)
+    if store.get(case_id_for(session.incident.id)) is None:
+        store.save(open_case(session.incident, tri.summary, tri.classification, tri.techniques))
+    return tri
+
+
 @respond_app.command("run")
 def respond_run(
     incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
@@ -1059,12 +1071,7 @@ def respond_run(
         with err.status(f"Triaging {incident} with {settings.llm_model}…"):
             pending = session.start()
         if fresh:
-            tri = Triage.model_validate(session.state()["triage"])
-            store = _case_store(settings)
-            if store.get(case_id_for(incident)) is None:
-                store.save(
-                    open_case(session.incident, tri.summary, tri.classification, tri.techniques)
-                )
+            tri = _open_case(settings, session)
             console.print(_triage_tree(session.incident, tri))
         while pending is not None:
             console.print(_pending_panel(pending))
@@ -1147,3 +1154,59 @@ def respond_rollback(
         console.print(Text(str(result.get("detail")), style="green" if result.get("ok") else "red"))
         if not result.get("ok"):
             raise typer.Exit(1)
+
+
+# ---------------------------------------------------------------------- chat
+def _threads(settings: Settings) -> Threads:
+    return Threads(settings.data_dir / "chat-threads.json")
+
+
+@chat_app.command("check")
+def chat_check() -> None:
+    """Can the bot reach the war room, and see its channels?"""
+    settings = get_settings()
+    try:
+        with Mattermost(settings) as chat:
+            me = chat.me()
+            chat.channel_id()
+            leads = chat.usernames(chat.channel_id(settings.chat_leads_channel))
+    except ChatError as exc:
+        console.print(Text(f"War room not ready: {exc}", style="red"))
+        raise typer.Exit(1) from exc
+    console.print(
+        f"[green]ok[/]: bot {me['username']} on {settings.chat_url}, "
+        f"~{settings.chat_channel} found, leads: {', '.join(sorted(leads)) or 'none'}"
+    )
+
+
+@chat_app.command("post")
+def chat_post(
+    incident: Annotated[str, typer.Option("--incident", "-i", help="The incident id.")],
+    fixtures: FixturesOpt = None,
+    since: SinceOpt = "now-24h",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+) -> None:
+    """Triage an incident (once) and open its thread in the war room with the triage card."""
+    settings = get_settings()
+    threads = _threads(settings)
+    try:
+        with (
+            Mattermost(settings) as chat,
+            _response(settings, incident, fixtures, since, until) as session,
+        ):
+            with err.status(f"Triaging {incident} with {settings.llm_model}…"):
+                session.start()
+            tri = _open_case(settings, session)
+            if root := threads.get(incident):
+                console.print(f"{incident} already has its thread: {chat.permalink(root)}")
+                return
+            card = triage_card(
+                session.incident, tri, session.state()["actions"], settings.llm_model
+            )
+            post = chat.post(chat.channel_id(), card)
+            threads.set(incident, post["id"])
+            audit_log(settings).append("assistant", "chat.thread", incident, {"post": post["id"]})
+            console.print(f"Posted: {chat.permalink(post['id'])}")
+    except ChatError as exc:
+        console.print(Text(f"War room not ready: {exc}", style="red"))
+        raise typer.Exit(1) from exc

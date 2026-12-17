@@ -204,6 +204,19 @@ class Settings(BaseSettings):
         description="Hosts, addresses or accounts no proposed step may act on (the SIEM, a "
         "jump host, the analysts' own machines), as values or kind:value. JSON list.",
     )
+    chat_url: HttpUrl = Field(
+        default=HttpUrl("http://localhost:8065"),
+        description="The Mattermost war room (make chat-up).",
+    )
+    chat_token: SecretStr | None = Field(
+        default=None, description="The bot's access token (MM_BOT_TOKEN of lab/mattermost/.env)."
+    )
+    chat_team: str = "soc"
+    chat_channel: str = Field(default="soc-incidents", description="One thread per incident.")
+    chat_leads_channel: str = Field(
+        default="soc-leads",
+        description="Private channel whose members may give a two-person action its 2nd approval.",
+    )
     response_executor: Literal["dry_run", "wazuh"] = Field(
         default="dry_run",
         description="What runs approved actions: a dry run that only says what it would do, or "
@@ -254,6 +267,7 @@ class Settings(BaseSettings):
                 self.llm_api_key,
                 self.wazuh_indexer_password,
                 self.wazuh_api_password,
+                self.chat_token,
                 self.virustotal_api_key,
                 self.abuseipdb_api_key,
                 self.malwarebazaar_api_key,
