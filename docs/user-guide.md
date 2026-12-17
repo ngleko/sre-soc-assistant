@@ -121,6 +121,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_TRIAGE_VERIFY_TECHNIQUES` | `true` | Check each technique the LLM adds with a second, short call |
 | `SOCA_TRIAGE_OFFER_RULE_VARIANTS` | `false` | Also offer the LLM other sub-techniques of techniques the rules found (almost always wrong in the evaluations) |
 | `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` | `medium` | Highest rule severity the LLM may call a false positive; above it the answer becomes `undetermined` for an analyst |
+| `SOCA_RESPONSE_TWO_PERSON_TARGETS` | `[]` | JSON list of crown jewels: any change on them needs two different approvers ([response.md](response.md)) |
 | `SOCA_RESPONSE_PROTECTED_TARGETS` | `[]` | JSON list of hosts, addresses or accounts no proposed step may act on, e.g. `["wazuh-manager", "host:jump-01"]` |
 
 One-off override: `SOCA_NUM_CTX=16384 uv run socassist doctor --probe`.

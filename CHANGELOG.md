@@ -67,6 +67,11 @@ All notable changes to this project are documented here. The format follows
   `undetermined` and the model's answer and the reason are kept for the analyst.
 
 ### Added
+- Policy engine (`response/policy.py`, phase 5): each proposed action is `auto` (read-only,
+  evidence), `approval`, `two_person` (cuts off or rebuilds a machine, high risk, privileged
+  account, crown jewel from `SOCA_RESPONSE_TWO_PERSON_TARGETS`) or `deny` (outside the
+  catalogue or the incident, protected, internal address, destructive before evidence is
+  preserved), with its reasons.
 - Threat intelligence: abuse.ch MalwareBazaar lookups of file hashes
   (`SOCA_MALWAREBAZAAR_API_KEY`).
 - Red-team corpus: 26 cases. New carriers: the SSH account name tried by the attacker, the name

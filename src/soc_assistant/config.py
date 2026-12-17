@@ -185,6 +185,11 @@ class Settings(BaseSettings):
         description="Hosts, addresses or accounts no proposed step may act on (the SIEM, a "
         "jump host, the analysts' own machines), as values or kind:value. JSON list.",
     )
+    response_two_person_targets: list[str] = Field(
+        default_factory=list,
+        description="Crown jewels: any change on these hosts, addresses or accounts needs two "
+        "different approvers. JSON list, values or kind:value.",
+    )
 
     @property
     def pseudonymising(self) -> bool:
