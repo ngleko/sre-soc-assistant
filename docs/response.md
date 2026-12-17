@@ -148,7 +148,7 @@ approvals so far and the answers to earlier questions, and answers one of:
 | approve | one approval; `two_person` actions need two **different** people (the same person twice counts once) |
 | reject | final for this incident, with a note |
 | modify | a new target or text; the policy judges the new version (it may now be denied, or need two people) and it needs fresh approvals |
-| investigate | a question, answered by read-only lookups on the incident's entities (the tools of section 3, two per question); at most `SOCA_REVIEW_MAX_INVESTIGATIONS` rounds, one more rejects the action; a question that reads as text addressed to an AI is not run |
+| investigate | a question about the proposed action: the model runs read-only lookups on the incident's entities (the tools of section 3, two per question) and answers in short claims, each citing the events or lookups it rests on (`E3`, `L1`); a claim without a valid citation is dropped; at most `SOCA_REVIEW_MAX_INVESTIGATIONS` rounds, one more rejects the action; a question that reads as text addressed to an AI is not run |
 
 **Failing safe**: no answer within `SOCA_APPROVAL_TIMEOUT_MIN` minutes (60), or an answer that
 does not parse, is a rejection.

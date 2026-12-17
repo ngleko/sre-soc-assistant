@@ -432,10 +432,11 @@ class ResponseSession:
         elif not question:
             answer = "question not run: empty"
         else:
-            results, _ = self.triager.investigate(
-                self.incident, self.events, action["action"], question
+            # Read-only lookups, then a short answer whose every sentence cites what shows it.
+            reply = self.triager.answer(
+                self.incident, self.events, question, action=action["action"]
             )
-            answer = "\n".join(r.render() for r in results) or "no lookup needed"
+            answer = reply.render().partition("\n")[2]  # without the question, added below
         action["answers"] = [*action["answers"], f"Q: {question}\n{answer}"]
         action["asked_at"] = self.clock().isoformat()  # a new question restarts the clock
         self._log(action, review.by, "investigate", "pending", question)

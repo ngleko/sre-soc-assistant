@@ -95,8 +95,10 @@ indicators (external addresses, domains, hashes, paths), which are not personal 
 the meaning (a domain named `xmr-mining`); system accounts (`root`, `www-data`), whose name is
 the meaning; host names. `SOCA_LLM_PSEUDONYMISE=auto` (default) turns it on for hosted models
 (`SOCA_LLM_PROVIDER=openai`) and off for the local Ollama; `on` and `off` force it. The
-triage notes what the model saw ("the model saw pseudonyms, not the values (user 1, internal
-ip 1)").
+triage notes how many values the model did not see ("privacy: 1 internal address and 1 account
+replaced by pseudonyms in what the model read"): counts, not names. The pseudonyms never leave
+the call: the answer is re-identified before grounding, so the card, the plan and the chat show
+the real values.
 
 Measured on qwen4-35b-a3b (run 14): classification 3/3, recall 14/16, 2 wrong additions,
 grounding 51/54, 24 plan steps, 57 s: no loss against runs 11 to 13. On the miner incident the

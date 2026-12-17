@@ -15,7 +15,7 @@ from soc_assistant.response import AuditLog
 from soc_assistant.response.session import ResponseSession, Review
 from soc_assistant.response.tools import Investigation, ToolRequest
 from soc_assistant.triage import Triager
-from soc_assistant.triage.schemas import Plan, TechniqueCheck
+from soc_assistant.triage.schemas import Claim, Plan, TechniqueCheck, ThreadAnswer
 from tests.test_guardrails import step
 from tests.test_triage import TRANSFER, FakeLLM, honeytoken_incident, kb, lab, scripted
 
@@ -54,6 +54,13 @@ def llm(questions: int = 3) -> FakeLLM:
     fake.answers[Investigation] += [
         Investigation(
             requests=[ToolRequest(tool="events_for", target="ip:192.0.2.66", why="question")]
+        )
+        for _ in range(questions)
+    ]
+    fake.answers[ThreadAnswer] = [
+        ThreadAnswer(
+            answerable=True,
+            claims=[Claim(text="It reached srv-web-01 and srv-ssh-01.", evidence=["E1"])],
         )
         for _ in range(questions)
     ]
@@ -220,7 +227,10 @@ def test_investigate_is_answered_bounded_and_screened(tmp_path: Path) -> None:
         )
         assert pending is not None
         assert pending["kind"] == "block_ip"
-        assert pending["answers"][0].startswith("Q: Did it touch other hosts?\n[events_for ip:")
+        assert pending["answers"][0] == (
+            "Q: Did it touch other hosts?\n- It reached srv-web-01 and srv-ssh-01. (E1)\n"
+            "Lookups: L1 events_for ip:192.0.2.66: " + pending["answers"][0].rsplit(": ", 1)[1]
+        )
         assert pending["investigations_left"] == 1
         pending = s.answer(
             Review(

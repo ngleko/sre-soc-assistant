@@ -40,7 +40,7 @@ def test_doctor_unreachable(monkeypatch) -> None:  # type: ignore[no-untyped-def
     result = runner.invoke(app, ["doctor"])
     get_settings.cache_clear()
     assert result.exit_code == 1
-    assert "tunnel" in result.output
+    assert "can reach the server" in result.output
 
 
 def test_incidents_from_fixtures() -> None:
@@ -74,6 +74,11 @@ class _RepeatingLLM:
 
         script = scripted(TechniqueCheck(matching_sentence=TRANSFER, shows_technique=True))
         self.answers = {schema: values[0] for schema, values in script.answers.items()}
+        from soc_assistant.triage.schemas import Claim, ThreadAnswer
+
+        self.answers[ThreadAnswer] = ThreadAnswer(
+            answerable=True, claims=[Claim(text="Only the incident's hosts.", evidence=["E1"])]
+        )
 
     def structured(self, messages, schema, **_):  # type: ignore[no-untyped-def]
         from soc_assistant.llm import LLMUsage, StructuredResult

@@ -37,7 +37,7 @@ WAZUH_INDEXER_PASSWORD=$(gen_password)
 WAZUH_DASHBOARD_PASSWORD=$(gen_password)
 WAZUH_API_PASSWORD=$(gen_password)
 
-# Dashboard on the VPN (https://<ip>): the VM's NetBird and Tailscale addresses, if any.
+# Dashboard on up to two private addresses of the host (https://<ip>), LAN or VPN; loopback otherwise.
 # Empty = loopback only (reach it with make tunnel-wazuh).
 LAB_DASHBOARD_IP_1=${LAB_DASHBOARD_IP_1:-}
 LAB_DASHBOARD_IP_2=${LAB_DASHBOARD_IP_2:-}

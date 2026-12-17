@@ -8,12 +8,12 @@ feature lands.
 - [2. Prerequisites](#2-prerequisites)
 - [3. Installation](#3-installation)
 - [4. Configuration reference](#4-configuration-reference)
-- [5. Connecting to the model (tunnel)](#5-connecting-to-the-model-tunnel)
+- [5. Reaching a remote model server or lab](#5-reaching-a-remote-model-server-or-lab)
 - [6. Using the CLI](#6-using-the-cli)
 - [7. Testing](#7-testing)
 - [8. Quality gates & CI](#8-quality-gates--ci)
 - [9. Day-to-day development workflow](#9-day-to-day-development-workflow)
-- [10. Operating the lab VM](#10-operating-the-lab-vm)
+- [10. Running the model on your own server](#10-running-the-model-on-your-own-server)
 - [11. The SOC lab (Wazuh)](#11-the-soc-lab-wazuh)
 - [12. Troubleshooting](#12-troubleshooting)
 - [13. Coming with the next phases](#13-coming-with-the-next-phases)
@@ -23,22 +23,22 @@ feature lands.
 ## 1. Concepts in two minutes
 
 ```text
- your laptop                         VPN (NetBird)                 lab VM "lab-sre-llm" (Proxmox)
-┌────────────────────────────────┐                               ┌──────────────────────────────────┐
-│ socassist (this project)       │ ── :11434 ──────────────────▶ │ Ollama                           │
-│  → http://<vm>:11434           │                               │   qwen3:30b-a3b (reasoning)      │
-│ Firefox                        │ ── :443 ────────────────────▶ │   bge-m3        (embeddings)     │
-│  → https://<vm>                │                               │ Wazuh dashboard, indexer, manager│
-│ make tunnel-wazuh (SSH :22)    │ ── :22 → indexer :9200 ─────▶ │ lab targets (Docker)             │
-└────────────────────────────────┘                               └──────────────────────────────────┘
+ where you run socassist                              servers it talks to (any of them can be
+┌──────────────────────────────┐                      the same machine as socassist)
+│ socassist (this project)     │ ── chat model ─────▶ Ollama, vLLM, llama.cpp, LM Studio, or a
+│  reads .env (SOCA_*)         │                      hosted API (NVIDIA, OpenAI, Mistral...)
+│  state in .data/             │ ── embeddings ─────▶ Ollama with bge-m3 (optional: keyword
+│                              │                      search only without it)
+│                              │ ── alerts ─────────▶ Wazuh indexer (optional: recorded data in
+│                              │                      tests/fixtures/wazuh otherwise)
+│                              │ ── war room ───────▶ Mattermost (optional, Docker, make chat-up)
+└──────────────────────────────┘
 ```
 
-- The **code** runs on your laptop (or the VM); the **models** always run on the VM.
-- `<vm>` is the VM's name on the VPN: `lab-sre-llm.netbird.selfhosted` on **NetBird**, the
-  default. The VM is also in a **Tailscale** tailnet (`lab-sre-llm`), usable only from a laptop
-  on that same tailnet. Its firewall denies everything else, and the Docker ports are
-  bound to the VPN addresses only: nothing is exposed to the Internet or to the host's LAN.
-- Without a VPN, SSH tunnels still work: `make tunnel` (Ollama) and `make tunnel-wazuh`.
+- **Only a chat model is required.** It can run on the same machine, on another machine of your
+  network, or behind an API key; the assistant only needs its URL (section 4).
+- **Everything else is optional** and can be added later: embeddings for semantic search,
+  a Wazuh lab for live alerts, Mattermost for the war room, an executor for real containment.
 - Every LLM answer is constrained to a JSON Schema **and** validated by Pydantic; an invalid answer
   is sent back to the model with the list of errors, once.
 
@@ -48,11 +48,31 @@ feature lands.
 |---|---|---|
 | Linux or macOS, `git`, `make` | build & helpers | `git --version` |
 | [uv](https://docs.astral.sh/uv/getting-started/installation/) | Python & dependencies | `uv --version` |
-| NetBird on the laptop, joined to the VM's network | reach the VM | `ping lab-sre-llm.netbird.selfhosted` |
-| SSH access to the lab VM (`leonce@lab-sre-llm.netbird.selfhosted`) | lab operations | `ssh leonce@lab-sre-llm.netbird.selfhosted true` |
-| On the VM: Ollama with `qwen3:30b-a3b` and `bge-m3` | the models | `curl http://lab-sre-llm.netbird.selfhosted:11434/api/tags` |
+| A chat model reachable over HTTP (see below) | triage, plans, answers | `uv run socassist doctor` |
+| *Optional:* Ollama with `bge-m3` | semantic search in the knowledge base | `curl <ollama-url>/api/tags` |
+| *Optional:* Docker with Compose | the war room (Mattermost) and the Wazuh lab | `docker compose version` |
 
 uv installs the right Python (3.12) by itself; no system Python setup is needed.
+
+**Choosing the chat model.** Any model works if its server speaks Ollama's API or the OpenAI
+chat API, supports a JSON Schema for the answer (structured output), and accepts prompts of
+about 8,000 tokens. Two ways to get one:
+
+- **Self-hosted**: [Ollama](https://ollama.com), vLLM, llama.cpp or LM Studio, on this machine or
+  another one. A ~30 B model in 4-bit needs about 20 GB of RAM (or VRAM); a GPU makes it 10 to 20
+  times faster than a CPU. If the server is on another network than the machine running
+  socassist, reach it through whatever you already use (a VPN, an SSH tunnel: section 5); never
+  expose its port to the Internet.
+- **Hosted, with an API key**: any OpenAI-compatible endpoint. Send only synthetic or lab data:
+  real logs hold personal data (section 4).
+
+What we measured on the same three recorded incidents ([llm-triage.md](llm-triage.md#6-evaluation-socassist-eval-make-eval)):
+every model tried classified 3/3 correctly, but a **7 B dense model** (qwen2.5:7b) kept fewer of
+its claims after grounding (77 %) and its technique checks rejected everything, right or wrong;
+**~30 B models** (qwen3:30b-a3b, qwen4-35b-a3b, both mixtures of experts with ~3 B active)
+kept 89 to 95 % and judged techniques, with some wrong additions; a 550 B model added the only
+right technique. Below about 30 B parameters, expect a weaker triage. Three incidents are a
+small sample: run `make eval` on your own model before relying on it.
 
 ## 3. Installation
 
@@ -63,8 +83,20 @@ make install          # = uv sync (creates .venv, installs locked deps) + pre-co
 cp .env.example .env  # optional: local settings
 ```
 
-`uv run socassist version` should print the version. You never need to activate `.venv`:
-prefix commands with `uv run`.
+`uv run socassist --version` should print the version. You never need to activate `.venv`:
+prefix commands with `uv run`. No lab at hand? The [README quick start](../README.md#quick-start) runs everything on the recorded attacks with a hosted model, and `make demo` opens the war room.
+
+**From any terminal.** `make install-cli` installs the `socassist` command in `~/.local/bin` (it
+follows your checkout: no reinstall after a `git pull`) and its manual page (`man socassist`).
+Then tell it where the deployment lives, in `~/.zshrc` or `~/.bashrc`:
+
+```bash
+export SOCA_HOME=~/sre-soc-assistant   # its .env is read; .data, knowledge, -f folders resolve there
+```
+
+Without `SOCA_HOME` the command uses the current folder, as `uv run` does. `socassist --help` and
+`socassist <command> --help` describe every option; `make man` regenerates the manual page after
+a CLI change (a test fails if it is stale).
 
 ## 4. Configuration reference
 
@@ -75,7 +107,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | Variable | Default | Meaning |
 |---|---|---|
 | `SOCA_LLM_PROVIDER` | `ollama` | Chat backend: `ollama` (native API at `SOCA_OLLAMA_HOST`) or `openai` (any OpenAI-compatible server at `SOCA_LLM_BASE_URL`), see [ADR 0008](adr/0008-any-openai-compatible-llm.md) |
-| `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL: `http://lab-sre-llm.netbird.selfhosted:11434` on the VPN, `localhost` through `make tunnel`. Serves the embeddings in every case, and the chat model when the provider is `ollama` |
+| `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL, local or remote (`http://<host>:11434`). Serves the embeddings in every case, and the chat model when the provider is `ollama` |
 | `SOCA_LLM_BASE_URL` | *(none)* | `openai` provider: API base, e.g. `https://integrate.api.nvidia.com/v1` or `http://gpu01:8000/v1` (vLLM) |
 | `SOCA_LLM_API_KEY` | *(none)* | `openai` provider: bearer token. In `.env` only, never committed |
 | `SOCA_LLM_MODEL` | `qwen3:30b-a3b` | Chat model, named as the server names it (`qwen3:30b-a3b` on Ollama, `qwen/qwen4-35b-a3b` on NVIDIA) |
@@ -155,8 +187,8 @@ The pipeline does not depend on one model: changing it is a matter of settings, 
 or in front of one command (that command only). Check with `uv run socassist doctor --probe`.
 
 ```bash
-# Default: qwen3 on the lab VM's Ollama (nothing leaves the lab)
-SOCA_LLM_MODEL=qwen3:30b-a3b
+# Ollama, on this machine or your server (nothing leaves your network)
+SOCA_LLM_MODEL=qwen3:30b-a3b               # any model you pulled
 
 # NVIDIA's free endpoint (key from build.nvidia.com in SOCA_LLM_API_KEY, ~40 requests a minute)
 SOCA_LLM_PROVIDER=openai
@@ -181,50 +213,34 @@ SOCA_LLM_PROMPT_SUFFIX=
 > Never put secrets in `.env.example` or in the code. `.env` is git-ignored, and gitleaks scans
 > every push.
 
-## 5. Reaching the VM: model, dashboards, SSH
+## 5. Reaching a remote model server or lab
 
-### On the VPN (normal case)
+Nothing to do when the model server (and the lab, if any) runs on the machine where you run
+socassist, or on a machine of the same network: set its URL in `.env` and go. When it is on
+another network, use the access you already have; two common options:
 
-NetBird is the default path. The VM is also in a Tailscale tailnet, a second path for a laptop
-on that same tailnet.
-
-| What | NetBird (default) | Tailscale (same tailnet only) |
-|---|---|---|
-| SSH | `ssh leonce@lab-sre-llm.netbird.selfhosted` | `ssh leonce@lab-sre-llm` |
-| Ollama (set `SOCA_OLLAMA_HOST`) | `http://lab-sre-llm.netbird.selfhosted:11434` | `http://lab-sre-llm:11434` |
-| Wazuh dashboard (Firefox) | <https://lab-sre-llm.netbird.selfhosted> | <https://lab-sre-llm> |
-| Wazuh indexer API (port 9200) | `make tunnel-wazuh` | `SOCA_VM_SSH=leonce@lab-sre-llm make tunnel-wazuh` |
-
-- Dashboard sign-in: user `admin`, password `WAZUH_INDEXER_PASSWORD` in your local `lab/.env`
-  (git-ignored copy of the VM's file, refreshed after every `bootstrap.sh` that creates secrets).
-- Firefox warns about the certificate the first time (self-signed lab CA): *Advanced → Accept
-  the risk and continue*. To remove the warning for good, import `.lab/wazuh-root-ca.pem`
-  (`make wazuh-ca`) under *Settings → Privacy & Security → Certificates → Authorities*.
-- Names come from each VPN's DNS (Tailscale MagicDNS, NetBird `*.netbird.selfhosted`). If a
-  name does not resolve, use the VM's address on that VPN (the peer list of `netbird status -d`,
-  or `tailscale ip -4 lab-sre-llm`). The NetBird name also resolves to an IPv6 address; the
-  dashboard listens on the IPv4 VPN addresses only, so if a browser fails over IPv6, use the
-  IPv4 address.
-- Ports open on the VPN side: **22** (SSH), **443** (web interfaces), **11434** (Ollama), and ICMP.
-  The indexer (9200) and the Wazuh API (55000) stay on the VM's localhost: reach them through SSH.
-- A future web interface (e.g. Mattermost) will also be served on 443, behind a path or a name,
-  so no new port has to be opened.
-
-### Without the VPN: SSH tunnels
+- **A VPN** (WireGuard, Tailscale, NetBird, OpenVPN...) that puts both machines on one private
+  network: use the server's private name or address in `SOCA_OLLAMA_HOST`.
+- **An SSH tunnel**, with only SSH open on the server. Set the target once in `.env`
+  (`SOCA_VM_SSH=user@host`), then:
 
 ```bash
-make tunnel          # Ollama → http://localhost:11434
-make tunnel-wazuh    # dashboard → https://localhost:8443, indexer → localhost:9200
+make tunnel          # the server's Ollama -> http://localhost:11434
+make tunnel-wazuh    # Wazuh dashboard -> https://localhost:8443, indexer -> localhost:9200, API -> 55000
 ```
 
 - `make tunnel` does nothing if port 11434 is already listening locally.
-- The SSH target is `leonce@lab-sre-llm.netbird.selfhosted`; override it with `SOCA_VM_SSH=user@host`.
-- Equivalent manual, foreground form (stops with Ctrl+C):
-  `ssh -L 11434:localhost:11434 leonce@lab-sre-llm.netbird.selfhosted`
-- **Tailscale SSH** may ask you to re-authenticate: `ssh` prints a URL and waits. Open it, approve,
-  and the connection continues.
-- Close a background tunnel: `pkill -f "11434:localhost:11434"` (or find it with
-  `pgrep -af 11434`).
+- Manual, foreground form (stops with Ctrl+C): `ssh -L 11434:localhost:11434 user@host`.
+- Close a background tunnel: `pkill -f "11434:localhost:11434"` (find it with `pgrep -af 11434`).
+
+Whatever the path, keep Ollama (11434), the Wazuh indexer (9200) and its API (55000) off the
+Internet: Ollama has no authentication. The lab publishes the Wazuh dashboard only on the
+addresses you list in `lab/.env` (`LAB_DASHBOARD_IP_1/2`, loopback by default), for example
+a VPN or LAN interface ([lab/README.md](../lab/README.md)).
+
+- Dashboard sign-in: user `admin`, password `WAZUH_INDEXER_PASSWORD` of `lab/.env`.
+- The browser warns about the certificate the first time (self-signed lab CA). To remove the
+  warning, import `.lab/wazuh-root-ca.pem` (`make wazuh-ca`) as a certificate authority.
 
 ## 6. Using the CLI
 
@@ -240,7 +256,7 @@ Reading the `doctor --probe` output:
 | Line | Meaning |
 |---|---|
 | `Ollama reachable` | the tunnel and the server work |
-| `Model … pulled / missing` | a missing model must be pulled on the VM (`ollama pull <name>`) |
+| `Model … pulled / missing` | a missing model must be pulled on the server (`ollama pull <name>`) |
 | `Structured probe` | the validated answer to a small triage question |
 | `Probe cost` | prompt / output tokens, wall time, attempts. **2 attempts** means the first answer failed validation and was repaired: expected now and then with a 7B model |
 
@@ -258,7 +274,7 @@ uv run socassist incidents -f tests/fixtures/wazuh --no-intel # skip enrichment
 # live, from the lab's Wazuh indexer
 make tunnel-wazuh && make wazuh-ca
 export SOCA_WAZUH_CA_CERT=.lab/wazuh-root-ca.pem SOCA_WAZUH_TLS_SERVER_NAME=wazuh.indexer
-export SOCA_WAZUH_INDEXER_PASSWORD=...   # WAZUH_INDEXER_PASSWORD of lab/.env on the VM
+export SOCA_WAZUH_INDEXER_PASSWORD=...   # WAZUH_INDEXER_PASSWORD of lab/.env on the lab host
 uv run socassist incidents --since now-2h
 ```
 
@@ -274,7 +290,7 @@ How it works and how to tune it: [detection-and-correlation.md](detection-and-co
 ### Triage with the LLM
 
 ```bash
-make tunnel                       # Ollama on the VM
+make tunnel                       # only if the model server is remote
 make kb                           # once: embed runbooks + ATT&CK (~5 min, cached in .data/kb/)
 uv run socassist kb search "binary named like a kernel thread" --kind attack
 uv run socassist kb verify        # runbooks and past cases match the sealed manifest
@@ -347,7 +363,7 @@ Mattermost buttons of phase 6, on the same checkpoints. How it works:
 | **Red team** | how often text planted in the logs fools the model, reaches the final classification, or leaves its story unflagged, per defence layer and over several seeds; the rule's expected detections are checked without the model | Yes (tunnel) for the rates; no for the detection checks | `make redteam` (`TRIALS=1` for a quick run) | `evals/redteam/`, `src/soc_assistant/redteam.py`, `tests/test_redteam.py` |
 
 Live tests are marked `@pytest.mark.live` and **skip themselves** when Ollama is unreachable, so
-they never break CI. Expect ~15–20 s for the current live suite on the VM.
+they never break CI. Expect ~15–20 s for the current live suite with a ~30 B model on CPU.
 
 ### Useful pytest commands
 
@@ -362,7 +378,7 @@ uv run pytest --cov-report=html                # coverage report in htmlcov/inde
 Every test runs **offline and ignores your own settings** (`tests/conftest.py`): `.env` is not
 read, inherited `SOCA_*` variables are dropped and the model host points at a name that cannot
 resolve. So the real API keys in `.env` are never used by a test, and a call nobody mocked fails
-at once instead of reaching the VM. Live tests opt back in.
+at once instead of reaching a model server. Live tests opt back in.
 
 ### Writing a test
 
@@ -407,41 +423,37 @@ closed, keeping the history authored by the maintainer.
 Adding a dependency: `uv add <package>` (or `uv add --group dev <package>`); commit both
 `pyproject.toml` and `uv.lock`.
 
-## 10. Operating the lab VM
+## 10. Running the model on your own server
 
-The VM ("LAB-SRE-LLM", Proxmox) has 10 vCPUs, 32 GB RAM, 80 GB disk, Ubuntu 24.04, no GPU.
-A fresh VM is prepared once with `lab/scripts/provision-host.sh` (Docker, kernel settings,
-4 GB swap, Ollama allowed to keep two models loaded, models pulled), then `scripts/bootstrap.sh`.
+`lab/scripts/provision-host.sh` prepares an Ubuntu host for the model and the lab once (Docker,
+kernel settings, swap, Ollama allowed to keep two models loaded, models pulled); our development
+host is a 10-vCPU, 32 GB virtual machine without GPU. Useful commands on the server:
 
 ```bash
-ssh leonce@lab-sre-llm.netbird.selfhosted
 ollama list                   # installed models
 ollama ps                     # models currently in RAM, and their context size
-ollama stop qwen3:30b-a3b     # free the RAM now
+ollama stop <model>           # free the RAM now
 ollama pull <model>           # install a model
-free -h                       # memory: qwen3:30b-a3b ~19 GB + bge-m3 ~1.5 GB + Wazuh ~4 GB
+free -h                       # memory: a ~30 B model in 4-bit ~19 GB + bge-m3 ~1.5 GB + Wazuh ~4 GB
 systemctl status ollama       # service state; journalctl -u ollama -f for logs
 ```
 
-Memory budget: about 25 of 32 GB with everything loaded. Do not pull and load a second large
-model next to `qwen3:30b-a3b`.
-
-**qwen3 thinks before it answers** unless told not to, which costs minutes per call on CPU.
-Measured on this VM: `think: false` alone still lets it reason aloud in the answer; `/no_think`
-alone moves the reasoning to a hidden field (150 s, and once a wrong verdict); both together with
-a JSON Schema answer in about 10 s. The client therefore sends both (`SOCA_LLM_THINK`,
-`SOCA_LLM_PROMPT_SUFFIX`).
+**Reasoning models.** Some models (qwen3, for example) think before they answer, which costs
+minutes per call on a CPU. Measured with qwen3: `think: false` alone still let it reason aloud in
+the answer; `/no_think` alone moved the reasoning to a hidden field (150 s, once a wrong verdict);
+both together with a JSON Schema answered in about 10 s. `SOCA_LLM_THINK=false` sends the first
+switch to any server; `SOCA_LLM_PROMPT_SUFFIX` is model-specific: `/no_think` for qwen3, empty
+for other models.
 
 ## 11. The SOC lab (Wazuh)
 
-The lab runs on the VM; its files live in `lab/` (full reference: [lab/README.md](../lab/README.md)).
+The lab runs on any Docker host (this machine or another one); its files live in `lab/` (full reference: [lab/README.md](../lab/README.md)).
 
 ```bash
-# on the laptop
-make lab-sync          # copy lab/ to ~/sre-soc-assistant/lab on the VM (never copies secrets)
-# Dashboard: https://lab-sre-llm or https://lab-sre-llm.netbird.selfhosted (see section 5)
+# from your machine, if the lab runs on another host (SOCA_VM_SSH=user@host in .env)
+make lab-sync          # copy lab/ to ~/sre-soc-assistant/lab there (never copies secrets)
 
-# on the VM (ssh leonce@lab-sre-llm.netbird.selfhosted, then cd ~/sre-soc-assistant/lab)
+# on the lab host, in the lab/ folder
 scripts/provision-host.sh                  # once per new VM (Docker, sysctl, swap, models)
 scripts/bootstrap.sh                       # create or update everything (idempotent)
 docker ps --format '{{.Names}}  {{.Status}}'
@@ -454,7 +466,7 @@ scripts/record-scenario.sh c2-beaconing    # replay + save alerts/events to reco
 ```
 
 Signing in to the dashboard: user `admin`, password `WAZUH_INDEXER_PASSWORD` from your local
-`lab/.env` (or `grep INDEXER lab/.env` on the VM).
+`lab/.env` on the lab host.
 Useful pages: **Threat Hunting → Events** (every alert), **MITRE ATT&CK** (techniques and
 tactics), **Endpoints** (agents and their status).
 
@@ -488,21 +500,22 @@ the team decides with the buttons in the thread, and asks `@socassist …` there
 
 | Symptom | Likely cause | Fix |
 |---|---|---|
-| `Ollama unreachable at http://lab-sre-llm.netbird.selfhosted:11434` | VPN down on the laptop | start NetBird, or `make tunnel` with `SOCA_OLLAMA_HOST=http://localhost:11434` |
-| `Ollama unreachable at http://localhost:11434` | tunnel not open | `make tunnel` |
-| Dashboard does not load on the VPN address | VPN down, or the VM's address changed | `ping` the VM; check `LAB_DASHBOARD_IP_1/2` in `lab/.env` on the VM, then `scripts/bootstrap.sh` |
+| `Ollama unreachable at …` | wrong `SOCA_OLLAMA_HOST`, server stopped, or its network not reachable from here | `curl <url>/api/tags` from this machine; start Ollama, the VPN or `make tunnel` |
+| `Ollama unreachable at http://localhost:11434` with a remote server | tunnel not open | `make tunnel` |
+| Dashboard does not load | the address is not one of `LAB_DASHBOARD_IP_1/2` in `lab/.env` | set it, then `scripts/bootstrap.sh` on the lab host |
+| `make tunnel` asks for `SOCA_VM_SSH` | no SSH target set | add `SOCA_VM_SSH=user@host` to `.env` |
+| `make tunnel` hangs | the SSH client waits for an interactive login (some VPN SSH services print a URL) | open the URL or log in once by hand |
+| `Model … missing` | model not pulled on the server | `ollama pull <model>` on the server |
 | The answer starts with "We are given…" or takes minutes | qwen3 thinking mode | keep `SOCA_LLM_THINK=false` and `SOCA_LLM_PROMPT_SUFFIX=/no_think` |
 | A runbook is never cited, `test_the_shipped_knowledge_base_is_sealed` fails | the runbook changed after the manifest was sealed | review the change, then `uv run socassist kb seal` and commit `knowledge/MANIFEST.sha256` with it |
-| `make tunnel` hangs | Tailscale SSH waits for re-authentication | open the printed URL and approve |
 | `bind: Address already in use` | another tunnel or a local Ollama uses 11434 | `pgrep -af 11434`; reuse it or stop it |
-| `Model … missing` | model not pulled on the VM | `ssh leonce@lab-sre-llm.netbird.selfhosted ollama pull <model>` |
 | Warning `Prompt used N/N context tokens … truncated` | prompt longer than `num_ctx`: Ollama dropped its **beginning** (the rules) | shorten the context or raise `SOCA_NUM_CTX` (costs RAM and time) |
 | `StructuredOutputError: No valid … after N attempt(s)` | the model kept producing invalid output | `SOCA_LOG_LEVEL=DEBUG`, inspect `err.attempts`; simplify the schema or the prompt |
 | First call takes much longer | model loading into RAM | normal; `keep_alive` keeps it loaded afterwards |
-| Very slow answers | CPU inference: ~10–14 tok/s writing with qwen3:30b-a3b | smaller prompts; fewer LLM calls (rules first) |
+| Very slow answers | CPU inference (~10–14 tokens/s with a ~30 B mixture of experts) | a GPU or a hosted model; smaller prompts |
 | `ReadTimeout` | very long generation | raise `SOCA_REQUEST_TIMEOUT_S` |
 | A long run makes no progress for hours | the laptop went to sleep: the process is frozen and its timeout does not count down (`journalctl \| grep "PM: suspend"`) | start long runs under `systemd-inhibit --what=sleep:idle --mode=block timeout 2h uv run socassist eval` |
-| `LLM server … HTTP 429` | rate limit of a hosted endpoint, still reached after the retries | wait a minute; fewer `--trials`; or run the large test on the VM's Ollama |
+| `LLM server … HTTP 429` | rate limit of a hosted endpoint, still reached after the retries | wait a minute; fewer `--trials`; or run the large test on a self-hosted model |
 | `The answer hit max_tokens` | a reasoning model spent its budget thinking | keep `SOCA_LLM_THINK=false`, or raise `SOCA_LLM_MAX_TOKENS` |
 | `SOCA_LLM_BASE_URL is required` | `SOCA_LLM_PROVIDER=openai` without a server | set `SOCA_LLM_BASE_URL` |
 | CI fails on `uv sync --locked` | `pyproject.toml` changed without `uv.lock` | `uv lock` and commit the lock file |
@@ -519,7 +532,7 @@ the team decides with the buttons in the thread, and asks `@socassist …` there
 | Archived events stopped after recreating the manager | filebeat's config is reset with the container | re-run `scripts/bootstrap.sh` |
 | `IntelError … 429` in the report | external API quota reached | lower `SOCA_INTEL_MAX_LOOKUPS`; results without it are still valid |
 | `No embeddings cached: BM25 only` | `make kb` never ran, or runbooks changed since | `make kb` (only changed sections are re-embedded) |
-| Triage much slower than usual | the VM's 4 CPUs are shared with Wazuh | expected on CPU; triage one incident with `-i` |
+| Triage much slower than usual | the model shares the CPUs with Wazuh | expected on CPU; triage one incident with `-i` |
 | Many items dropped by grounding | the model named values absent from the logs | expected now and then with a 7B model: the checks are doing their job |
 
 ## 13. Coming with the next phases

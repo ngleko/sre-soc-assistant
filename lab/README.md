@@ -1,15 +1,15 @@
 # SOC lab
 
-A small, self-contained security lab running on the lab VM with Docker:
+A small, self-contained security lab that runs on any Docker host (this machine or a server):
 
 | Component | What it is |
 |---|---|
-| `wazuh/` | Wazuh 4.14.11 single node (manager, indexer, dashboard), hardened: ports on localhost or the VPN addresses only, generated credentials, 1 GB indexer heap. **Every event is archived**, not only alerts |
+| `wazuh/` | Wazuh 4.14.11 single node (manager, indexer, dashboard), hardened: ports on localhost or on the private addresses you choose only, generated credentials, 1 GB indexer heap. **Every event is archived**, not only alerts |
 | `targets/` | Monitored hosts `srv-ssh-01` (172.30.0.11) and `srv-web-01` (172.30.0.12), each with a Wazuh agent: SSH/syslog, nginx and egress-proxy (Squid) logs, real-time file-integrity monitoring. No published port |
 | `replay/` | Attack **telemetry replay**: six scenarios of realistic, timestamped log lines and inert file changes, written where the agents look, each with its ground truth |
 | `wazuh/config/wazuh_cluster/local_rules.xml` | Two **custom Wazuh rules** (honeytoken account, cron job from a hidden directory), with expected results in `wazuh/rules-tests.tsv` |
 | `intel/lab-feed.csv` | A small, fictional threat-intelligence feed (documentation addresses and `.example` domains only) |
-| `scripts/` | `provision-host.sh` (prepare a fresh VM) · `bootstrap.sh` (idempotent setup) · `prepare-runtime.sh` (directories + honeytokens) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) · `reload-rules.sh` (custom rules and manager configuration) / `test-rules.sh` |
+| `scripts/` | `provision-host.sh` (prepare a fresh Ubuntu host) · `bootstrap.sh` (idempotent setup) · `prepare-runtime.sh` (directories + honeytokens) · `reset-targets.sh` (clean state, archives the old one) · `recent-alerts.py` (alerts or events in a time window) · `record-scenario.sh` (replay + record as offline fixtures) · `reload-rules.sh` (custom rules and manager configuration) / `test-rules.sh` |
 
 ```mermaid
 flowchart LR
@@ -45,22 +45,22 @@ indexes them into `wazuh-archives-*`, so the assistant can find what the rules m
 ## Quick start
 
 ```bash
-make lab-sync                     # on the laptop: copy lab/ to the VM (secrets are never copied)
-ssh leonce@lab-sre-llm.netbird.selfhosted
+# on a remote host only: make lab-sync from your machine (SOCA_VM_SSH=user@host; secrets are
+# never copied), then ssh there; on this machine, simply cd lab
 cd ~/sre-soc-assistant/lab
-scripts/provision-host.sh         # once per new VM: Docker, kernel settings, swap, Ollama models
-# first bootstrap: publish the dashboard on the VM's VPN addresses (NetBird, Tailscale),
-# as shown by `ip -4 -br addr show wt0` and `tailscale ip -4`
-LAB_DASHBOARD_IP_1=<netbird-ip> LAB_DASHBOARD_IP_2=<tailscale-ip> scripts/bootstrap.sh
+scripts/provision-host.sh         # once per new Ubuntu host: Docker, kernel settings, swap, Ollama models
+# first bootstrap: the dashboard listens on loopback only, unless you list up to two private
+# addresses of the host to publish it on (a LAN or VPN interface: ip -4 -br addr)
+LAB_DASHBOARD_IP_1=<private-ip> scripts/bootstrap.sh
 replay/replay.py --list
 replay/replay.py ssh-bruteforce-ato
 scripts/recent-alerts.py --minutes 10             # alerts
 scripts/recent-alerts.py --minutes 10 --events    # every archived event
 ```
 
-Dashboard: open <https://lab-sre-llm> (Tailscale) or <https://lab-sre-llm.netbird.selfhosted> (NetBird), or run
-`make tunnel-wazuh` on the laptop and open <https://localhost:8443>. Sign in as `admin` with
-`WAZUH_INDEXER_PASSWORD` from `lab/.env` (a git-ignored copy is kept on the laptop). The browser
+Dashboard: open `https://<private-ip>` (one of the addresses above), <https://localhost:8443>
+on the lab host, or run `make tunnel-wazuh` from your machine and open <https://localhost:8443>.
+Sign in as `admin` with `WAZUH_INDEXER_PASSWORD` from `lab/.env` (git-ignored). The browser
 warns about the self-signed certificate: expected.
 
 The addresses come from `LAB_DASHBOARD_IP_1/2` in `lab/.env`. Docker bypasses the host firewall
@@ -110,7 +110,7 @@ scripts/reload-rules.sh      # rule 100200: what soc-firewall did, confirmed by 
 scripts/create-api-user.sh   # API user soc-assistant: active response + read on agents 001, 002 only
 ```
 
-Then on the laptop: `make tunnel-wazuh` (now also forwards the API, 55000), `make wazuh-api-cert`,
+Then on your machine: `make tunnel-wazuh` (now also forwards the API, 55000), `make wazuh-api-cert`,
 and set `SOCA_RESPONSE_EXECUTOR=wazuh`, `SOCA_WAZUH_API_PASSWORD` (the `WAZUH_SOC_API_PASSWORD`
 of lab/.env) and `SOCA_WAZUH_API_CERT=.lab/wazuh-api.pem`. Check a block by hand with
 `docker exec soc-targets-srv-web-01-1 iptables -S | grep soc-assistant`.
@@ -144,7 +144,7 @@ scripts/record-scenario.sh ssh-bruteforce-ato
 ```
 
 The recordings are copied to `tests/fixtures/wazuh/` in the repository, so ingestion and
-correlation code can be developed and tested without the VM. They contain only lab addresses,
+correlation code can be developed and tested without the lab. They contain only lab addresses,
 documentation addresses and `.example` domains (checked before committing).
 
 ## Files and secrets
@@ -155,7 +155,7 @@ documentation addresses and `.example` domains (checked before committing).
 | `tests/fixtures/wazuh/*.jsonl` (recordings) | yes |
 | `.env` (generated passwords, mode 600) | **never** |
 | `wazuh/config/wazuh_indexer_ssl_certs/`, rendered `internal_users.yml` and `wazuh.yml` | **never** |
-| `runtime/`, `runtime.archive/`, `recordings/`, `captures/` | no, local to the VM or laptop |
+| `runtime/`, `runtime.archive/`, `recordings/`, `captures/` | no, local to the lab host or your machine |
 | `agent-keys/` (agents' enrolment keys) | **never** |
 | `mattermost/.env` (war-room passwords, bot token) | **never** |
 

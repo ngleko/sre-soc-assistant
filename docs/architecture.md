@@ -79,7 +79,7 @@ stateDiagram-v2
     Closed --> [*]
 ```
 
-## Resource budget (lab VM: 10 vCPU, 32 GB RAM, no GPU)
+## Resource budget (everything on one 32 GB host, as in our lab)
 
 | Component | RAM (approx.) |
 |---|---|
@@ -90,4 +90,4 @@ stateDiagram-v2
 | Lab targets + assistant | ~1 GB |
 | **Headroom** | ~4 GB (+ 4 GB swap as a safety net) |
 
-The VM is reached over Tailscale and NetBird only ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)).
+None of these ports is published on the Internet: a remote host is reached over a private network or an SSH tunnel (our own setup: [ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)).

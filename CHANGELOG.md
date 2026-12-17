@@ -6,7 +6,27 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+- `socassist` from any terminal: `make install-cli` installs the command (editable) and its
+  manual page; `SOCA_HOME` names the deployment folder, whose `.env` is read and against which
+  relative paths (`.data`, knowledge, certificates, intel feeds, `-f` folders) resolve.
+- `socassist --version` (`-V`), read from the package metadata; `man socassist`, generated from
+  the command tree (`make man`), with a test that fails when the committed page is stale.
+- `make demo` (`scripts/demo.sh`): a war-room demo from zero on the recorded attacks (Mattermost,
+  bot, token copy, its own state in `.data/demo`, `RESET=1` to start over).
+
 ### Changed
+- Investigate, on a checkpoint, now answers like a question in the thread: short claims, each
+  citing the events and lookups it rests on, instead of the raw lookup lines.
+- The privacy note of a triage counts what was pseudonymised ("2 internal addresses and
+  1 account replaced by pseudonyms in what the model read") instead of reading like names.
+- The README quick start lets a newcomer run everything on the recorded attacks, without the lab.
+- The documentation, `.env.example`, the Makefile and the scripts no longer assume our own
+  setup (a lab VM reached over one VPN, one model): any self-hosted or hosted model, on this
+  machine or a reachable server; a VPN or `make tunnel` only when the server is elsewhere.
+  `make tunnel`, `lab-sync` and the Wazuh targets read `SOCA_VM_SSH` from the environment or
+  `.env` and stop with a message when it is not set. What we measured per model size is in the
+  prerequisites.
 - Guardrail notes name a step by its kind and target, not by the model's step number, which
   no longer matched once the plan was reordered.
 - The chat model is a setting: Ollama's native API (default) or any OpenAI-compatible server

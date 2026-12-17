@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal
@@ -26,7 +27,7 @@ class Settings(BaseSettings):
     ollama_host: HttpUrl = Field(
         default=HttpUrl("http://localhost:11434"),
         description="Ollama base URL: the chat model when provider=ollama, and the embedding "
-        "model in every case. Reach the VM through an SSH tunnel or VPN, never expose 11434.",
+        "model in every case. Local or remote; never expose 11434 to the Internet.",
     )
     llm_base_url: HttpUrl | None = Field(
         default=None,
@@ -311,7 +312,38 @@ class Settings(BaseSettings):
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
 
 
+def home() -> Path:
+    """The deployment directory: ``SOCA_HOME``, or the current directory.
+
+    Its ``.env`` is read and the relative paths (``.data``, ``knowledge``, certificates) are
+    resolved against it, so ``socassist`` works from any terminal once ``SOCA_HOME`` is set.
+    """
+    return Path(os.environ.get("SOCA_HOME") or Path.cwd()).expanduser().resolve()
+
+
+def _anchored(path: Path | None, base: Path) -> Path | None:
+    if path is None or path.is_absolute():
+        return path
+    return base / path
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     """Return the process-wide settings (cached)."""
-    return Settings()
+    base = home()
+    # The tests switch the .env file off (env_file=None): keep it off.
+    env_file = base / ".env" if Settings.model_config.get("env_file") else None
+    settings = Settings(_env_file=env_file)
+    update: dict[str, Any] = {
+        field: _anchored(getattr(settings, field), base)
+        for field in ("data_dir", "knowledge_dir", "wazuh_ca_cert", "wazuh_api_cert")
+    }
+    update["intel_feeds"] = [_anchored(p, base) for p in settings.intel_feeds]
+    return settings.model_copy(update=update)
+
+
+def locate(path: Path) -> Path:
+    """A path typed on the command line: as given if it exists, else under ``SOCA_HOME``."""
+    if path.is_absolute() or path.exists():
+        return path
+    return home() / path

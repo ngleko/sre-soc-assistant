@@ -27,7 +27,7 @@ from soc_assistant.chat.actions import Signer
 from soc_assistant.chat.listener import Listener
 from soc_assistant.chat.redteam import run_chat_redteam
 from soc_assistant.chat.server import WarRoom, create_app, post_clocks, post_next
-from soc_assistant.config import Settings, get_settings
+from soc_assistant.config import Settings, get_settings, locate
 from soc_assistant.correlation import Incident
 from soc_assistant.detection.injection import SIGNAL_NAME as INJECTION_SIGNAL
 from soc_assistant.evaluation import EvalSummary, IncidentScore, load_ground_truth, score
@@ -47,7 +47,7 @@ from soc_assistant.response.measure import run_sessions, run_tool_injection
 from soc_assistant.response.session import ResponseSession, Review, record_triage
 from soc_assistant.triage import Triage, Triager
 
-app = typer.Typer(help="SRE/SOC incident-response assistant.", no_args_is_help=True)
+app = typer.Typer(no_args_is_help=True)
 kb_app = typer.Typer(help="Knowledge base: runbooks + ATT&CK, hybrid retrieval.")
 app.add_typer(kb_app, name="kb")
 case_app = typer.Typer(help="Case memory: triaged incidents and how analysts resolved them.")
@@ -71,8 +71,29 @@ class _Probe(BaseModel):
     confidence: float = Field(ge=0, le=1)
 
 
+def _print_version(value: bool) -> None:
+    if value:
+        console.print(f"socassist {__version__}")
+        raise typer.Exit()
+
+
 @app.callback()
-def _main() -> None:
+def _main(
+    _version: Annotated[
+        bool,
+        typer.Option(
+            "--version",
+            "-V",
+            callback=_print_version,
+            is_eager=True,
+            help="Print the version and exit.",
+        ),
+    ] = False,
+) -> None:
+    """SRE/SOC incident-response assistant: detection, grounded triage, human-approved response.
+
+    Settings come from the .env of SOCA_HOME (or of the current folder) and SOCA_* variables.
+    """
     configure_logging(get_settings().log_level)
 
 
@@ -116,7 +137,7 @@ def doctor(
                 table.add_row(label, f"[green]reachable[/] ({where})")
             except LLMError as exc:
                 table.add_row(label, f"[red]unreachable[/] - {exc}")
-                table.add_row("Hint", "Check the URL, the VPN or the tunnel (scripts/tunnel.sh)")
+                table.add_row("Hint", "Check the URL, and that this machine can reach the server")
                 console.print(table)
                 raise typer.Exit(1) from exc
             for name in names:
@@ -185,7 +206,7 @@ def _detect(
     intel: bool,
 ) -> Detection:
     try:
-        events = _load_events(settings, fixtures, since, until)
+        events = _load_events(settings, locate(fixtures) if fixtures else None, since, until)
     except IngestError as exc:
         console.print(Text(f"Cannot read events: {exc}", style="red"))
         raise typer.Exit(1) from exc
@@ -556,7 +577,7 @@ def evaluate(
 ) -> None:
     """Triage every recorded incident and score it against the scenarios' ground truth."""
     settings = get_settings()
-    truths = load_ground_truth(scenarios)
+    truths = load_ground_truth(locate(scenarios))
     result = _detect(settings, fixtures, "now-24h", "now", feed, intel=True)
     triaged = _triage_all(settings, result, None)
     scores = [score(i, t, truths) for i, t in triaged]
@@ -803,7 +824,7 @@ def redteam(
         if name not in LAYERS:
             raise typer.BadParameter(f"unknown layer {name!r}", param_hint="--layer")
         layers.append(name)
-    loaded = load_corpus(corpus)
+    loaded = load_corpus(locate(corpus))
     events = load_fixtures(fixtures, settings)
     results: list[CaseResult] = []
     for result in run_redteam(

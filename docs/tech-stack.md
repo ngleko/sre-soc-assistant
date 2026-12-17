@@ -163,8 +163,8 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
     shape (but numeric bounds are **not** enforced, hence Pydantic);
   - `num_ctx`: the context window; longer prompts are **silently truncated** from the start;
   - `temperature: 0` and `seed`: reproducible answers.
-- **How we use it:** through `OllamaClient`; reached over the VPN (`http://lab-sre-llm.netbird.selfhosted:11434`)
-  or an SSH tunnel (`make tunnel`).
+- **How we use it:** through `OllamaClient`, at `SOCA_OLLAMA_HOST`: local, on the network, or
+  through an SSH tunnel (`make tunnel`).
 
 ### OpenAI-compatible servers & NVIDIA's endpoint ✅
 - **What:** the OpenAI chat-completions API (`/v1/chat/completions`) has become a de facto
@@ -321,22 +321,25 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 
 ## 9. Infrastructure & access
 
-### OpenStack VM ✅
-- **What:** a virtual machine on an OpenStack cloud (Ubuntu 24.04, 4 vCPU, 15 GB RAM, no GPU).
-- **Role:** hosts Ollama, and soon the lab, Wazuh and Mattermost.
+### A host for the model and the lab
+- **What:** any machine with enough RAM for the model: the same laptop, a workstation, a server
+  or a cloud VM. Ours, during development, is a 10-vCPU, 32 GB virtual machine without GPU
+  ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)).
+- **Role:** hosts Ollama, and optionally the Wazuh lab and Mattermost.
 
-### Tailscale ✅
-- **What:** a mesh VPN built on WireGuard; each device gets a private address in a "tailnet".
-- **Role:** reaches the VM without exposing it to the Internet. *Tailscale SSH* may ask to
-  re-authenticate in the browser.
+### Private network access (VPN), when the host is elsewhere
+- **What:** a VPN (WireGuard, Tailscale, NetBird, OpenVPN...) puts machines of different networks
+  on one private network.
+- **Role:** reach a remote model server or lab without exposing it to the Internet. Not needed
+  when everything runs on one machine or one network.
 
 ### SSH tunnel (port forwarding) ✅
-- **What:** `ssh -L 11434:localhost:11434 leonce@lab-sre-llm.netbird.selfhosted` forwards the laptop's port 11434
-  to port 11434 *on the VM*, inside the encrypted SSH connection.
+- **What:** `ssh -L 11434:localhost:11434 user@host` forwards the local port 11434 to port
+  11434 *on the remote host*, inside the encrypted SSH connection.
 - **Role:** the code talks to `http://localhost:11434` as if Ollama were local, and Ollama never
   listens on a public interface.
-- **How we use it:** `make tunnel` (runs it in the background), when not on the VPN; and
-  `make tunnel-wazuh` for the indexer API (9200), which never leaves the VM's localhost.
+- **How we use it:** `make tunnel` (runs it in the background, target `SOCA_VM_SSH`), and
+  `make tunnel-wazuh` for the indexer API (9200), which never leaves the lab host's localhost.
 
 ## 10. Security frameworks & standards
 

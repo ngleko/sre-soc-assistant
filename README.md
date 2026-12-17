@@ -2,7 +2,7 @@
 
 # 🛡️ SRE/SOC Assistant
 
-**An incident-response copilot for SOC teams that runs entirely on your own hardware.**
+**An incident-response copilot for SOC teams: your model, your hardware or your API, people decide.**
 
 Real telemetry from an attack lab · deterministic detection first · a local LLM that explains and
 plans · guardrails against prompt injection · humans approve every risky action, from chat.
@@ -10,10 +10,13 @@ plans · guardrails against prompt injection · humans approve every risky actio
 [![CI](https://github.com/ngleko/sre-soc-assistant/actions/workflows/ci.yml/badge.svg)](https://github.com/ngleko/sre-soc-assistant/actions/workflows/ci.yml)
 [![Security](https://github.com/ngleko/sre-soc-assistant/actions/workflows/security.yml/badge.svg)](https://github.com/ngleko/sre-soc-assistant/actions/workflows/security.yml)
 ![Python](https://img.shields.io/badge/python-3.12%20%7C%203.13-3776AB?logo=python&logoColor=white)
-![LLM](https://img.shields.io/badge/LLM-qwen3%3A30b--a3b%20on%20Ollama-000000?logo=ollama&logoColor=white)
+![LLM](https://img.shields.io/badge/LLM-Ollama%20%7C%20OpenAI--compatible-000000?logo=ollama&logoColor=white)
 ![SIEM](https://img.shields.io/badge/SIEM-Wazuh-3595F9)
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+**New here?** [Try it in 10 minutes](#quick-start) on the recorded attacks, no lab needed ·
+[What to read next](#documentation)
 
 </div>
 
@@ -30,7 +33,7 @@ This project explores how to build that assistant **properly**:
 
 | Principle | In practice |
 |---|---|
-| 🏠 **Local by default, model of your choice** | qwen3:30b-a3b and bge-m3 served by Ollama on a CPU-only VM: no log leaves the lab ([ADR 0001](docs/adr/0001-local-llm-with-ollama.md)). The chat model can come from any OpenAI-compatible server instead (vLLM, NVIDIA, OpenAI…), with the same guardrails ([ADR 0008](docs/adr/0008-any-openai-compatible-llm.md)) |
+| 🏠 **Self-hosted or API, model of your choice** | Any model behind Ollama or an OpenAI-compatible API (vLLM, llama.cpp, a hosted endpoint), with the same guardrails ([ADR 0008](docs/adr/0008-any-openai-compatible-llm.md)). Self-hosted, no log leaves your network ([ADR 0001](docs/adr/0001-local-llm-with-ollama.md)); hosted, identities are pseudonymised first |
 | 📡 **Real telemetry** | A Docker attack lab monitored by **Wazuh**; scripted, replayable attacks. ([ADR 0002](docs/adr/0002-wazuh-as-siem.md)) |
 | ⚙️ **Rules first, LLM second** | Detection and correlation are deterministic; the LLM only sees curated incidents. ([ADR 0003](docs/adr/0003-deterministic-detection-first.md)) |
 | 🔒 **The LLM never executes** | It proposes from a closed action catalogue; a policy engine and a human decide. ([ADR 0004](docs/adr/0004-llm-never-executes.md)) |
@@ -117,7 +120,7 @@ INC-0794e275 CRITICAL  score 15  10:31:38-10:32:03  srv-ssh-01, srv-web-01
 Checked in CI against each scenario's ground truth: one incident per story, every attacker
 IP, domain and account recovered, ATT&CK technique recall 14/16, no invalid technique id.
 
-## Grounded triage with a local 7B model
+## Grounded triage, every claim checked
 
 The LLM explains each incident in three narrow, schema-constrained calls: what happened, which
 extra ATT&CK techniques the lines show, and a response plan whose every step cites a runbook
@@ -145,47 +148,118 @@ INC-9fab5e7b CRITICAL  true_positive  qwen2.5:7b, 167 s
 └── Cost: 8140 prompt + 1028 completion tokens
 ```
 
-Measured with `make eval` against the ground truth: 3/3 incidents classified correctly, no
+This early run used a 7 B model on a CPU. Measured with `make eval` against the ground truth: 3/3 incidents classified correctly, no
 invented value in any kept claim, concrete cited plans, 3 to 5 minutes per incident on CPU. The
 honest part: retrieval now offers both techniques the rules miss, and the model picks them, but
 the 7B verifier rejects them too, together with the 6 wrong ones it proposed. Nothing wrong
-reaches the analyst; nothing new either, yet.
+reaches the analyst; nothing new either. With ~30 B models the verifier judges instead of
+rejecting everything, and grounding keeps 89 to 95 % of the claims
+([all runs](docs/llm-triage.md#6-evaluation-socassist-eval-make-eval)).
 
 ## Quick start
 
-Requirements: [uv](https://docs.astral.sh/uv/) and an Ollama server with `bge-m3` and a chat
-model (`qwen3:30b-a3b` here, on a lab VM reached over NetBird), or any OpenAI-compatible server
-for the chat model ([choosing the model](docs/user-guide.md#choosing-the-chat-model)).
+### What you need
+
+| Need | What for | Where to get it |
+|---|---|---|
+| Linux or macOS with `git` and `make` | clone and run the helpers | your package manager |
+| [uv](https://docs.astral.sh/uv/getting-started/installation/) | installs Python 3.12 and the locked dependencies by itself | `curl -LsSf https://astral.sh/uv/install.sh \| sh` |
+| A chat model, of your choice | the triage and the answers in the war room | **self-hosted**: [Ollama](https://ollama.com), vLLM, llama.cpp, LM Studio, on this machine or a server; **or hosted**: any OpenAI-compatible API with a key (NVIDIA, OpenAI, Mistral...) |
+| Docker with Compose | only for the war room (`make demo`) | [docs.docker.com](https://docs.docker.com/engine/install/) |
+
+You do **not** need the attack lab: the attacks it ran (an SSH brute force followed by mining and
+exfiltration, a web shell beaconing to its controller, a decoy credential being used) were recorded from Wazuh into
+`tests/fixtures/wazuh`, and every command below replays them. Use only synthetic data like
+these with a hosted model.
+
+**Which model?** Your choice. It needs structured output (a JSON Schema for the answer) and an
+8k-token context. On our recorded incidents, ~30 B models triaged well; a 7 B model classified
+correctly but its checks were much weaker, so below about 30 B parameters expect a poorer job
+([measurements](docs/user-guide.md#2-prerequisites)).
+
+### Try it in 10 minutes
+
+**1. Install** (about a minute):
 
 ```bash
 git clone git@github.com:ngleko/sre-soc-assistant.git && cd sre-soc-assistant
-make install                 # uv sync + pre-commit hooks
-cp .env.example .env         # adjust if needed
-make tunnel                  # only off the VPN: forward the VM's Ollama to localhost:11434
-make doctor                  # end-to-end check, including one structured LLM call
+make install                 # uv sync + pre-commit hooks; nothing to activate, prefix with uv run
+uv run socassist --version   # socassist 0.1.0
+```
+
+**2. Point it at your model**: `cp .env.example .env`, then fill in **one** of its two blocks
+(`.env` stays on your machine; git ignores it):
+
+```bash
+# A) Ollama, here or on another machine you can reach
+SOCA_LLM_PROVIDER=ollama
+SOCA_OLLAMA_HOST=http://localhost:11434
+SOCA_LLM_MODEL=<model>                  # e.g. one you pulled: ollama pull <model>
+
+# B) any OpenAI-compatible server, hosted or yours
+SOCA_LLM_PROVIDER=openai
+SOCA_LLM_BASE_URL=https://<server>/v1
+SOCA_LLM_MODEL=<model>
+SOCA_LLM_API_KEY=<key>
+SOCA_LLM_PROMPT_SUFFIX=
+```
+
+`uv run socassist doctor` then checks that the model answers in the expected format. If the
+server is on another network, reach it as you usually do (a VPN, or `make tunnel` over SSH:
+[user guide, section 5](docs/user-guide.md#5-reaching-a-remote-model-server-or-lab)).
+
+**3. Detect, then triage** the recorded attacks:
+
+```bash
+uv run socassist incidents -f tests/fixtures/wazuh   # 54 alerts -> 3 incidents, rules only, instant
+uv run socassist triage -f tests/fixtures/wazuh      # the model explains each one, 20-30 s each
+```
+
+`incidents` shows what deterministic rules found, with ATT&CK tactics. `triage` adds the model's
+summary, hypotheses and response plan; every claim cites the log lines it rests on, and the
+*Grounding* line says how many claims survived that check. Without Ollama the knowledge base
+uses keyword search only, and says so.
+
+**4. Decide in the war room**:
+
+```bash
+make demo                    # Mattermost on http://localhost:8065, then an incident's thread
+```
+
+Sign in as `alice` or `bob` (analysts) or `carol` (lead); the passwords are in
+`lab/mattermost/.env`. Approve, reject, modify or investigate each step, ask
+`@socassist <question>` in the thread, let carol decide the NIS2 / GDPR clocks, then write the
+report with the command `make demo` prints. `make demo RESET=1` starts over; `make chat-down`
+stops Mattermost.
+
+**5. Use it from any terminal** (optional): `make install-cli`, then add
+`export SOCA_HOME=<this folder>` to `~/.zshrc` or `~/.bashrc`. `socassist --help`,
+`socassist <command> --help` and `man socassist` describe every command.
+
+### Going further: live alerts from a Wazuh lab
+
+The lab (Wazuh, monitored targets, replayable attacks) runs with Docker on this machine or on a
+server: [lab/README.md](lab/README.md). The assistant then reads live alerts instead of the
+recorded ones ([user guide](docs/user-guide.md#11-the-soc-lab-wazuh)). For development:
+
+```bash
 make check                   # lint + type-check + tests (no LLM needed)
-make test-live               # tests against the real model
+make test-live               # tests against the model configured in .env
 ```
 
-Full instructions, configuration reference and troubleshooting: [docs/user-guide.md](docs/user-guide.md).
+## Documentation
 
-Real output on the lab VM (10 vCPU, no GPU; the first call includes loading the model):
-
-```text
-                             socassist doctor
-┏━━━━━━━━━━━━━━━━━━━━━━━━━━┳━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┓
-┃ Check                    ┃ Result                                       ┃
-┡━━━━━━━━━━━━━━━━━━━━━━━━━━╇━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━┩
-│ Ollama reachable         │ yes (http://lab-sre-llm:11434/)              │
-│ Model qwen3:30b-a3b      │ pulled                                       │
-│ Model bge-m3             │ pulled                                       │
-│ Context window (num_ctx) │ 8192                                         │
-│ Structured probe         │ {'verdict': 'malicious', 'confidence': 0.95} │
-│ Probe cost               │ 61 in / 18 out tokens, 45.5 s, 1 attempt(s)  │
-└──────────────────────────┴──────────────────────────────────────────────┘
-```
-
-The rejected first attempt is the point: see below.
+| To... | Read |
+|---|---|
+| install, configure (every `SOCA_*` setting), run every command, troubleshoot | [docs/user-guide.md](docs/user-guide.md) |
+| understand the parts and how data flows between them | [docs/architecture.md](docs/architecture.md), [docs/tech-stack.md](docs/tech-stack.md) |
+| see how alerts become incidents | [docs/detection-and-correlation.md](docs/detection-and-correlation.md) |
+| see how the model triages without inventing (grounding, pseudonyms, guardrails) | [docs/llm-triage.md](docs/llm-triage.md) |
+| see how a response is approved and run | [docs/response.md](docs/response.md) |
+| run the Mattermost war room | [docs/war-room.md](docs/war-room.md) |
+| know why each design choice was made | [docs/adr/](docs/adr/) |
+| follow what is done and what comes next | [docs/roadmap.md](docs/roadmap.md), [CHANGELOG.md](CHANGELOG.md) |
+| contribute, report a vulnerability | [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) |
 
 ## Lessons already learned
 
@@ -204,12 +278,16 @@ The rejected first attempt is the point: see below.
 ## Project layout
 
 ```text
-src/soc_assistant/   config, LLM client, ingest/ detection/ correlation/ intel/ knowledge/ triage/, CLI
+src/soc_assistant/   the socassist package: ingest/ detection/ correlation/ intel/ knowledge/ triage/
+                     (detect and explain), response/ (policy, LangGraph session, executors, audit),
+                     chat/ (Mattermost war room), report.py, cli.py
 knowledge/           runbooks (the RAG corpus, one chunk per section) and example past cases
 tests/               offline tests (mocked LLM, recorded Wazuh data in tests/fixtures/)
-docs/                user guide, detection, LLM triage, architecture, roadmap, tech stack, ADRs
-lab/                 Wazuh + monitored targets + telemetry replay (runs on the VM)
-scripts/             operational helpers (SSH tunnel, ...)
+evals/               red-team corpus (prompt injections)
+docs/                user guide, design documents, ADRs
+lab/                 Wazuh, monitored targets and attacks; Mattermost war room (Docker)
+man/                 socassist(1), generated from the CLI (make man)
+scripts/             demo from zero, SSH tunnel, helpers
 ```
 
 ## Origin
