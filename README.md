@@ -315,9 +315,11 @@ Every action still goes through the policy and, when risky, through people
 
 | To... | Read |
 |---|---|
-| understand what the product does for a SOC, end to end, and how to deploy and run it | [docs/product-guide.md](docs/product-guide.md) |
+| learn everything from scratch, in order: SOC basics, every part, the lab, a first hour | [docs/handbook.md](docs/handbook.md) |
+| understand what the product does for a SOC, end to end, in a few pages | [docs/product-guide.md](docs/product-guide.md) |
+| deploy it in a company as services, roll it out, operate it | [docs/deployment.md](docs/deployment.md) |
 | install, configure (every `SOCA_*` setting), run every command, troubleshoot | [docs/user-guide.md](docs/user-guide.md) |
-| understand the parts and how data flows between them | [docs/architecture.md](docs/architecture.md), [docs/tech-stack.md](docs/tech-stack.md) |
+| understand the design: principles, flows, code map, each technique, trust boundaries | [docs/architecture.md](docs/architecture.md), [docs/tech-stack.md](docs/tech-stack.md) |
 | see how alerts become incidents | [docs/detection-and-correlation.md](docs/detection-and-correlation.md) |
 | see how the model triages without inventing (grounding, pseudonyms, guardrails) | [docs/llm-triage.md](docs/llm-triage.md) |
 | see how a response is approved and run | [docs/response.md](docs/response.md) |
@@ -346,12 +348,14 @@ Every action still goes through the policy and, when risky, through people
 ```text
 src/soc_assistant/   the socassist package: ingest/ detection/ correlation/ intel/ knowledge/ triage/
                      (detect and explain), response/ (policy, LangGraph session, executors, audit),
-                     chat/ (Mattermost war room), report.py, cli.py
+                     chat/ (Mattermost war room), context.py, watch.py, purple.py, report.py, cli.py
 knowledge/           runbooks (the RAG corpus, one chunk per section) and example past cases
 tests/               offline tests (mocked LLM, recorded Wazuh data in tests/fixtures/)
-evals/               red-team corpus (prompt injections)
-docs/                user guide, design documents, ADRs
-lab/                 Wazuh, monitored targets and attacks; Mattermost war room (Docker)
+evals/               red-team corpus (prompt injections), purple-team recorded answers and baseline
+docs/                handbook, architecture, deployment, user guide, design documents, ADRs
+deploy/systemd/      hardened services for socassist watch and chat serve
+lab/                 Wazuh, monitored targets, attacks and benign scenarios, a fictional
+                     organisation context; Mattermost war room (Docker)
 man/                 socassist(1), generated from the CLI (make man)
 scripts/             demo from zero, SSH tunnel, helpers
 ```

@@ -1,0 +1,53 @@
+# socassist watch: continuous detection and triage (ADR 0011). See docs/deployment.md.
+# Paths are the guide's defaults: adapt them, then `systemctl daemon-reload`.
+[Unit]
+Description=socassist watch (continuous SOC triage)
+Documentation=https://github.com/ngleko/sre-soc-assistant/blob/main/docs/deployment.md
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=socassist
+Group=socassist
+WorkingDirectory=/opt/socassist
+Environment=SOCA_HOME=/opt/socassist
+Environment=SOCA_DATA_DIR=/var/lib/socassist
+# Settings and secrets: /opt/socassist/.env, a link to /etc/socassist/socassist.env (mode 640,
+# root:socassist), read by socassist itself: the services and the analysts' CLI (`soca`, see
+# docs/deployment.md) then use exactly the same settings, from one file.
+ExecStartPre=/opt/socassist/.venv/bin/socassist kb verify
+ExecStart=/opt/socassist/.venv/bin/socassist watch
+# watch stops cleanly on SIGTERM and resumes from its cursor.
+Restart=on-failure
+RestartSec=30
+
+# Hardening: read-only system, writable data directory only, no privileges.
+StateDirectory=socassist
+StateDirectoryMode=0700
+UMask=0077
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectKernelLogs=true
+ProtectControlGroups=true
+ProtectClock=true
+ProtectHostname=true
+RestrictNamespaces=true
+RestrictRealtime=true
+RestrictSUIDSGID=true
+LockPersonality=true
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+# @resources stays allowed: numpy and its BLAS set their threads' affinity and limits.
+SystemCallFilter=~@privileged
+
+[Install]
+WantedBy=multi-user.target

@@ -198,11 +198,17 @@ chain, false positives included.
    reads (persisted cursor, overlap), an incident that grows keeps its id and thread, triage
    within an hourly budget, Internet background noise in one thread per host, trusted sources,
    restarts and indexer outages survived.
-5. Purple-team evaluation: run every scenario automatically and measure detection, triage
-   accuracy, ATT&CK mapping, plan safety, time to triage, tokens and estimated energy; replay
-   benign activity to measure **false positives**; compare rules only, model, model and
-   guardrails; an **ATT&CK Navigator layer** of the coverage; a regression gate in CI on recorded
-   model responses.
+5. Purple-team evaluation ✅ ([ADR 0012](adr/0012-purple-team-evaluation.md)): every scenario,
+   attacks and four benign activities, scored for rules only, the model's own answer and the
+   guarded result; ATT&CK Navigator layer; a CI gate replaying recorded model answers
+   (`make eval-purple-check`). First measure, qwen3:30b-a3b: attacks 6/6, benign activity kept
+   out of the war room **0/4** in every configuration (the model called all four attacks).
+6. Organisation context ✅ ([ADR 0013](adr/0013-organisation-context.md)): known hosts, accounts
+   and routine work, reviewed and sealed; routine signals capped in detection, facts shown to the
+   model. Measured again: attacks still 6/6, benign kept quiet **3/4**, by the deterministic
+   layer; the model, told that alice usually connects from her office, still called her two
+   typos an account takeover. Lessons: put organisational knowledge in code that can be
+   reviewed, and measure before trusting a model to use it.
 
 ## Phase 8 — Production hardening ⏳
 
@@ -213,8 +219,10 @@ chain, false positives included.
   a configurable period, minimisation, an export for data-subject requests.
 - **Injection screen** for other languages and obfuscations (leetspeak, French, Unicode tricks),
   re-measured with `make redteam` and `make eval-chat`.
-- **Packaging**: a container image and service units for `watch` and `chat serve`, health
-  checks, structured logs, TLS between the war room and the callback server.
+- **Packaging**: hardened systemd units for `watch` and `chat serve` ✅
+  ([deployment.md](deployment.md), [deploy/systemd/](../deploy/systemd/)); still to do: a
+  container image, health checks, structured logs, TLS between the war room and the callback
+  server.
 - **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
   agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows
   and macOS agents, directory accounts, proxy and DNS blocks.

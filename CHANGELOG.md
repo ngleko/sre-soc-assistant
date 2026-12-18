@@ -7,6 +7,14 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Documentation for learning, deploying and running the product: a handbook that teaches every
+  part from SOC basics to a first hour on the code (`docs/handbook.md`); a deployment and
+  operations guide for a company (sizing, network flows, Wazuh preparation, service account,
+  configuration, a three-stage rollout, upgrades, backups, a security checklist:
+  `docs/deployment.md`); hardened systemd units for `watch` and `chat serve`
+  (`deploy/systemd/`, tested under their system-call filter); and `docs/architecture.md`
+  rewritten as the full design (principles, code map, the thirteen steps of an event with the
+  technique used at each, trust boundaries, storage, measurement).
 - Organisation context ([ADR 0013](docs/adr/0013-organisation-context.md)): a YAML file of known
   hosts, accounts and routine activity, reviewed and sealed by the team (`SOCA_CONTEXT_FILE`,
   optional pinned `SOCA_CONTEXT_SHA256`; `socassist context seal|check`; `doctor` reports it).
