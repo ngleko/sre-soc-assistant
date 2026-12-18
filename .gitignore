@@ -42,3 +42,6 @@ lab/runtime.archive/
 
 # Local copies of lab material (public CA certificate...)
 .lab/
+
+# A purple-team recording in progress (moved over answers.jsonl only when complete)
+*.partial

@@ -50,6 +50,11 @@ class Incident(BaseModel):
     entities: tuple[Entity, ...]
     signals: tuple[Signal, ...]
     links: tuple[str, ...]
+    context: tuple[str, ...] = ()  # what the organisation context file says about it (ADR 0013)
+
+    @property
+    def routine_signals(self) -> tuple[Signal, ...]:
+        return tuple(s for s in self.signals if s.routine)
 
     @property
     def event_ids(self) -> tuple[str, ...]:
@@ -143,7 +148,14 @@ def _link(
 def _incident(group: list[Signal], links: list[str]) -> Incident:
     techniques = sorted({t for s in group for t in s.techniques})
     tactics = list(catalogue().tactics_of(techniques))
-    score = _score(group, tactics)
+    # Routine signals (declared by the organisation, ADR 0013) stay in the incident but do not
+    # raise it: the score comes from the others, their level and their kill-chain span.
+    active = [s for s in group if not s.routine]
+    if active:
+        active_techniques = sorted({t for s in active for t in s.techniques})
+        score = _score(active, list(catalogue().tactics_of(active_techniques)))
+    else:
+        score = max(s.level for s in group)
     entities = sorted(
         {e for s in group for e in s.entities if e.kind is not EntityKind.FILE},
         key=lambda e: (e.kind.value, e.value),
@@ -164,6 +176,12 @@ def _incident(group: list[Signal], links: list[str]) -> Incident:
         signals=tuple(sorted(group, key=lambda s: (s.first_seen, s.id))),
         links=tuple(links),
     )
+
+
+def rescore(incident: Incident, signals: Sequence[Signal], context: tuple[str, ...]) -> Incident:
+    """The incident with its signals replaced (same ids) and scored again: same id."""
+    rebuilt = _incident(list(signals), list(incident.links))
+    return rebuilt.model_copy(update={"intel": incident.intel, "context": context})
 
 
 def _score(group: list[Signal], tactics: list[str]) -> int:

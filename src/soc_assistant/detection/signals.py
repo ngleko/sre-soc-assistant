@@ -57,6 +57,14 @@ class Signal(BaseModel):
     )
     event_ids: tuple[str, ...]
     count: int = Field(default=1, ge=1, description="Events aggregated into this signal")
+    routine: str | None = Field(
+        default=None,
+        description="Id of the organisation context entry that declared it routine (ADR 0013); "
+        "its level is then capped and it no longer raises the incident's score",
+    )
+    level_detected: int | None = Field(
+        default=None, description="The level detection gave it, when routine capped it"
+    )
 
     @property
     def time(self) -> datetime:

@@ -18,3 +18,4 @@ a later ADR supersedes it.
 | [0010](0010-war-room-trust-boundaries.md) | The war room trusts Mattermost for identity, and nothing else | Accepted |
 | [0011](0011-continuous-watch.md) | `socassist watch`: incremental, incident-stable, budgeted, quiet about Internet noise | Accepted |
 | [0012](0012-purple-team-evaluation.md) | Purple-team evaluation: benign activity, three configurations, a CI gate | Accepted |
+| [0013](0013-organisation-context.md) | Organisation context, reviewed and sealed: routine work capped in detection, facts shown to the model | Accepted |

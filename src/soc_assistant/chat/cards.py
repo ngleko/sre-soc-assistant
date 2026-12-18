@@ -75,6 +75,14 @@ def triage_card(
         lines += ["", f"⚠️ **Possible prompt injection**: {s(triage.injection_warning)}"]
     if triage.classification_note:
         lines += ["", f"**Note**: {s(triage.classification_note)}"]
+    if routine := incident.routine_signals:
+        used = sorted({s.routine for s in routine if s.routine})
+        lines += [
+            "",
+            f"**Routine**: {len(routine)} of {len(incident.signals)} signal(s) match the "
+            f"organisation's declared routine ({', '.join(s(u, 64) for u in used)}): kept, "
+            "but they do not raise the severity.",
+        ]
     if triage.hypotheses:
         lines += ["", "**Hypotheses**"]
         lines += [f"{n}. {s(h.statement, 300)}" for n, h in enumerate(triage.hypotheses, 1)]

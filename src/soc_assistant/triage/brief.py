@@ -66,6 +66,8 @@ def build_brief(
                 aliases[alias_of[event_id]] = event_id
             shown.append(alias_of[event_id])
         engine = "wazuh rule" if signal.engine == "wazuh" else "behavioural rule"
+        if signal.routine:
+            engine += f", routine '{signal.routine}'"
         techniques = f" [{' '.join(signal.techniques)}]" if signal.techniques else ""
         signal_lines.append(
             f"S{number} {signal.first_seen:%H:%M:%S} {signal.host} level {signal.level} "
@@ -94,6 +96,15 @@ def build_brief(
             f"hosts {', '.join(incident.hosts)}",
             "ATT&CK techniques already identified by detection rules: " + "; ".join(known),
             "Kill chain: " + " > ".join(incident.tactics),
+            *(
+                [
+                    "ORGANISATION CONTEXT (written and reviewed by the organisation, not from "
+                    "the logs):",
+                    *(f"- {_defused(note)}" for note in incident.context),
+                ]
+                if incident.context
+                else []
+            ),
             "",
             UNTRUSTED_OPEN,
             _defused("Entities: " + ", ".join(str(e) for e in incident.entities)),

@@ -165,6 +165,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_RESPONSE_VERIFY_TIMEOUT_S` | `90` | Wait for every agent's confirmation alert |
 | `SOCA_WAZUH_VERIFY_TLS` | `true` | Turn TLS verification off (avoid; use the CA instead) |
 | `SOCA_INTERNAL_NETWORKS` | RFC 1918 + loopback | JSON list of our networks; addresses outside are "external" |
+| `SOCA_CONTEXT_FILE` | unset | The organisation context (YAML): known hosts, accounts and routine activity ([ADR 0013](adr/0013-organisation-context.md), section 6 "Organisation context"). Used only when sealed and unchanged |
+| `SOCA_CONTEXT_SHA256` | unset | The context file's SHA-256, pinned outside the repository: replaces the `.sha256` seal next to the file |
 | `SOCA_TRUSTED_SOURCES` | `[]` | JSON list of networks that are ours without being internal (administrators' public addresses, a bastion, a VPN exit): never an attacker, never blocked, never sent to an intelligence service, but still a person of their own for correlation |
 | `SOCA_MIN_ALERT_LEVEL` | `3` | Wazuh alerts below this level are ignored |
 | `SOCA_ENTITY_WINDOW_H` | `24` | Signals sharing an IP, account, domain or hash within this many hours are linked |
@@ -343,6 +345,38 @@ lookups, and how many reserved or internal indicators were **withheld** (never s
 Indicators are shown defanged (`evil[.]example`). An `ATT&CK check:` line means a technique
 id was replaced (revoked) or dropped (unknown or deprecated).
 How it works and how to tune it: [detection-and-correlation.md](detection-and-correlation.md).
+
+### Organisation context: what the logs do not say
+
+The logs cannot tell a nightly backup from an exfiltration, or a release from a web shell: your
+team can. Write it down once in a YAML file ([lab/context/organisation.yaml](../lab/context/organisation.yaml)
+is a commented, fictional example), have it reviewed like code, seal it, and point
+`SOCA_CONTEXT_FILE` at it:
+
+```bash
+socassist context seal /etc/socassist/organisation.yaml   # after the review; prints a digest to pin
+socassist context check --since now-30d                   # sealed? expired entries? what each covered
+socassist incidents --detail                              # routine signals are marked in green
+```
+
+* `assets` and `accounts` are facts shown to the model when an incident names that host or
+  account (an account's usual source networks, whether it is a person, an administrator or a
+  service). Owners are never sent to the model: they may name a person.
+* `expected` entries describe routine work: which signals (`wazuh:5403`,
+  `rules:large-transfer`…), on which hosts, by which accounts, from which networks, to which
+  domains, with which commands or paths, at which hours. Every condition must hold; `sources`
+  must hold for every source address anywhere in the incident, internal ones included. A covered signal is
+  **kept and marked**, its level capped at 3, and the incident is scored on its other signals:
+  routine work falls to `low` and stays out of the war room, while one undeclared signal keeps
+  the incident up.
+* Each entry has an owner and a mandatory `review_by` date; past it, the entry is ignored and
+  `doctor` lists it. Honeytoken and prompt-injection signals can never be declared routine;
+  an entry with no condition but a host, or a source matching every address, is refused.
+* Fail-safe: a missing, unsealed, changed or invalid file gives **no** context, so detection
+  raises more, never less (`SOCA_KB_INTEGRITY=warn` uses it anyway, with a warning).
+
+In the lab, the context takes three of the four benign scenarios out of the war room on the
+rules alone, and leaves every attack where it was (`make eval-purple`).
 
 ### Triage with the LLM
 

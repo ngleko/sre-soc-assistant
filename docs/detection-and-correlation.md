@@ -144,6 +144,11 @@ when a behavioural rule confirms a Wazuh alert, plus 1 for a *malicious* intel v
 maps to a severity: ≥ 13 is critical, ≥ 10 high, ≥ 6 medium. The ids are hashes of the member
 signals, so the same events always give the same incidents.
 
+With an organisation context ([ADR 0013](adr/0013-organisation-context.md)), the signals a
+declared routine covers are marked, capped at level 3, and left out of the score: it is computed
+from the other signals (their level and their kill-chain span). An incident of routine signals
+only is `low`; its id and its evidence do not change.
+
 ## 5. Custom Wazuh rules (`lab/wazuh/config/wazuh_cluster/local_rules.xml`)
 
 | Rule | Level | Fires on | ATT&CK |
@@ -223,6 +228,8 @@ A change that degrades detection therefore breaks the build.
 * The thresholds (8 beacons, 20 % jitter, 100 MB) are lab defaults, not tuned on real traffic.
 * Identical log lines written in the same millisecond cannot be told apart and count as one
   event (the replay of three identical requests shows as two).
+* The large-transfer and web-script detectors cannot tell a backup or a release from an attack:
+  only the organisation can, through its context file (ADR 0013).
 * Squid's byte count covers both directions of a tunnel, so a large *download* also triggers
   `large-transfer`.
 * Some Wazuh mappings are loose. Rule 31104 ("common web attack") maps to T1055 (Process

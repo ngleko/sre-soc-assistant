@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Organisation context ([ADR 0013](docs/adr/0013-organisation-context.md)): a YAML file of known
+  hosts, accounts and routine activity, reviewed and sealed by the team (`SOCA_CONTEXT_FILE`,
+  optional pinned `SOCA_CONTEXT_SHA256`; `socassist context seal|check`; `doctor` reports it).
+  Signals a routine entry covers are kept, marked and capped at level 3, and the incident is
+  scored on its other signals; an entry's `sources` hold for every source address of the whole
+  incident, internal ones included, so a session from elsewhere is never covered. Honeytokens and prompt injection can never be routine,
+  over-broad or expired entries are refused or ignored, and an unsealed or changed file gives
+  no context. The triage brief states the facts about the incident's hosts and accounts above
+  the untrusted fence (owners left out). `eval-purple` runs with the lab's fictional context
+  (`--no-context` to measure without it): three benign scenarios out of four leave the war room
+  on the rules alone, every attack stays. PyYAML is now a declared dependency.
 - War room: a lead can revise a regulatory ruling (*no longer applies* after *applies*, *applies
   after all* after *does not apply*). The latest ruling holds, the clocks post and the
   post-incident report show the history, and the audit log keeps every click.
@@ -291,6 +302,10 @@ All notable changes to this project are documented here. The format follows
 - A model server that vanishes mid-call (VPN dropped, host rebooted) is now seen in about two
   minutes: TCP keepalive on the model connections, which still honour `HTTPS_PROXY` and
   `NO_PROXY`. Before, only the 15-minute request timeout ended such a call, once per call.
+- `eval-purple --mode record` stops at the first model error and keeps the stored answers and
+  baseline as they were (it records to a side file, moved into place only when complete), and
+  prints one progress line per incident. A reference run had stalled for hours, silently, after
+  a VPN reconnection, and would have written a baseline with holes.
 - Purple-team evaluation: a technique the model added wrongly is now counted once per incident,
   judged against every scenario that incident holds (an incident shared by three scenarios was
   counted three times, and a technique right for one of them was wrong for the others).

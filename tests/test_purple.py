@@ -263,3 +263,43 @@ def test_a_wrong_technique_counts_once_per_incident_whatever_its_scenarios() -> 
     assert report.techniques_wrong == 1  # T1496 only, counted once
     assert {r.scenario: r.wrong_model for r in results} == {"attack": ["T1496"], "other": ["T1496"]}
     assert report.techniques_model == 1  # T1105, right for "other"
+
+
+def test_a_recording_that_fails_changes_nothing(tmp_path: Path, monkeypatch: Any) -> None:
+    """A model that drops mid-run must not leave half the answers, nor a baseline with holes."""
+    from contextlib import contextmanager
+
+    from soc_assistant import cli
+    from tests.test_cli import runner
+
+    class Down:
+        def structured(self, *_: Any, **__: Any) -> Any:
+            raise LLMError("Ollama unreachable at http://models.example:11434: timed out")
+
+    @contextmanager
+    def down(_settings: Any) -> Any:
+        yield Down()
+
+    monkeypatch.setattr(cli, "chat_client", down)
+    answers, baseline = tmp_path / "answers.jsonl", tmp_path / "baseline.json"
+    answers.write_text("kept\n")
+    baseline.write_text("{}\n")
+    result = runner.invoke(
+        cli.app,
+        [
+            "eval-purple",
+            "--mode",
+            "record",
+            "--answers",
+            str(answers),
+            "--baseline",
+            str(baseline),
+            "--out",
+            str(tmp_path / "out"),
+        ],
+    )
+    assert result.exit_code == 1
+    assert "recording abandoned" in result.output
+    assert answers.read_text() == "kept\n"
+    assert baseline.read_text() == "{}\n"
+    assert not (tmp_path / "answers.jsonl.partial").exists()

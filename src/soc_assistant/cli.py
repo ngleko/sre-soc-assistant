@@ -16,6 +16,7 @@ from typing import Annotated, Any, Literal
 import typer
 from pydantic import BaseModel, Field
 from rich.console import Console
+from rich.markup import escape
 from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
@@ -163,6 +164,24 @@ def doctor(
             else f"[{'red' if settings.kb_integrity == 'enforce' else 'yellow'}]"
             f"{kb_check.describe()}[/]",
         )
+        if settings.context_file is not None:
+            from soc_assistant import context
+
+            loaded = context.load(
+                settings.context_file, settings.kb_integrity, settings.context_sha256
+            )
+            expired = (
+                [e.id for e in loaded.context.current(datetime.now(UTC).date())[1]]
+                if loaded.context
+                else []
+            )
+            colour = "green" if loaded.status == "sealed" and not expired else "yellow"
+            if loaded.context is None:
+                colour = "red"
+            text = f"{loaded.status} {loaded.detail}".strip()
+            if expired:
+                text += f"; past review date, ignored: {', '.join(expired)}"
+            table.add_row("Organisation context", f"[{colour}]{escape(text)}[/]")
         if probe and ok:
             start = time.perf_counter()
             result = client.structured(
@@ -248,8 +267,18 @@ def _incident_tree(incident: Incident) -> Tree:
                 f"L{signal.level:<2} ",
                 signal.description,
                 (f"  {' '.join(signal.techniques)}" if signal.techniques else "", "dim"),
+                (
+                    f"  routine '{signal.routine}' (detected L{signal.level_detected})"
+                    if signal.routine
+                    else "",
+                    "green",
+                ),
             )
         )
+    if incident.context:
+        known = tree.add(Text("Organisation context (reviewed file)", style="bold"))
+        for note in incident.context:
+            known.add(Text(note, style="green"))
     if incident.intel:
         intel = tree.add(Text("Threat intelligence", style="bold"))
         for hit in incident.intel:
@@ -1733,7 +1762,9 @@ _MODEL_CONNECTION = (
 )
 
 
-def _reference_settings(base: Settings, data_dir: Path, trusted: list[str]) -> Settings:
+def _reference_settings(
+    base: Settings, data_dir: Path, trusted: list[str], context_file: Path | None
+) -> Settings:
     kept = {name: getattr(base, name) for name in _MODEL_CONNECTION if hasattr(base, name)}
     return Settings(
         _env_file=None,
@@ -1742,6 +1773,7 @@ def _reference_settings(base: Settings, data_dir: Path, trusted: list[str]) -> S
         llm_pseudonymise="off",  # same questions whatever the provider: lab data is fictional
         trusted_sources=trusted,
         knowledge_dir=locate(Path("knowledge")),
+        context_file=context_file,
     )
 
 
@@ -1773,6 +1805,17 @@ def evaluate_purple(
     scenarios: Annotated[
         Path, typer.Option(help="Replay scenarios holding the ground truth.")
     ] = Path("lab/replay/scenarios"),
+    organisation: Annotated[
+        Path | None,
+        typer.Option(
+            "--context",
+            help="The organisation context the scenarios run with (ADR 0013).",
+        ),
+    ] = Path("lab/context/organisation.yaml"),
+    no_context: Annotated[
+        bool,
+        typer.Option("--no-context", help="Run without it: what the context adds, measured."),
+    ] = False,
 ) -> None:
     """Purple-team evaluation: attacks and benign activity, rules vs model vs guardrails (ADR 0012).
 
@@ -1796,7 +1839,8 @@ def evaluate_purple(
     trusted = sorted({n for s in known for n in s.truth.get("trusted_sources", [])})
     answers, baseline = locate(answers), locate(baseline)
     with tempfile.TemporaryDirectory(prefix="soca-purple-") as tmp:
-        settings = _reference_settings(base, Path(tmp), trusted)
+        context_file = None if no_context or organisation is None else locate(organisation)
+        settings = _reference_settings(base, Path(tmp), trusted, context_file)
         feeds = [LocalFeed(locate(Path("lab/intel/lab-feed.csv")))]
         detections = []
         for folder in (attacks, benign):
@@ -1805,33 +1849,62 @@ def evaluate_purple(
             except IngestError as exc:
                 console.print(Text(f"Cannot read the recordings: {exc}", style="red"))
                 raise typer.Exit(1) from exc
-            found = detect(events, settings, providers=feeds)
+            # review dates judged on the day of the recordings: a replay answers the same any day
+            recorded_on = max(e.time for e in events).date()
+            found = detect(events, settings, providers=feeds, today=recorded_on)
             detections.append((found.incidents, found.events_by_id))
         real = _real_cases(base) if mode != "replay" else {}
 
         def triage_with(llm: Any) -> tuple[Any, Any]:
             kb = knowledge_base(settings, None)
             triager = Triager(llm, kb, settings, _case_store(settings).all())
+            started = time.perf_counter()
+            count = 0
 
             def one(incident: Incident, events: Any) -> Triage:
-                with err.status(f"Triaging {incident.id} ({mode})…"):
-                    return triager.triage(incident, events)
+                nonlocal count
+                count += 1
+                # one line per incident, on stderr: a run that stalls shows where and since when
+                err.print(
+                    f"[{time.perf_counter() - started:6.0f} s] triage {count}: {incident.id} "
+                    f"({incident.severity}, {mode})",
+                    highlight=False,
+                )
+                return triager.triage(incident, events)
 
-            return run(known, detections, one, settings)
+            return run(known, detections, one, settings, stop_on_error=mode == "record")
 
-        if mode == "replay":
-            recorded = RecordedLLM(answers, "replay", suffix=settings.llm_prompt_suffix)
-            results, triaged = triage_with(recorded)
-        else:
-            with chat_client(settings) as client:
-                llm: Any = client
-                if mode == "record":
-                    llm = RecordedLLM(answers, "record", client, settings.llm_prompt_suffix)
-                results, triaged = triage_with(llm)
+        # A recording goes to a side file and replaces the stored answers only once complete.
+        partial = answers.with_name(answers.name + ".partial")
+        try:
+            if mode == "replay":
+                recorded = RecordedLLM(answers, "replay", suffix=settings.llm_prompt_suffix)
+                results, triaged = triage_with(recorded)
+            else:
+                with chat_client(settings) as client:
+                    llm: Any = client
+                    if mode == "record":
+                        llm = RecordedLLM(partial, "record", client, settings.llm_prompt_suffix)
+                    results, triaged = triage_with(llm)
+        except LLMError as exc:
+            partial.unlink(missing_ok=True)
+            err.print(
+                Text(
+                    f"Model error, recording abandoned (stored answers and baseline unchanged): "
+                    f"{exc}",
+                    style="red",
+                )
+            )
+            raise typer.Exit(1) from exc
+        except BaseException:
+            partial.unlink(missing_ok=True)  # interrupted (Ctrl-C, a bug): nothing half-written
+            raise
+        if mode == "record":
+            partial.replace(answers)
         model = settings.llm_model if mode != "replay" else f"{settings.llm_model} (replayed)"
         report = summarise(
             results, triaged, model, settings.watch_min_severity, settings.eval_watts, real
-        )
+        ).model_copy(update={"context": context_file.name if context_file else "none"})
 
     out = locate(out)
     out.mkdir(parents=True, exist_ok=True)
@@ -1862,3 +1935,83 @@ def _real_cases(settings: Settings) -> dict[str, int]:
                 counts.get(f"closed {case.classification}", 0) + 1
             )
     return counts
+
+
+# --- socassist context (ADR 0013) --------------------------------------------------------------
+
+context_app = typer.Typer(help="Organisation context: known hosts, accounts, routine activity.")
+app.add_typer(context_app, name="context")
+
+
+def _context_path(file: Path | None) -> Path:
+    path = locate(file) if file else get_settings().context_file
+    if path is None:
+        err.print("No context file: give one, or set SOCA_CONTEXT_FILE.")
+        raise typer.Exit(2)
+    return path
+
+
+@context_app.command("seal")
+def context_seal(
+    file: Annotated[Path | None, typer.Argument(help="Default: SOCA_CONTEXT_FILE.")] = None,
+) -> None:
+    """Record the reviewed context file's SHA-256 next to it (it must load first)."""
+    from soc_assistant import context
+
+    path = _context_path(file)
+    try:
+        sealed = context.seal(path)
+    except (ValueError, OSError) as exc:
+        err.print(Text(f"Not sealed: {str(exc).splitlines()[0]}", style="red"))
+        raise typer.Exit(1) from exc
+    console.print(f"Sealed {path} in {sealed}")
+    console.print(
+        f"To pin it outside the repository: SOCA_CONTEXT_SHA256={context.digest(path)}",
+        soft_wrap=True,
+    )
+
+
+@context_app.command("check")
+def context_check(
+    file: Annotated[Path | None, typer.Argument(help="Default: SOCA_CONTEXT_FILE.")] = None,
+    fixtures: Annotated[
+        Path | None,
+        typer.Option("--fixtures", "-f", help="Read recorded Wazuh data, not the live indexer."),
+    ] = None,
+    since: Annotated[str, typer.Option(help="Window start (date math or ISO 8601).")] = "now-7d",
+    until: Annotated[str, typer.Option(help="Window end.")] = "now",
+) -> None:
+    """Is the file sealed and valid, which entries expired, and what each entry covered.
+
+    The numbers to review an exception with: an entry that covers far more than its job, or
+    nothing at all, needs a look.
+    """
+    from soc_assistant import context
+
+    settings = get_settings()
+    path = _context_path(file)
+    loaded = context.load(path, settings.kb_integrity, settings.context_sha256)
+    style = "green" if loaded.status == "sealed" else "red"
+    console.print(Text(f"{path}: {loaded.status} {loaded.detail}".rstrip(), style=style))
+    if loaded.context is None:
+        raise typer.Exit(1)
+    settings = settings.model_copy(update={"context_file": path})
+    result = _detect(settings, fixtures, since, until, None, intel=False)
+    today = datetime.now(UTC).date()
+    window = f"recorded data in {fixtures}" if fixtures else f"{since} .. {until}"
+    table = Table(title=f"Routine entries ({window})")
+    for column in ("Entry", "Review by", "Signals", "Events", "Incidents"):
+        table.add_column(column)
+    for row in context.usage(result.incidents, loaded.context, today):
+        table.add_row(
+            row.id,
+            Text(f"{row.review_by} (expired)", style="red") if row.expired else str(row.review_by),
+            str(row.signals),
+            str(row.events),
+            str(row.incidents),
+        )
+    console.print(table)
+    console.print(
+        f"{len(loaded.context.assets)} host(s) and {len(loaded.context.accounts)} account(s) "
+        "described."
+    )

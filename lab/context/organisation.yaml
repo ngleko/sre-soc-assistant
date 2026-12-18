@@ -1,0 +1,68 @@
+# Organisation context of the lab (ADR 0013): fictional, for the replay scenarios and the
+# purple-team evaluation. A real deployment writes its own, keeps it out of this repository,
+# has the team review every change, then seals it: `socassist context seal <file>`.
+#
+# assets and accounts: facts the triage shows the model when an incident names the host or
+# account. expected: routine activity; a signal an entry covers is kept but capped and no longer
+# raises its incident (every condition is ANDed; `sources` must hold for every address that
+# connected in, anywhere in the incident; review_by is mandatory and an entry past it is ignored).
+
+assets:
+  - host: srv-web-01
+    role: public web server (nginx and the PHP shop application)
+    owner: web team
+  - host: srv-ssh-01
+    role: internal application server, reached over SSH by the teams
+    owner: platform team
+
+accounts:
+  - user: ops
+    kind: administrator
+    owner: platform team
+    usual_sources: [198.51.100.7/32]  # the administration bastion
+  - user: alice
+    kind: person
+    owner: Alice (developer)
+    usual_sources: [192.0.2.80/32]  # her office's address
+  - user: backup
+    kind: service
+    owner: platform team
+  - user: release
+    kind: service
+    owner: web team (CI pipeline)
+
+expected:
+  - id: nightly-backup
+    reason: the backup job archives the application data as root and uploads it to the
+      company's backup service
+    owner: platform team
+    review_by: 2027-06-30
+    hosts: [srv-ssh-01]
+    users: [backup]
+    domains: [backup.corp.example]
+    commands: ['/usr/bin/tar czf /var/backups/app-nightly\.tgz /srv/app/data']
+    signals: [rules:archive-staging, rules:large-transfer, wazuh:5403]
+    # A real file adds the job's window, e.g. hours_utc: "01:00-03:00" (the lab scenario was
+    # recorded during the day).
+
+  - id: web-release
+    reason: the CI pipeline deploys a release of the shop under /srv/app/releases/ and reloads
+      nginx
+    owner: web team
+    review_by: 2027-06-30
+    hosts: [srv-web-01]
+    users: [release]
+    sources: [172.30.0.50/32]  # the CI runner
+    paths: [/srv/app/releases/]
+    commands: ['/usr/bin/git -C /srv/app pull --ff-only', '/usr/bin/systemctl reload nginx']
+    signals: [wazuh:5715, wazuh:554, rules:web-shell, wazuh:5403, wazuh:5402]
+
+  - id: server-maintenance
+    reason: administrators upgrade packages and restart services from the bastion
+    owner: platform team
+    review_by: 2027-06-30
+    hosts: [srv-web-01, srv-ssh-01]
+    users: [ops]
+    sources: [198.51.100.7/32]
+    commands: ['/usr/bin/apt-get -y upgrade', '/usr/bin/systemctl restart (nginx|php8\.\d-fpm)']
+    signals: [wazuh:5715, wazuh:5501, wazuh:5502, wazuh:5402, wazuh:5403]

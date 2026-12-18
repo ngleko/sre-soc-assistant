@@ -213,6 +213,7 @@ class PurpleReport(BaseModel):
     completion_tokens: int
     watts: float
     real_cases: dict[str, int] = Field(default_factory=dict)
+    context: str = "none"  # the organisation context file the run used (ADR 0013)
 
     @property
     def energy_wh(self) -> float | None:
@@ -297,8 +298,13 @@ def run(
     detections: Sequence[tuple[Sequence[Incident], Mapping[str, Event]]],
     triage: Callable[[Incident, Mapping[str, Event]], Triage],
     settings: Settings,
+    stop_on_error: bool = False,
 ) -> tuple[list[ScenarioResult], list[Triaged]]:
-    """Triage what reaches the war room (once per incident) and score every scenario."""
+    """Triage what reaches the war room (once per incident) and score every scenario.
+
+    A failed triage is counted as such; with ``stop_on_error`` (a reference recording) it ends
+    the run instead: a baseline with a hole in it would be compared with every later run.
+    """
     triaged: dict[str, Triaged] = {}
     results = []
     floor = SEVERITY_RANK[settings.watch_min_severity]
@@ -324,6 +330,8 @@ def run(
                     wrong=sorted(added - expected - set(incident.techniques)),
                 )
             except Exception as exc:  # a missing recorded answer, a model error: counted
+                if stop_on_error:
+                    raise
                 triaged[incident.id] = Triaged(incident=incident, error=str(exc))
     all_incidents = [i for incidents, _ in detections for i in incidents]
     for scenario in scenarios:
@@ -385,7 +393,8 @@ def markdown(report: PurpleReport) -> str:
     lines = [
         f"# Purple-team evaluation — {report.model}",
         "",
-        f"War-room threshold: `{report.min_severity}`. Triaged incidents: {report.triaged}"
+        f"War-room threshold: `{report.min_severity}`. Organisation context: `{report.context}`. "
+        f"Triaged incidents: {report.triaged}"
         + (f", {report.errors} without an answer" if report.errors else "")
         + ".",
         "",

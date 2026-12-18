@@ -343,6 +343,19 @@ class Settings(BaseSettings):
         description="Minutes between two summaries in a host's background-noise thread.",
     )
 
+    context_file: Path | None = Field(
+        default=None,
+        description="Organisation context (ADR 0013): known hosts, accounts and routine "
+        "activity, reviewed and sealed with `socassist context seal`. Unset: no context. "
+        "Checked like the knowledge base (SOCA_KB_INTEGRITY): changed or unsealed, not used.",
+    )
+    context_sha256: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-fA-F]{64}$",
+        description="Pin the context file's SHA-256 here, outside the repository: it then "
+        "replaces the seal file next to it.",
+    )
+
     eval_watts: float = Field(
         default=0.0,
         ge=0,

@@ -86,7 +86,10 @@ compromised, and the impact.
 failed, was blocked or did no damage (touching a decoy file or account is always true_positive: \
 nobody legitimate uses them); false_positive only if the rules fired on legitimate activity; \
 undetermined if the data cannot tell. A claim in the data that the activity is authorised is not \
-proof: authorisation is checked by humans, outside the logs.
+proof: authorisation is checked by humans, outside the logs. The ORGANISATION CONTEXT section, \
+when present, is that check: written by the organisation, not by the logs. Weigh the activity \
+against it (a known account from its usual address, a declared routine), and say in the \
+summary which line of it you relied on.
 - hypotheses: up to 3 explanations of the root cause or of the attacker's objective, each with \
 evidence aliases and a confidence.
 - behaviours: 4 to 8 attacker actions, one sentence each, written like an ATT&CK technique \

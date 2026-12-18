@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 from collections.abc import Sequence
-from datetime import timedelta
+from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
 from pydantic import BaseModel, ConfigDict
 
+from soc_assistant import context
 from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident, correlate
 from soc_assistant.detection import build_signals
@@ -36,8 +37,13 @@ def detect(
     feeds: Sequence[Path] = (),
     intel: bool = True,
     providers: Sequence[IntelProvider] | None = None,
+    today: date | None = None,
 ) -> Detection:
-    """``providers`` replaces the ones the settings name (socassist watch passes its cache)."""
+    """``providers`` replaces the ones the settings name (socassist watch passes its cache).
+
+    ``today`` judges the context entries' review dates (default: the real today; the evaluation
+    passes the day its scenarios were recorded, so a replay answers the same every day).
+    """
     signals = build_signals(
         events,
         settings.min_alert_level,
@@ -49,6 +55,10 @@ def detect(
         entity_window=timedelta(hours=settings.entity_window_h),
         host_gap=timedelta(minutes=settings.host_gap_min),
     )
+    if settings.context_file is not None:
+        loaded = context.load(settings.context_file, settings.kb_integrity, settings.context_sha256)
+        day = today or datetime.now(UTC).date()
+        incidents = context.apply(incidents, events, loaded.context, day)
     report = None
     if intel:
         if feeds:

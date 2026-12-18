@@ -180,6 +180,51 @@ Receive the buttons and questions of the war room (leave it running).
 socassist chat serve \-f tests/fixtures/wazuh
 .EE
 .RE
+.SS context check
+\fBsocassist context check\fR [OPTIONS] FILE
+.PP
+Is the file sealed and valid, which entries expired, and what each entry covered.
+.RS
+.TP
+\fIFILE\fR
+Default: SOCA_CONTEXT_FILE. Required.
+.TP
+\fB\-\-fixtures\fR, \fB\-f\fR \fIPATH\fR
+Read recorded Wazuh data, not the live indexer.
+.TP
+\fB\-\-since\fR \fITEXT\fR
+Window start (date math or ISO 8601). Default: now\-7d.
+.TP
+\fB\-\-until\fR \fITEXT\fR
+Window end. Default: now.
+.RE
+.PP
+\fIExamples\fR
+.PP
+Is the context sealed, which entries expired, and what each covered in 30 days.
+.RS
+.EX
+socassist context check \-\-since now\-30d
+.EE
+.RE
+.SS context seal
+\fBsocassist context seal\fR [OPTIONS] FILE
+.PP
+Record the reviewed context file's SHA\-256 next to it (it must load first).
+.RS
+.TP
+\fIFILE\fR
+Default: SOCA_CONTEXT_FILE. Required.
+.RE
+.PP
+\fIExamples\fR
+.PP
+After the team reviewed the organisation context, record its SHA\e\-256.
+.RS
+.EX
+socassist context seal /etc/socassist/organisation.yaml
+.EE
+.RE
 .SS doctor
 \fBsocassist doctor\fR [OPTIONS]
 .PP
@@ -288,6 +333,12 @@ Recorded benign activity. Default: tests/fixtures/wazuh\-benign.
 .TP
 \fB\-\-scenarios\fR \fIPATH\fR
 Replay scenarios holding the ground truth. Default: lab/replay/scenarios.
+.TP
+\fB\-\-context\fR \fIPATH\fR
+The organisation context the scenarios run with (ADR 0013). Default: lab/context/organisation.yaml.
+.TP
+\fB\-\-no\-context\fR
+Run without it: what the context adds, measured.
 .RE
 .PP
 \fIExamples\fR

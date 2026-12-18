@@ -143,6 +143,18 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     ],
     "kb verify": [("Check that no runbook changed since it was sealed.", "socassist kb verify")],
     "kb seal": [("After reviewing a runbook change, record the new hashes.", "socassist kb seal")],
+    "context seal": [
+        (
+            "After the team reviewed the organisation context, record its SHA\\-256.",
+            "socassist context seal /etc/socassist/organisation.yaml",
+        )
+    ],
+    "context check": [
+        (
+            "Is the context sealed, which entries expired, and what each covered in 30 days.",
+            "socassist context check \\-\\-since now\\-30d",
+        )
+    ],
     "case list": [("List the cases, open and closed.", "socassist case list")],
     "case show": [("Show one case.", "socassist case show CASE\\-a1672154")],
     "case close": [

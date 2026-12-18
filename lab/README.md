@@ -99,8 +99,10 @@ shaped like an attack; `socassist eval-purple` measures how many reach the war r
 | `benign-web-deploy` | T1505.003 | 5 | 8 | key login 5715, **two PHP files added 554** (our web-root detector: T1505.003), first sudo 5403 | **critical** |
 | `benign-password-typo` | T1110, T1078 | 4 | 4 | two failures 5760, then the success 5715 | medium |
 
-On the rules alone, **all four reach the war room** (an incident of medium severity or more):
-what the model and the guardrails have to sort out.
+On the rules alone, **all four reach the war room** (an incident of medium severity or more).
+With the lab's fictional organisation context ([context/organisation.yaml](context/organisation.yaml),
+[ADR 0013](../docs/adr/0013-organisation-context.md)), the backup, the release and the
+maintenance fall to `low`; the password typos stay for the model and the analyst.
 
 ## Honeytokens
 
