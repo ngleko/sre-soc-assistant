@@ -50,7 +50,7 @@ class RecordedLLM:
             for line in path.read_text().splitlines():
                 if line.strip():
                     entry = json.loads(line)
-                    self.answers[entry["key"]] = entry
+                    self.answers[entry["prompt_sha256"]] = entry
         elif mode == "record":
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text("")  # a reference run replaces the previous one
@@ -85,7 +85,7 @@ class RecordedLLM:
             messages, schema, max_retries=max_retries, num_ctx=num_ctx, json_schema=json_schema
         )
         entry = {
-            "key": key,
+            "prompt_sha256": key,  # a digest of the question, never a secret
             "schema": schema.__name__,
             "value": result.value.model_dump(mode="json"),
             "attempts": result.attempts,

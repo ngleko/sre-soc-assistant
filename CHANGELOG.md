@@ -114,6 +114,10 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- gitleaks now runs as a pre-commit hook, the same version as the Security workflow, so a
+  finding is seen before the push. The recorded model answers index each question by its
+  digest under `prompt_sha256` (a field named `key` holding a hex digest looked like an API key
+  to the scanner; the 42 digests of the first recording are listed in `.gitleaksignore`).
 - Pseudonymisation before the model: the incident's accounts, e-mail addresses, internal
   addresses and secrets are sent as tokens (`USER_1`, `INTERNAL_IP_1`...) and restored in the
   answer before grounding; secrets come back masked. On by default for hosted models

@@ -9,6 +9,12 @@ repos:
       - id: check-added-large-files
         args: ["--maxkb=1024"]
       - id: detect-private-key
+  # The same secret scanner and version as the Security workflow, on the staged changes, so a
+  # finding (real or a digest that looks like a key) is seen before the push, not after.
+  - repo: https://github.com/gitleaks/gitleaks
+    rev: v8.21.2
+    hooks:
+      - id: gitleaks
   # Ruff runs from the project environment so hooks and CI use the exact same version.
   - repo: local
     hooks:
