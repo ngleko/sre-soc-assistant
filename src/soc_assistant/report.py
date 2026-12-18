@@ -23,7 +23,7 @@ from soc_assistant.chat.cards import indicators, safe
 from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident
 from soc_assistant.response.audit import AuditCheck, AuditEntry
-from soc_assistant.response.compliance import TITLE, obligations
+from soc_assistant.response.compliance import TITLE, obligations, rulings_text
 
 CONTAINMENT = {"isolate_host", "block_ip", "block_domain", "disable_account"}
 REPORT_EVENT = "report"
@@ -224,6 +224,8 @@ def build_report(
                 "not_applicable": "does not apply",
             }[o.status]
             decided += f" ({s(o.decided_by, 40)})" if o.decided_by else ""
+            if o.revised:
+                decided += ", revised: " + rulings_text(o, lambda name: s(name, 40))
             for d in o.deadlines:
                 sent = o.sent.get(d.key)
                 if o.status == "not_applicable":

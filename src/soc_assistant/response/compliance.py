@@ -24,7 +24,7 @@ post-incident report can show who decided what, and when.
 from __future__ import annotations
 
 import calendar
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Literal
@@ -71,6 +71,13 @@ class Obligation:
     status: Literal["to_assess", "applies", "not_applicable"] = "to_assess"
     decided_by: str | None = None
     sent: dict[str, tuple[str, str]] = field(default_factory=dict)  # key -> (by, ISO time)
+    # every applies / not_applicable ruling, oldest first: (decision, by, ISO time). A lead may
+    # revise a ruling (facts change, legal advice arrives); the latest one holds, none is erased.
+    rulings: list[tuple[str, str, str]] = field(default_factory=list)
+
+    @property
+    def revised(self) -> bool:
+        return len(self.rulings) > 1
 
     @property
     def open(self) -> list[Deadline]:
@@ -78,6 +85,19 @@ class Obligation:
         if self.status == "not_applicable":
             return []
         return [d for d in self.deadlines if d.key not in self.sent]
+
+
+RULING = {"applies": "applies", "not_applicable": "does not apply"}
+
+
+def rulings_text(obligation: Obligation, who: Callable[[str], str] = str) -> str:
+    """The rulings of a regulation, oldest first: 'applies (carol, 12-18 10:02) → ...'.
+
+    ``who`` renders a lead's name (a username comes from the chat: the caller escapes it).
+    """
+    return " → ".join(
+        f"{RULING[d]} ({who(by)}, {at[5:16].replace('T', ' ')})" for d, by, at in obligation.rulings
+    )
 
 
 def add_month(moment: datetime) -> datetime:
@@ -121,6 +141,7 @@ def obligations(
             if decision in ("applies", "not_applicable"):
                 obligation.status = decision
                 obligation.decided_by = entry.actor
+                obligation.rulings.append((decision, entry.actor, entry.time))
             elif decision == "sent" and entry.data.get("deadline"):
                 obligation.sent[str(entry.data["deadline"])] = (entry.actor, entry.time)
         obligation.deadlines = _deadlines(obligation, aware)

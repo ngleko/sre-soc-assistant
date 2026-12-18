@@ -110,6 +110,13 @@ and what each report must contain. The assistant computes dates and gives its re
 text applies is a legal decision, so only a lead (`~soc-leads`) can press its buttons: *applies*,
 *does not apply*, and *… sent* for each report. Until a lead decides, the clocks run.
 
+A ruling can be revised, because facts change and legal advice arrives late: after *applies* the
+post offers *no longer applies*, after *does not apply* it offers *applies after all*. The latest
+ruling holds; none is erased. The post shows the history (`Revised: applies (carol, 12-18 10:02)
+→ does not apply (carol, 12-18 14:30)`), the audit log keeps every click, and so does the
+post-incident report. A button from an earlier state of the post is refused as already decided,
+even if the status went back to what it was.
+
 | Regulation | When it may apply | Deadline (from awareness) |
 |---|---|---|
 | NIS2, Directive (EU) 2022/2555, Art. 23(4) | the organisation is an essential or important entity (`SOCA_NIS2_ENTITY=true`) and the incident may be *significant* (hint: rated high or critical, or the Impact tactic) | early warning to the CSIRT or competent authority: 24 h; incident notification: 72 h; final report: one month after the notification |

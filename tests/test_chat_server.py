@@ -408,6 +408,38 @@ def test_the_regulatory_clocks_in_the_thread(tmp_path: Path) -> None:
     ]
 
 
+def test_a_lead_can_revise_a_ruling_and_the_log_keeps_both(tmp_path: Path) -> None:
+    """A clicked "applies" is not final: facts change, legal advice arrives."""
+    room = _clocks_room(tmp_path)
+    applied = _press(room, "GDPR applies", "u-carol")["update"]
+    first = applied["props"]
+    names = [a["name"] for a in applied["props"]["attachments"][0]["actions"]]
+    assert "GDPR no longer applies" in names
+    assert "GDPR does not apply" not in names
+
+    ruled_out = _press(room, "GDPR no longer applies", "u-carol")["update"]
+    assert "🚫 does not apply (carol)" in ruled_out["message"]
+    assert "Revised: applies (carol, " in ruled_out["message"]
+    assert "→ does not apply (carol, " in ruled_out["message"]
+    names = [a["name"] for a in ruled_out["props"]["attachments"][0]["actions"]]
+    assert "GDPR applies after all" in names
+    assert not any(n.startswith("GDPR:") for n in names)  # no clock left to tick off
+
+    back = _press(room, "GDPR applies after all", "u-carol")["update"]
+    assert "✅ applies (carol)" in back["message"]
+    # same status as after the first click, yet that post's button is stale: it was answered
+    room.latest_clock_props = first
+    assert _press(room, "GDPR no longer applies", "u-carol")["ephemeral_text"].startswith(
+        "This action was already decided"
+    )
+    room.latest_clock_props = back["props"]
+    refused = _press(room, "GDPR no longer applies", "u-alice")  # not a lead
+    assert "taken by a lead" in refused["ephemeral_text"]
+
+    rulings = [e.data["decision"] for e in room.audit.entries() if e.event == "compliance"]
+    assert rulings == ["applies", "not_applicable", "applies"]
+
+
 def test_reminders_mention_the_leads_once_per_stage(tmp_path: Path) -> None:
     room = _clocks_room(tmp_path)
     assert room.room.tick() == 0

@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- War room: a lead can revise a regulatory ruling (*no longer applies* after *applies*, *applies
+  after all* after *does not apply*). The latest ruling holds, the clocks post and the
+  post-incident report show the history, and the audit log keeps every click.
 - Purple-team evaluation ([ADR 0012](docs/adr/0012-purple-team-evaluation.md)): four benign
   replay scenarios shaped like attacks (administrator maintenance, nightly backup upload, web
   release with new PHP files, password typos), recorded apart in `tests/fixtures/wazuh-benign/`;

@@ -14,7 +14,13 @@ from typing import Any
 
 from soc_assistant.chat.actions import Signer
 from soc_assistant.chat.cards import safe
-from soc_assistant.response.compliance import SOURCE, TITLE, Deadline, Obligation
+from soc_assistant.response.compliance import (
+    SOURCE,
+    TITLE,
+    Deadline,
+    Obligation,
+    rulings_text,
+)
 
 _STATUS = {
     "to_assess": "⚖️ to assess by a lead",
@@ -46,7 +52,14 @@ def _span(seconds: float) -> str:
 
 
 def version(obligation: Obligation) -> str:
-    seen = [obligation.regulation, obligation.status, sorted(obligation.sent)]
+    # the number of rulings too: after applies -> does not apply -> applies, a button of the
+    # first "applies" state must not count as a decision on the third
+    seen = [
+        obligation.regulation,
+        obligation.status,
+        sorted(obligation.sent),
+        len(obligation.rulings),
+    ]
     return hashlib.sha256(json.dumps(seen).encode()).hexdigest()[:32]
 
 
@@ -64,11 +77,13 @@ def clocks_text(
         f"is a legal decision, taken by a lead of ~{leads_channel} with the DPO or legal.",
     ]
     for o in obligations:
-        who = f" ({o.decided_by})" if o.decided_by else ""
+        who = f" ({safe(o.decided_by, (), 40)})" if o.decided_by else ""
         lines += [
             "",
             f"**{TITLE[o.regulation]}** · {SOURCE[o.regulation]} · {_STATUS[o.status]}{who}",
         ]
+        if o.revised:
+            lines.append(f"Revised: {rulings_text(o, lambda name: safe(name, (), 40))}.")
         if o.hints:
             lines.append("May apply: " + "; ".join(safe(h, (), 200) for h in o.hints))
         elif o.status == "to_assess":
@@ -116,6 +131,10 @@ def clocks_props(
         if o.status == "to_assess":
             button(o, "applies", f"{title} applies", "danger")
             button(o, "not_applicable", f"{title} does not apply", "default")
+        elif o.status == "applies":  # a ruling can be revised; the audit log keeps both
+            button(o, "not_applicable", f"{title} no longer applies", "default")
+        else:
+            button(o, "applies", f"{title} applies after all", "danger")
         if o.status != "not_applicable":
             for d in o.open:
                 button(o, "sent", f"{title}: {d.short}", "good", d.key)

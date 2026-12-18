@@ -89,6 +89,18 @@ def test_the_report_tells_what_the_log_recorded(tmp_path: Path) -> None:
     assert digest(text) != digest(late)
 
 
+def test_a_revised_ruling_shows_its_history(tmp_path: Path) -> None:
+    room = _war_room(tmp_path)
+    _press(room, "GDPR applies", "u-carol")
+    _press(room, "GDPR no longer applies", "u-carol")
+    text = build_report(
+        room.incident, room.audit.entries(), room.audit.verify(), room.settings, room.now
+    )
+    assert "| GDPR | does not apply (carol), revised: applies (carol, " in text
+    assert "→ does not apply (carol, " in text
+    assert "| n/a |" in text
+
+
 def test_the_team_conclusions_come_from_case_close(tmp_path: Path) -> None:
     room = _war_room(tmp_path)
     room.audit.append(
