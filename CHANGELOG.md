@@ -281,6 +281,9 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- Purple-team evaluation: a technique the model added wrongly is now counted once per incident,
+  judged against every scenario that incident holds (an incident shared by three scenarios was
+  counted three times, and a technique right for one of them was wrong for the others).
 - The audit log could fork its chain when two processes appended at once (`watch` and
   `chat serve`): appends are now locked. The thread map is written atomically.
 - Recreating the Wazuh manager (a `lab/.env` change, an upgrade) turned the archived events

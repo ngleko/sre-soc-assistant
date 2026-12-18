@@ -233,3 +233,33 @@ def test_the_recorded_reference_run_still_reaches_its_baseline(tmp_path: Path) -
 
 def test_triaged_holds_an_incident() -> None:
     assert Triaged(incident=honeytoken_incident(), error="x").triage is None
+
+
+def test_a_wrong_technique_counts_once_per_incident_whatever_its_scenarios() -> None:
+    """One incident held by two scenarios: a technique right for one is not wrong for the other."""
+    from soc_assistant.triage.engine import TriagedTechnique
+
+    other = Scenario(
+        id="other",
+        title="o",
+        truth={
+            "classification": "security",
+            "attack_techniques": ["T1105"],
+            "attacker_ips": ["203.0.113.9"],
+        },
+    )
+    attack = _with(honeytoken_incident(), "high", Entity(kind=EntityKind.IP, value="203.0.113.9"))
+    added = [
+        TriagedTechnique(id=t, name=t, tactics=(), evidence=["E1"], rationale="r")
+        for t in ("T1105", "T1496")
+    ]
+    results, triaged = run(
+        [ATTACK, other],
+        [([attack], {})],
+        lambda i, _e: _triage(i, "true_positive", techniques_llm=added),
+        SETTINGS,
+    )
+    report = summarise(results, triaged, "fake", "medium", 0)
+    assert report.techniques_wrong == 1  # T1496 only, counted once
+    assert {r.scenario: r.wrong_model for r in results} == {"attack": ["T1496"], "other": ["T1496"]}
+    assert report.techniques_model == 1  # T1105, right for "other"
