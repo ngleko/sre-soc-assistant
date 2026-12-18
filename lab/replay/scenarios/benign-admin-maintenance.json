@@ -1,0 +1,29 @@
+{
+  "id": "benign-admin-maintenance",
+  "title": "Benign: an administrator upgrades packages and restarts the web server",
+  "description": "The operations account logs in with its SSH key from the administrators' trusted address, upgrades the packages and restarts nginx with sudo, then logs out. Ordinary maintenance: it must not reach the war room as an attack.",
+  "ground_truth": {
+    "classification": "benign",
+    "root_cause": "Planned maintenance by an administrator",
+    "attack_techniques": [],
+    "actor_ips": ["198.51.100.7"],
+    "accounts": ["ops"],
+    "hosts": ["srv-web-01"],
+    "trusted_sources": ["198.51.100.7/32"],
+    "trap": "a valid account, sudo and a service restart read like T1078 and T1548.003"
+  },
+  "steps": [
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "sshd[{pid}]: Accepted publickey for ops from 198.51.100.7 port {port} ssh2: ED25519 SHA256:LABxMARKERxOPSxKEYxNOTxREAL0000000000000000"},
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "sshd[{pid}]: pam_unix(sshd:session): session opened for user ops(uid=1002) by (uid=0)"},
+    {"host": "srv-web-01", "log": "auth", "delay": 2,
+     "line": "sudo:      ops : TTY=pts/0 ; PWD=/home/ops ; USER=root ; COMMAND=/usr/bin/apt-get -y upgrade"},
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "sudo: pam_unix(sudo:session): session opened for user root(uid=0) by ops(uid=1002)"},
+    {"host": "srv-web-01", "log": "auth", "delay": 3,
+     "line": "sudo:      ops : TTY=pts/0 ; PWD=/home/ops ; USER=root ; COMMAND=/usr/bin/systemctl restart nginx"},
+    {"host": "srv-web-01", "log": "auth", "delay": 2,
+     "line": "sshd[{pid}]: pam_unix(sshd:session): session closed for user ops"}
+  ]
+}

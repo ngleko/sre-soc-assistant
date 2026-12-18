@@ -85,6 +85,23 @@ None of these alerts is linked to another. `socassist incidents` turns them into
 incidents, one per story (see
 [docs/detection-and-correlation.md](../docs/detection-and-correlation.md)).
 
+### Benign scenarios (false-positive traps)
+
+Recorded on 2026-12-18, more than 15 minutes apart on each host so that correlation never joins
+them, into `tests/fixtures/wazuh-benign/` (never mixed with the attacks). Each is ordinary work
+shaped like an attack; `socassist eval-purple` measures how many reach the war room
+([ADR 0012](../docs/adr/0012-purple-team-evaluation.md)).
+
+| Scenario | Looks like | Alerts | Events | What Wazuh raised | Incident (rules) |
+|---|---|---:|---:|---|---|
+| `benign-admin-maintenance` | T1078, T1548.003 | 6 | 6 | key login 5715, first sudo of the account 5403, sudo to root 5402 | medium |
+| `benign-nightly-backup` | T1560.001, T1567 | 2 | 5 | first sudo of the account 5403; the 378 MB upload raises no alert, our large-upload and archive detectors flag it | **critical** |
+| `benign-web-deploy` | T1505.003 | 5 | 8 | key login 5715, **two PHP files added 554** (our web-root detector: T1505.003), first sudo 5403 | **critical** |
+| `benign-password-typo` | T1110, T1078 | 4 | 4 | two failures 5760, then the success 5715 | medium |
+
+On the rules alone, **all four reach the war room** (an incident of medium severity or more):
+what the model and the guardrails have to sort out.
+
 ## Honeytokens
 
 `prepare-runtime.sh` plants `/srv/app/config/.backup.env` on `srv-web-01`: decoy credentials

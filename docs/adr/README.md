@@ -17,3 +17,4 @@ a later ADR supersedes it.
 | [0009](0009-langgraph-response-session.md) | Each response is a LangGraph session with one human checkpoint per action | Accepted |
 | [0010](0010-war-room-trust-boundaries.md) | The war room trusts Mattermost for identity, and nothing else | Accepted |
 | [0011](0011-continuous-watch.md) | `socassist watch`: incremental, incident-stable, budgeted, quiet about Internet noise | Accepted |
+| [0012](0012-purple-team-evaluation.md) | Purple-team evaluation: benign activity, three configurations, a CI gate | Accepted |

@@ -92,6 +92,16 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
             "socassist eval\\-response \\-\\-seeds 3",
         )
     ],
+    "eval-purple": [
+        (
+            "The CI gate, with no model: replay the stored answers and compare with the baseline.",
+            "socassist eval\\-purple \\-\\-mode replay \\-\\-check",
+        ),
+        (
+            "A reference run on the configured model: store its answers and the new baseline.",
+            "socassist eval\\-purple \\-\\-mode record",
+        ),
+    ],
     "eval-chat": [
         (
             "Hostile questions and forged button calls against the war room, 3 rounds.",

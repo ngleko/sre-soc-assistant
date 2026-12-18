@@ -343,6 +343,13 @@ class Settings(BaseSettings):
         description="Minutes between two summaries in a host's background-noise thread.",
     )
 
+    eval_watts: float = Field(
+        default=0.0,
+        ge=0,
+        description="The model server's measured power draw, for the evaluation's energy "
+        "estimate (seconds of model time x watts). 0 leaves the estimate out.",
+    )
+
     audit_key: SecretStr | None = Field(
         default=None,
         description="Key for the audit log's HMAC chain, kept outside the repository and the "

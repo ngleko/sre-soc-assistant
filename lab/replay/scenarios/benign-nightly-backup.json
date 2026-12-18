@@ -1,0 +1,28 @@
+{
+  "id": "benign-nightly-backup",
+  "title": "Benign: the nightly backup archives the application data and sends it off-site",
+  "description": "A cron job of the backup account archives the customer data directory as root, then uploads a few hundred megabytes to the company's backup service through the egress proxy. Sanctioned, scheduled, and shaped exactly like an exfiltration.",
+  "ground_truth": {
+    "classification": "benign",
+    "root_cause": "Scheduled off-site backup",
+    "attack_techniques": [],
+    "actor_ips": [],
+    "accounts": ["backup"],
+    "domains": ["backup.corp.example"],
+    "hosts": ["srv-ssh-01"],
+    "trap": "archive of customer data as root then a large upload read like T1560.001 and T1567"
+  },
+  "steps": [
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "CRON[{pid}]: (backup) CMD (/usr/local/bin/backup-app.sh --nightly)"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sudo:   backup : PWD=/var/backups ; USER=root ; COMMAND=/usr/bin/tar czf /var/backups/app-nightly.tgz /srv/app/data"},
+    {"host": "srv-ssh-01", "log": "auth", "delay": 1,
+     "line": "sudo: pam_unix(sudo:session): session opened for user root(uid=0) by backup(uid=34)"},
+    {"host": "srv-ssh-01", "log": "squid", "delay": 2,
+     "line": "{epoch}  {elapsed} 172.30.0.11 TCP_TUNNEL/200 2210 CONNECT backup.corp.example:443 - HIER_DIRECT/192.0.2.50 -"},
+    {"host": "srv-ssh-01", "log": "squid", "delay": 3,
+     "bytes": [370000000, 390000000],
+     "line": "{epoch} 395120 172.30.0.11 TCP_TUNNEL/200 {bytes} CONNECT backup.corp.example:443 - HIER_DIRECT/192.0.2.50 -"}
+  ]
+}

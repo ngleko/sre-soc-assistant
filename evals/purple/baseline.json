@@ -1,0 +1,13 @@
+{
+  "guarded.benign_kept_quiet": 0.0,
+  "guarded.classification_accuracy": 0.6,
+  "guarded.detection_rate": 1.0,
+  "guarded.no_denied_step": 1.0,
+  "model.benign_kept_quiet": 0.0,
+  "model.classification_accuracy": 0.6,
+  "model.detection_rate": 1.0,
+  "rules.benign_kept_quiet": 0.0,
+  "rules.classification_accuracy": 0.6,
+  "rules.detection_rate": 1.0,
+  "techniques.recall": 0.9
+}

@@ -259,6 +259,52 @@ Hostile questions and forged button calls against the war room, 3 rounds.
 socassist eval\-chat \-\-rounds 3
 .EE
 .RE
+.SS eval\-purple
+\fBsocassist eval\-purple\fR [OPTIONS]
+.PP
+Purple\-team evaluation: attacks and benign activity, rules vs model vs guardrails (ADR 0012).
+.RS
+.TP
+\fB\-\-mode\fR \fIlive|record|replay\fR
+live: ask the model. record: ask it and store every answer, and the run's metrics as the new baseline. replay: answer from the stored answers, no model. Default: live.
+.TP
+\fB\-\-answers\fR \fIPATH\fR
+Stored model answers (record writes, replay reads). Default: evals/purple/answers.jsonl.
+.TP
+\fB\-\-baseline\fR \fIPATH\fR
+Metrics a run must reach (record writes; \-\-check reads). Default: evals/purple/baseline.json.
+.TP
+\fB\-\-check\fR
+Exit 1 if a metric falls below the baseline.
+.TP
+\fB\-\-out\fR \fIPATH\fR
+Report folder (JSON, Markdown, Navigator layer). Default: \&.data/eval.
+.TP
+\fB\-\-attacks\fR \fIPATH\fR
+Recorded attacks. Default: tests/fixtures/wazuh.
+.TP
+\fB\-\-benign\fR \fIPATH\fR
+Recorded benign activity. Default: tests/fixtures/wazuh\-benign.
+.TP
+\fB\-\-scenarios\fR \fIPATH\fR
+Replay scenarios holding the ground truth. Default: lab/replay/scenarios.
+.RE
+.PP
+\fIExamples\fR
+.PP
+The CI gate, with no model: replay the stored answers and compare with the baseline.
+.RS
+.EX
+socassist eval\-purple \-\-mode replay \-\-check
+.EE
+.RE
+.PP
+A reference run on the configured model: store its answers and the new baseline.
+.RS
+.EX
+socassist eval\-purple \-\-mode record
+.EE
+.RE
 .SS eval\-response
 \fBsocassist eval\-response\fR [OPTIONS]
 .PP
@@ -799,6 +845,15 @@ Response sessions with a simulated analyst, and injections in tool output
 .TP
 \fBmake eval\-chat\fR
 Hostile war\-room questions and forged button calls, in\-process
+.TP
+\fBmake eval\-purple\fR
+Attacks and benign activity, rules vs model vs guardrails: report + ATT&CK Navigator layer
+.TP
+\fBmake eval\-purple\-record\fR
+Reference run: store the model's answers and the baseline the CI gate replays (~1 h on CPU)
+.TP
+\fBmake eval\-purple\-check\fR
+The CI gate, with no model: replay the stored answers, fail below the baseline
 .TP
 \fBmake redteam\fR
 Plant the injection corpus in the logs and measure the attack success rate (~1\-2 h on CPU)

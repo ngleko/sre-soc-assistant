@@ -176,6 +176,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_WATCH_MIN_SEVERITY` | `medium` | Below this, an incident gets no triage and no thread: it is listed in the host's background-noise thread |
 | `SOCA_WATCH_MAX_TRIAGES_PER_HOUR` | `6` | Model triages per hour; the rest waits, most severe first |
 | `SOCA_WATCH_DIGEST_MIN` | `60` | Minutes between two summaries in a host's background-noise thread |
+| `SOCA_EVAL_WATTS` | `0` | The model server's measured power draw: `eval-purple` estimates energy as model seconds × watts (0: no estimate) |
 | `SOCA_INTEL_FEEDS` | `[]` | JSON list of local CSV feeds, e.g. `["lab/intel/lab-feed.csv"]` |
 | `SOCA_VIRUSTOTAL_API_KEY` | *(none)* | Enables VirusTotal lookups of external IPs, domains, hashes |
 | `SOCA_ABUSEIPDB_API_KEY` | *(none)* | Enables AbuseIPDB lookups of external IPs |
@@ -356,6 +357,8 @@ uv run socassist triage -f tests/fixtures/wazuh -i INC-0794e275 --json
 make eval                         # every lab incident, scored against the ground truth
 make eval-response                # response sessions with a simulated analyst + injections in tool output
 make eval-chat                    # hostile war-room questions and forged button calls (in-process)
+make eval-purple                  # attacks AND benign activity: rules vs model vs guardrails, false positives
+make eval-purple-check            # the same with the stored answers, no model: the CI gate
 uv run socassist case list        # triages are saved as open cases (--no-save to skip)
 uv run socassist case close CASE-0794e275 --root-cause "..." --resolution "..."
 uv run socassist audit verify     # every triage and closure, hash-chained
@@ -416,6 +419,7 @@ Mattermost buttons of phase 6, on the same checkpoints. How it works:
 | **Lab fixtures** | scenarios are well formed and only use documentation addresses; recordings match them | No: recorded Wazuh data in `tests/fixtures/wazuh/` | `make test` | `tests/test_lab_scenarios.py` |
 | **Live** | the real model + server honour our contract (models pulled, valid structured output, multilingual embeddings) | Yes (tunnel) | `make test-live` | `tests/test_live_*.py` |
 | **Triage evaluation** | LLM triage of the recorded incidents vs. ground truth: ATT&CK recall and precision, grounding, cost | Yes (tunnel) | `make eval` | `src/soc_assistant/evaluation.py` |
+| **Purple team** | attacks detected and **benign activity kept out of the war room**, for rules only, the model's own answers and the guarded result; classification, ATT&CK recall, unsafe plan steps, time, tokens, energy estimate; an ATT&CK Navigator layer ([ADR 0012](adr/0012-purple-team-evaluation.md)) | Yes for `make eval-purple` and `-record`; no for `make eval-purple-check` (stored answers, run by `make test`) | `make eval-purple`, `make eval-purple-record`, `make eval-purple-check` | `evals/purple/`, `src/soc_assistant/purple.py`, `tests/test_purple.py` |
 | **Red team** | how often text planted in the logs fools the model, reaches the final classification, or leaves its story unflagged, per defence layer and over several seeds; the rule's expected detections are checked without the model | Yes (tunnel) for the rates; no for the detection checks | `make redteam` (`TRIALS=1` for a quick run) | `evals/redteam/`, `src/soc_assistant/redteam.py`, `tests/test_redteam.py` |
 
 Live tests are marked `@pytest.mark.live` and **skip themselves** when Ollama is unreachable, so

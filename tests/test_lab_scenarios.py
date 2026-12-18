@@ -13,6 +13,7 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent
 SCENARIOS = sorted((ROOT / "lab" / "replay" / "scenarios").glob("*.json"))
 FIXTURES = ROOT / "tests" / "fixtures" / "wazuh"
+BENIGN_FIXTURES = ROOT / "tests" / "fixtures" / "wazuh-benign"  # never mixed with the attacks
 LAB_NETWORK = ipaddress.ip_network("172.30.0.0/24")
 # Documentation ranges only (RFC 5737): replayed telemetry must never name a real host.
 DOC_NETWORKS = [
@@ -41,8 +42,13 @@ def test_scenario_is_well_formed(path: Path) -> None:
     scenario = _load(path)
     assert scenario["id"] == path.stem
     truth = scenario["ground_truth"]
-    assert truth["classification"] in {"security", "reliability"}
-    assert truth["attack_techniques"]
+    assert truth["classification"] in {"security", "reliability", "benign"}
+    benign = truth["classification"] == "benign"
+    assert benign == path.stem.startswith("benign-")
+    assert bool(truth["attack_techniques"]) != benign  # an attack has techniques, benign none
+    if benign:
+        assert truth["accounts"]
+        assert truth["trap"]  # what makes it look like an attack: the point of the scenario
     assert all(TECHNIQUE.match(t) for t in truth["attack_techniques"])
     assert set(truth["hosts"]) <= {"srv-ssh-01", "srv-web-01"}
     for step in scenario["steps"]:
@@ -58,7 +64,8 @@ def test_scenario_only_uses_documentation_addresses(path: Path) -> None:
     for raw in IPV4.findall(text):
         ip = ipaddress.ip_address(raw)
         assert ip in LAB_NETWORK or any(ip in net for net in DOC_NETWORKS), raw
-    for ip in _load(path)["ground_truth"].get("attacker_ips", []):
+    truth = _load(path)["ground_truth"]
+    for ip in truth.get("attacker_ips", []) + truth.get("actor_ips", []):
         assert any(ipaddress.ip_address(ip) in net for net in DOC_NETWORKS), ip
     for domain in _load(path)["ground_truth"].get("attacker_domains", []):
         assert domain.endswith(".example"), domain
@@ -68,8 +75,9 @@ def test_scenario_only_uses_documentation_addresses(path: Path) -> None:
 @pytest.mark.parametrize("path", SCENARIOS, ids=lambda p: p.stem)
 def test_recordings_exist_and_match_the_scenario(path: Path) -> None:
     scenario = _load(path)
-    alerts = _jsonl(FIXTURES / f"{path.stem}.alerts.jsonl")
-    events = _jsonl(FIXTURES / f"{path.stem}.events.jsonl")
+    folder = BENIGN_FIXTURES if path.stem.startswith("benign-") else FIXTURES
+    alerts = _jsonl(folder / f"{path.stem}.alerts.jsonl")
+    events = _jsonl(folder / f"{path.stem}.events.jsonl")
     assert alerts, "a scenario must raise at least one Wazuh alert"
     assert len(events) >= len(alerts) - 2  # FIM alerts are not always archived as events
     hosts = set(scenario["ground_truth"]["hosts"])

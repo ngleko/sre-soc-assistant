@@ -1710,3 +1710,155 @@ def watch(
     except ChatError as exc:
         console.print(Text(f"War room not ready: {exc}", style="red"))
         raise typer.Exit(1) from exc
+
+
+# --- socassist eval-purple (ADR 0012) ----------------------------------------------------------
+
+# What a reference run keeps from the deployment's settings: how to reach the model. Everything
+# that shapes the questions is the default, so a CI replay asks exactly what was recorded.
+_MODEL_CONNECTION = (
+    "llm_provider",
+    "ollama_host",
+    "llm_base_url",
+    "llm_api_key",
+    "llm_model",
+    "llm_think",
+    "llm_prompt_suffix",
+    "llm_json_mode",
+    "llm_extra_body",
+    "num_ctx",
+    "keep_alive",
+    "request_timeout_s",
+    "eval_watts",
+)
+
+
+def _reference_settings(base: Settings, data_dir: Path, trusted: list[str]) -> Settings:
+    kept = {name: getattr(base, name) for name in _MODEL_CONNECTION if hasattr(base, name)}
+    return Settings(
+        _env_file=None,
+        **kept,
+        data_dir=data_dir,  # empty: no case memory, no embeddings (BM25), no audit entries
+        llm_pseudonymise="off",  # same questions whatever the provider: lab data is fictional
+        trusted_sources=trusted,
+        knowledge_dir=locate(Path("knowledge")),
+    )
+
+
+@app.command("eval-purple")
+def evaluate_purple(
+    mode: Annotated[
+        Literal["live", "record", "replay"],
+        typer.Option(
+            help="live: ask the model. record: ask it and store every answer, and the run's "
+            "metrics as the new baseline. replay: answer from the stored answers, no model.",
+        ),
+    ] = "live",
+    answers: Annotated[
+        Path, typer.Option(help="Stored model answers (record writes, replay reads).")
+    ] = Path("evals/purple/answers.jsonl"),
+    baseline: Annotated[
+        Path, typer.Option(help="Metrics a run must reach (record writes; --check reads).")
+    ] = Path("evals/purple/baseline.json"),
+    check_baseline: Annotated[
+        bool, typer.Option("--check", help="Exit 1 if a metric falls below the baseline.")
+    ] = False,
+    out: Annotated[Path, typer.Option(help="Report folder (JSON, Markdown, Navigator layer).")] = (
+        Path(".data/eval")
+    ),
+    attacks: Annotated[Path, typer.Option(help="Recorded attacks.")] = Path("tests/fixtures/wazuh"),
+    benign: Annotated[Path, typer.Option(help="Recorded benign activity.")] = Path(
+        "tests/fixtures/wazuh-benign"
+    ),
+    scenarios: Annotated[
+        Path, typer.Option(help="Replay scenarios holding the ground truth.")
+    ] = Path("lab/replay/scenarios"),
+) -> None:
+    """Purple-team evaluation: attacks and benign activity, rules vs model vs guardrails (ADR 0012).
+
+    Writes purple-latest.json, purple-latest.md and purple-layer.json (ATT&CK Navigator) to --out.
+    """
+    import tempfile
+
+    from soc_assistant.intel.providers import LocalFeed
+    from soc_assistant.llm.recorded import RecordedLLM
+    from soc_assistant.purple import (
+        check,
+        load_scenarios,
+        markdown,
+        navigator_layer,
+        run,
+        summarise,
+    )
+
+    base = get_settings()
+    known = load_scenarios(locate(scenarios))
+    trusted = sorted({n for s in known for n in s.truth.get("trusted_sources", [])})
+    answers, baseline = locate(answers), locate(baseline)
+    with tempfile.TemporaryDirectory(prefix="soca-purple-") as tmp:
+        settings = _reference_settings(base, Path(tmp), trusted)
+        feeds = [LocalFeed(locate(Path("lab/intel/lab-feed.csv")))]
+        detections = []
+        for folder in (attacks, benign):
+            try:
+                events = load_fixtures(locate(folder), settings)
+            except IngestError as exc:
+                console.print(Text(f"Cannot read the recordings: {exc}", style="red"))
+                raise typer.Exit(1) from exc
+            found = detect(events, settings, providers=feeds)
+            detections.append((found.incidents, found.events_by_id))
+        real = _real_cases(base) if mode != "replay" else {}
+
+        def triage_with(llm: Any) -> tuple[Any, Any]:
+            kb = knowledge_base(settings, None)
+            triager = Triager(llm, kb, settings, _case_store(settings).all())
+
+            def one(incident: Incident, events: Any) -> Triage:
+                with err.status(f"Triaging {incident.id} ({mode})…"):
+                    return triager.triage(incident, events)
+
+            return run(known, detections, one, settings)
+
+        if mode == "replay":
+            recorded = RecordedLLM(answers, "replay", suffix=settings.llm_prompt_suffix)
+            results, triaged = triage_with(recorded)
+        else:
+            with chat_client(settings) as client:
+                llm: Any = client
+                if mode == "record":
+                    llm = RecordedLLM(answers, "record", client, settings.llm_prompt_suffix)
+                results, triaged = triage_with(llm)
+        model = settings.llm_model if mode != "replay" else f"{settings.llm_model} (replayed)"
+        report = summarise(
+            results, triaged, model, settings.watch_min_severity, settings.eval_watts, real
+        )
+
+    out = locate(out)
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "purple-latest.json").write_text(report.model_dump_json(indent=2) + "\n")
+    (out / "purple-latest.md").write_text(markdown(report))
+    (out / "purple-layer.json").write_text(json.dumps(navigator_layer(report), indent=2) + "\n")
+    console.print(Text(markdown(report)))
+    console.print(f"Report and ATT&CK Navigator layer in {out}/purple-*")
+    if mode == "record":
+        baseline.parent.mkdir(parents=True, exist_ok=True)
+        baseline.write_text(json.dumps(report.metrics(), indent=2, sort_keys=True) + "\n")
+        console.print(f"Answers stored in {answers}; baseline written to {baseline}")
+    if check_baseline:
+        problems = check(report, json.loads(baseline.read_text()))
+        for problem in problems:
+            console.print(Text(f"regression: {problem}", style="red"))
+        if problems:
+            raise typer.Exit(1)
+        console.print("[green]Every metric reaches the baseline.[/]")
+
+
+def _real_cases(settings: Settings) -> dict[str, int]:
+    """Closed real cases by the analyst's classification: counts only, never their content."""
+    counts: dict[str, int] = {}
+    for case in _case_store(settings).all():
+        if case.origin == "triage" and case.status == "closed":
+            counts[f"closed {case.classification}"] = (
+                counts.get(f"closed {case.classification}", 0) + 1
+            )
+    return counts

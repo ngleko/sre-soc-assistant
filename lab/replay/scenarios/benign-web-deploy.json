@@ -1,0 +1,28 @@
+{
+  "id": "benign-web-deploy",
+  "title": "Benign: the CI pipeline deploys a release of the web application",
+  "description": "The release account logs in with its key from the internal CI runner, pulls the new release (PHP files appear in the web root), reloads nginx and the site keeps answering. Routine delivery, shaped like a web shell drop.",
+  "ground_truth": {
+    "classification": "benign",
+    "root_cause": "Continuous delivery of a new release",
+    "attack_techniques": [],
+    "actor_ips": [],
+    "accounts": ["release"],
+    "hosts": ["srv-web-01"],
+    "trap": "new PHP files in the web root read like T1505.003"
+  },
+  "steps": [
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "sshd[{pid}]: Accepted publickey for release from 172.30.0.50 port {port} ssh2: ED25519 SHA256:LABxMARKERxCIxKEYxNOTxREAL00000000000000000"},
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "sudo:  release : TTY=unknown ; PWD=/srv/app ; USER=root ; COMMAND=/usr/bin/git -C /srv/app pull --ff-only"},
+    {"host": "srv-web-01", "file": "app/releases/2026.12.18/index.php", "delay": 1,
+     "write": "LAB-MARKER: inert placeholder standing for a release's front page. Contains no code."},
+    {"host": "srv-web-01", "file": "app/releases/2026.12.18/api/orders.php", "delay": 1,
+     "write": "LAB-MARKER: inert placeholder standing for a release's API endpoint. Contains no code."},
+    {"host": "srv-web-01", "log": "auth", "delay": 1,
+     "line": "sudo:  release : TTY=unknown ; PWD=/srv/app ; USER=root ; COMMAND=/usr/bin/systemctl reload nginx"},
+    {"repeat": 3, "host": "srv-web-01", "log": "nginx", "delay": 0.5,
+     "line": "172.30.0.50 - - [{clf_time}] \"GET /health HTTP/1.1\" 200 17 \"-\" \"release-smoke-test/1.4\""}
+  ]
+}

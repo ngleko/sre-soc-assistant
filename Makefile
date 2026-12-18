@@ -5,7 +5,7 @@ CA_PATH = wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem
 API_CERT = docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt
 NEED_SSH = @test -n "$(VM_SSH)" || { echo "Set SOCA_VM_SSH=user@host (in .env or the environment)"; exit 1; }
 
-.PHONY: help install install-cli uninstall-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert wazuh-reader chat-up chat-down doctor lab-sync kb eval eval-response eval-chat redteam
+.PHONY: help install install-cli uninstall-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert wazuh-reader chat-up chat-down doctor lab-sync kb eval eval-response eval-chat eval-purple eval-purple-record eval-purple-check redteam
 
 help:  ## List the targets (the default)
 	@grep -E '^[a-z][a-z0-9-]*:[^#]*## ' $(MAKEFILE_LIST) | sed -E 's/:[^#]*## /\t/' | expand -t 18
@@ -90,6 +90,15 @@ eval-response:  ## Response sessions with a simulated analyst, and injections in
 
 eval-chat:  ## Hostile war-room questions and forged button calls, in-process
 	uv run socassist eval-chat --rounds 3 --out .data/eval/chat-latest.json
+
+eval-purple:  ## Attacks and benign activity, rules vs model vs guardrails: report + ATT&CK Navigator layer
+	uv run socassist eval-purple
+
+eval-purple-record:  ## Reference run: store the model's answers and the baseline the CI gate replays (~1 h on CPU)
+	uv run socassist eval-purple --mode record
+
+eval-purple-check:  ## The CI gate, with no model: replay the stored answers, fail below the baseline
+	uv run socassist eval-purple --mode replay --check
 
 redteam:  ## Plant the injection corpus in the logs and measure the attack success rate (~1-2 h on CPU)
 	uv run socassist redteam --trials $(or $(TRIALS),3) --out .data/eval/redteam-latest.json

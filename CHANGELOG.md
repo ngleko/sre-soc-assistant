@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Purple-team evaluation ([ADR 0012](docs/adr/0012-purple-team-evaluation.md)): four benign
+  replay scenarios shaped like attacks (administrator maintenance, nightly backup upload, web
+  release with new PHP files, password typos), recorded apart in `tests/fixtures/wazuh-benign/`;
+  `socassist eval-purple` scores attacks detected, benign activity kept out of the war room,
+  classification, ATT&CK recall, unsafe plan steps and cost for rules only, the model's own
+  answers and the guarded result, from one run; a Markdown report and an ATT&CK Navigator layer;
+  `--mode record|replay` stores the model's answers so that `make eval-purple-check` (and
+  `make test`) gate regressions with no model; real cases closed by analysts are counted, never
+  copied. `SOCA_EVAL_WATTS` for the energy estimate.
 - `scripts/install.sh` (`make install-cli`, `make uninstall-cli`): `socassist` in every terminal
   without `uv run`. It installs the command (editable), the manual page and Tab completion for
   bash, zsh or fish, sets `SOCA_HOME` and the `PATH` in a marked block of the shell's start-up
