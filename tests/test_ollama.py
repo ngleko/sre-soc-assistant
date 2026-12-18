@@ -132,3 +132,27 @@ def test_embed_checks_batch_size(client: OllamaClient) -> None:
     assert client.embed(["a"]) == [[0.1, 0.2]]
     with pytest.raises(LLMError, match="Expected 2"):
         client.embed(["a", "b"])
+
+
+def test_model_connections_detect_a_vanished_server_and_keep_the_proxy(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """TCP keepalive ends a call on a dead connection in ~2 min instead of the 15-min timeout;
+    giving httpx a transport must not lose HTTPS_PROXY / NO_PROXY (hosted model behind a proxy)."""
+    import socket
+
+    from soc_assistant.llm.ollama import keepalive_transport
+
+    for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "http_proxy", "NO_PROXY", "no_proxy"):
+        monkeypatch.delenv(name, raising=False)
+    direct = keepalive_transport("http://models.internal.example:11434")
+    assert type(direct._pool).__name__ == "ConnectionPool"
+    assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1) in direct._pool._socket_options
+
+    monkeypatch.setenv("HTTPS_PROXY", "http://proxy.corp.example:3128")
+    monkeypatch.setenv("NO_PROXY", "models.internal.example")
+    proxied = keepalive_transport("https://api.models.example/v1")
+    assert type(proxied._pool).__name__ == "HTTPProxy"
+    assert (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1) in proxied._pool._socket_options
+    bypassed = keepalive_transport("https://models.internal.example/v1")
+    assert type(bypassed._pool).__name__ == "ConnectionPool"

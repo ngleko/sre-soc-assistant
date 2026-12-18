@@ -288,6 +288,9 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- A model server that vanishes mid-call (VPN dropped, host rebooted) is now seen in about two
+  minutes: TCP keepalive on the model connections, which still honour `HTTPS_PROXY` and
+  `NO_PROXY`. Before, only the 15-minute request timeout ended such a call, once per call.
 - Purple-team evaluation: a technique the model added wrongly is now counted once per incident,
   judged against every scenario that incident holds (an incident shared by three scenarios was
   counted three times, and a technique right for one of them was wrong for the others).

@@ -29,7 +29,14 @@ from typing import Any
 import httpx
 
 from soc_assistant.config import Settings, get_settings
-from soc_assistant.llm.ollama import ChatClient, ChatMessage, LLMError, LLMResponse, LLMUsage
+from soc_assistant.llm.ollama import (
+    ChatClient,
+    ChatMessage,
+    LLMError,
+    LLMResponse,
+    LLMUsage,
+    keepalive_transport,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -56,6 +63,7 @@ class OpenAICompatibleClient(ChatClient):
             base_url=str(self.settings.llm_base_url).rstrip("/"),
             headers=headers,
             timeout=self.settings.request_timeout_s,
+            transport=keepalive_transport(str(self.settings.llm_base_url)),
         )
         self._sleep = sleep
 

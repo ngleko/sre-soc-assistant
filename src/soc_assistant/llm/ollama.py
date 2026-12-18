@@ -18,6 +18,8 @@ straight away (~10 s instead of 2-5 min). Both switches are therefore sent by de
 from __future__ import annotations
 
 import logging
+import socket
+import urllib.request
 from typing import Any, Generic, Literal, Self, TypeVar
 
 import httpx
@@ -169,6 +171,39 @@ class ChatClient:
         )
 
 
+# TCP keepalive: the kernel probes an idle connection after 30 s, every 15 s, and gives up after
+# 6 unanswered probes. A server that vanished (VPN dropped, host rebooted, NAT entry expired)
+# is then seen within about two minutes, while a slow CPU answer is never cut: the server's
+# kernel answers the probes while the model computes. Without it, only the request timeout
+# (SOCA_REQUEST_TIMEOUT_S, 15 min by default) ends a call on a dead connection.
+_KEEPALIVE = [
+    (socket.SOL_SOCKET, socket.SO_KEEPALIVE, 1),
+    *(
+        [
+            (socket.IPPROTO_TCP, socket.TCP_KEEPIDLE, 30),
+            (socket.IPPROTO_TCP, socket.TCP_KEEPINTVL, 15),
+            (socket.IPPROTO_TCP, socket.TCP_KEEPCNT, 6),
+        ]
+        if hasattr(socket, "TCP_KEEPIDLE")  # Linux; elsewhere the system's defaults apply
+        else []
+    ),
+]
+
+
+def keepalive_transport(url: str) -> httpx.HTTPTransport:
+    """A transport with TCP keepalive that still honours HTTPS_PROXY / HTTP_PROXY / NO_PROXY.
+
+    httpx ignores the proxy variables once a transport is given, so they are applied here: a
+    hosted model behind a company proxy stays reachable.
+    """
+    target = httpx.URL(url)
+    proxies = urllib.request.getproxies()
+    proxy = proxies.get(target.scheme)
+    if proxy and urllib.request.proxy_bypass(target.host):
+        proxy = None
+    return httpx.HTTPTransport(socket_options=_KEEPALIVE, proxy=proxy or None)
+
+
 class OllamaClient(ChatClient):
     """Synchronous Ollama client. Inject ``http`` in tests (e.g. with ``respx``)."""
 
@@ -177,6 +212,7 @@ class OllamaClient(ChatClient):
         self._http = http or httpx.Client(
             base_url=str(self.settings.ollama_host).rstrip("/"),
             timeout=self.settings.request_timeout_s,
+            transport=keepalive_transport(str(self.settings.ollama_host)),
         )
 
     # ------------------------------------------------------------------ plumbing
