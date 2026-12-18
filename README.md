@@ -233,8 +233,11 @@ Sign in as `alice` or `bob` (analysts) or `carol` (lead); the passwords are in
 report with the command `make demo` prints. `make demo RESET=1` starts over; `make chat-down`
 stops Mattermost.
 
-**5. Use it from any terminal** (optional): `make install-cli`, then add
-`export SOCA_HOME=<this folder>` to `~/.zshrc` or `~/.bashrc`. `socassist --help`,
+**5. Use it from any terminal, without `uv run`** (optional): `scripts/install.sh` (or
+`make install-cli`) installs the `socassist` command, its manual page and Tab completion, and
+points `SOCA_HOME` at this folder in your shell's start-up file (bash, zsh or fish, in a marked
+block). Open a new terminal: `socassist doctor` works from anywhere. `scripts/install.sh --help`
+lists the options; `make uninstall-cli` removes it all. `socassist --help`,
 `socassist <command> --help` and `man socassist` describe every command.
 
 **Every command, option and `make` target** is in the manual page, with examples that run as is

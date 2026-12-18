@@ -87,13 +87,23 @@ cp .env.example .env  # optional: local settings
 `uv run socassist --version` should print the version. You never need to activate `.venv`:
 prefix commands with `uv run`. No lab at hand? The [README quick start](../README.md#quick-start) runs everything on the recorded attacks with a hosted model, and `make demo` opens the war room.
 
-**From any terminal.** `make install-cli` installs the `socassist` command in `~/.local/bin` (it
-follows your checkout: no reinstall after a `git pull`) and its manual page (`man socassist`).
-Then tell it where the deployment lives, in `~/.zshrc` or `~/.bashrc`:
+**From any terminal, without `uv run`.** Run the installer once:
 
 ```bash
-export SOCA_HOME=~/sre-soc-assistant   # its .env is read; .data, knowledge, -f folders resolve there
+scripts/install.sh                       # or: make install-cli
+scripts/install.sh --home /srv/soc       # a deployment folder other than this checkout
+scripts/install.sh --shell bash          # another shell than your login shell (bash, zsh, fish)
+scripts/install.sh --no-profile          # change no start-up file (service units, CI)
+scripts/install.sh --uninstall           # or: make uninstall-cli; .env and .data are kept
 ```
+
+It installs the `socassist` command with `uv tool` (editable: it follows your checkout, so a
+`git pull` needs no reinstall; run it again after a dependency change), its manual page
+(`man socassist`) and Tab completion, and writes a marked block in your shell's start-up file
+(`~/.zshrc`, `~/.bashrc` or fish's `conf.d`) that sets `SOCA_HOME` and puts the command on the
+`PATH`. Running it again replaces the block; nothing else in the file changes. `SOCA_HOME` is the
+deployment folder: its `.env` is read, and `.data`, `knowledge` and `-f` folders resolve there.
+Open a new terminal, then `socassist doctor` from any folder.
 
 Without `SOCA_HOME` the command uses the current folder, as `uv run` does. `socassist --help` and
 `socassist <command> --help` describe every option; `make man` regenerates the manual page after

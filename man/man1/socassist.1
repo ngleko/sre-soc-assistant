@@ -765,7 +765,10 @@ Fetch the Wazuh API's self\-signed certificate (public) to .lab/ to pin it (loca
 Create the read\-only indexer account socassist reads with, and store it in .env (local lab, or SOCA_VM_SSH)
 .TP
 \fBmake install\-cli\fR
-Install the socassist command and its man page for every terminal; set SOCA_HOME to this folder
+Install socassist for every terminal (no uv run): command, man page, completion, SOCA_HOME
+.TP
+\fBmake uninstall\-cli\fR
+Remove what install\-cli added (.env and .data are kept)
 .TP
 \fBmake man\fR
 Regenerate man/man1/socassist.1 from the CLI and install it (man socassist)

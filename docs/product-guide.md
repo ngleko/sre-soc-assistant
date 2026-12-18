@@ -307,7 +307,7 @@ git clone <repository> && cd sre-soc-assistant
 make install                      # Python and locked dependencies, via uv
 cp .env.example .env              # choose the model: block A (Ollama) or B (OpenAI-compatible)
 uv run socassist doctor --probe   # the model answers in the expected format
-make install-cli                  # optional: socassist and man socassist in every terminal
+scripts/install.sh                # optional: socassist, man page and completion in every terminal
 ```
 
 Then add the parts you need ([README](../README.md#adding-the-optional-parts)): `make kb` for

@@ -5,7 +5,7 @@ CA_PATH = wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem
 API_CERT = docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt
 NEED_SSH = @test -n "$(VM_SSH)" || { echo "Set SOCA_VM_SSH=user@host (in .env or the environment)"; exit 1; }
 
-.PHONY: help install install-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert wazuh-reader chat-up chat-down doctor lab-sync kb eval eval-response eval-chat redteam
+.PHONY: help install install-cli uninstall-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert wazuh-reader chat-up chat-down doctor lab-sync kb eval eval-response eval-chat redteam
 
 help:  ## List the targets (the default)
 	@grep -E '^[a-z][a-z0-9-]*:[^#]*## ' $(MAKEFILE_LIST) | sed -E 's/:[^#]*## /\t/' | expand -t 18
@@ -51,9 +51,11 @@ wazuh-reader:  ## Create the read-only indexer account socassist reads with, and
 	@$(call LAB_ON_HOST,sed -n s/^WAZUH_SOC_INDEXER_PASSWORD=//p .env) | scripts/env-set.sh SOCA_WAZUH_INDEXER_PASSWORD
 	@echo socassist-reader | scripts/env-set.sh SOCA_WAZUH_INDEXER_USER
 
-install-cli: man  ## Install the socassist command and its man page for every terminal; set SOCA_HOME to this folder
-	uv tool install --force --editable .
-	@echo "Add to your shell profile: export SOCA_HOME=$(CURDIR)"
+install-cli:  ## Install socassist for every terminal (no uv run): command, man page, completion, SOCA_HOME
+	scripts/install.sh
+
+uninstall-cli:  ## Remove what install-cli added (.env and .data are kept)
+	scripts/install.sh --uninstall
 
 man:  ## Regenerate man/man1/socassist.1 from the CLI and install it (man socassist)
 	uv run python -m soc_assistant.manpage > man/man1/socassist.1

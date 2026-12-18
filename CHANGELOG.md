@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `scripts/install.sh` (`make install-cli`, `make uninstall-cli`): `socassist` in every terminal
+  without `uv run`. It installs the command (editable), the manual page and Tab completion for
+  bash, zsh or fish, sets `SOCA_HOME` and the `PATH` in a marked block of the shell's start-up
+  file (replaced on re-run, removed by `--uninstall`), and checks the command from another
+  folder. Options: `--home`, `--shell`, `--no-profile`.
 - `socassist watch`, the continuous mode ([ADR 0011](docs/adr/0011-continuous-watch.md)):
   incremental reads of the indexer with a persisted cursor and an overlap for late documents; an
   incident that grows keeps its id and thread (matched on shared events) and gets an update, and
