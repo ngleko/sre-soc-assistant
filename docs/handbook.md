@@ -426,7 +426,7 @@ A systemd service that refuses keeps restarting and failing in `journalctl`, whe
 operator sees why. The commands that only look (`doctor`, `audit verify`, `incidents`,
 `version`) still run, so that you can find out what is wrong.
 
-**When is an installation not safe?** When one of five conditions is not met:
+**When is an installation not safe?** When one of six conditions is not met:
 
 | Not safe when… | What could happen |
 |---|---|
@@ -435,6 +435,7 @@ operator sees why. The commands that only look (`doctor`, `audit verify`, `incid
 | the data directory is readable by every account of the machine | any user of the server could read incidents, accounts, addresses: personal data |
 | a hosted model receives the logs without pseudonymisation | real accounts and addresses would leave the company in clear |
 | no retention period is set (`SOCA_RETENTION_DAYS`) | personal data would be kept forever, against the GDPR |
+| a connection to Wazuh or Mattermost, or Mattermost's calls to socassist, are plain `http://` across a network | the indexer's password, the bot's token, the decisions and the questions could be read on the way: in production they go over TLS |
 
 **What does "the real identity of who decides" mean?** The audit log records, for every
 decision, *who* took it: that is what makes it evidence. Where does that name come from?

@@ -159,6 +159,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_CHAT_LISTEN` / `SOCA_CHAT_PORT` | `172.31.0.1` / `8090` | Where `chat serve` listens: the war-room network's gateway |
 | `SOCA_CHAT_CALLBACK_URL` | `http://soc-assistant:8090` | The server as Mattermost reaches it |
 | `SOCA_CHAT_MATTERMOST_ADDRESS` | `172.31.0.10` | The only address `chat serve` accepts calls from |
+| `SOCA_CHAT_TLS_CERT`, `SOCA_CHAT_TLS_KEY` | — | Certificate (PEM, with its chain) and key: `chat serve` speaks HTTPS, TLS 1.2 at least; the callback URL must then be `https://` |
 | `SOCA_RESPONSE_EXECUTOR` | `dry_run` | `wazuh`: run approved actions on the incident's agents: evidence, block, isolation, account, quarantine ([response.md](response.md#5-executors-responseexecutorpy), installation: [active-response.md](active-response.md)) |
 | `SOCA_RESPONSE_AUTOMATED_KINDS` | all five | With `wazuh`: the kinds run once approved (`collect_evidence`, `block_ip`, `isolate_host`, `disable_account`, `quarantine_file`); the others stay manual. JSON list |
 | `SOCA_WAZUH_API_URL` | `https://localhost:55000` | Wazuh manager API, through `make tunnel-wazuh` |

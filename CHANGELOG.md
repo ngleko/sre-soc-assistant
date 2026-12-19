@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- HTTPS for the war room's calls: with `SOCA_CHAT_TLS_CERT` and `SOCA_CHAT_TLS_KEY`, `chat serve`
+  accepts TLS 1.2 and 1.3 only, with forward-secret authenticated ciphers. Production mode now
+  also refuses plain `http://` to Wazuh, to Mattermost and for Mattermost's calls (loopback
+  excepted, a TLS proxy in front allowed), and a TLS key other accounts can read.
 - Structured logs: `SOCA_LOG_FORMAT=json` writes one JSON object per line (time, level, logger,
   message, an `event` name and its fields, the traceback), with line breaks escaped so a value
   an attacker chose cannot forge a line; the systemd units set it. The watch's cycle lines and

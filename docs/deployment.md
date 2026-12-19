@@ -185,6 +185,7 @@ refuses to start (exit code 2, the reasons listed) until the deployment is fit f
 | the data directory is closed to other users (`o-rwx`) | it holds the audit log, cases and reports: personal data |
 | the model is local (loopback or private address), or `SOCA_LLM_PSEUDONYMISE=on` | real accounts and addresses must not reach a provider in clear |
 | `SOCA_RETENTION_DAYS` is set | the data names people: the GDPR wants a retention period |
+| `SOCA_WAZUH_INDEXER_URL`, `SOCA_CHAT_URL`, `SOCA_CHAT_CALLBACK_URL` are `https://` (loopback excepted), and the TLS key is closed to other accounts | passwords, the bot's token, the decisions and the analysts' questions must not cross the network in clear |
 
 `socassist doctor`, `audit`, `incidents` and `version` still run, so that you can see what is
 wrong. Production also changes **who** the audit log names: the operating-system account, and
@@ -235,6 +236,42 @@ does the rest:
 
 The mention is the only text a notification carries out of Mattermost: the incident id, its
 severity and a link, nothing from the logs.
+
+**Encrypt Mattermost's calls to socassist.** Every click and dialog is a call from Mattermost to
+`chat serve`: who approved what, and the analysts' questions. The buttons are signed, so a call
+cannot be forged, but over plain HTTP anyone on the path can read it. In production the
+callback URL must be `https://` (the check above). Two ways:
+
+* **chat serve speaks HTTPS itself.** Get a certificate for the name in the callback URL from
+  your internal CA (or ACME), then:
+
+  ```bash
+  sudo install -d -m 750 -o root -g socassist /etc/socassist/tls
+  sudo install -m 644 -o root -g socassist chat.pem /etc/socassist/tls/chat.pem  # with its chain
+  sudo install -m 640 -o root -g socassist chat.key /etc/socassist/tls/chat.key
+  ```
+
+  ```ini
+  SOCA_CHAT_TLS_CERT=/etc/socassist/tls/chat.pem
+  SOCA_CHAT_TLS_KEY=/etc/socassist/tls/chat.key
+  SOCA_CHAT_CALLBACK_URL=https://soc-assistant.example.internal:8090
+  ```
+
+  It accepts TLS 1.2 and 1.3 only, with forward-secret, authenticated ciphers (ECDHE with
+  AES-GCM or ChaCha20). It reads the certificate at start-up: restart `socassist-chat` after
+  each renewal (certbot's `--deploy-hook`, or your PKI's equivalent).
+* **A TLS proxy in front** (nginx, HAProxy, your load balancer): it holds the certificate,
+  forwards to `chat serve` on loopback, and the callback URL is the proxy's `https://` address.
+  `SOCA_CHAT_MATTERMOST_ADDRESS` is then the proxy's address, since the calls come from it: let
+  the proxy accept Mattermost's address only.
+
+Either way, **Mattermost must trust the certificate**: with an internal CA, add the CA to the
+Mattermost server's system trust store (`/usr/local/share/ca-certificates/` and
+`update-ca-certificates`; in a container, mount it and point `SSL_CERT_FILE` at it). Leave
+*Enable Insecure Outgoing Connections* off: it would accept any certificate, an attacker's too.
+The callback host stays in *Allow untrusted internal connections* if it is a private address.
+The bot's own connection to Mattermost (`SOCA_CHAT_URL`, with its token) is `https://` as well.
+The lab keeps plain HTTP: Mattermost and `chat serve` talk over a bridge on one machine.
 
 ## 8. Run it
 

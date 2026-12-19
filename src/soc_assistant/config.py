@@ -7,8 +7,9 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, get_args
+from urllib.parse import urlsplit
 
-from pydantic import Field, HttpUrl, SecretStr, field_validator
+from pydantic import Field, HttpUrl, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # What the wazuh executor can run (response/executor.py, lab/targets/agent/soc-response).
@@ -303,6 +304,15 @@ class Settings(BaseSettings):
         default="http://soc-assistant:8090",
         description="The callback server as Mattermost reaches it.",
     )
+    chat_tls_cert: Path | None = Field(
+        default=None,
+        description="Certificate chat serve presents (PEM, with its chain): Mattermost then "
+        "calls it over HTTPS. Unset: plain HTTP, or a TLS proxy in front.",
+    )
+    chat_tls_key: Path | None = Field(
+        default=None,
+        description="The certificate's private key (PEM), readable by the service account only.",
+    )
     chat_mattermost_address: str = Field(
         default="172.31.0.10",
         description="The only address the callback server accepts calls from.",
@@ -409,6 +419,16 @@ class Settings(BaseSettings):
         "or pseudonymised), and who decides is the operating-system account, never --by.",
     )
 
+    @model_validator(mode="after")
+    def _tls_pair(self) -> Settings:
+        if (self.chat_tls_cert is None) != (self.chat_tls_key is None):
+            raise ValueError("SOCA_CHAT_TLS_CERT and SOCA_CHAT_TLS_KEY go together: set both")
+        if self.chat_tls_cert is not None and not self.chat_callback_url.startswith("https://"):
+            raise ValueError(
+                "chat serve has a certificate: SOCA_CHAT_CALLBACK_URL must start with https://"
+            )
+        return self
+
     def production_problems(self) -> list[str]:
         """What stops this deployment from handling real data; [] when it is fit."""
         problems = []
@@ -437,10 +457,42 @@ class Settings(BaseSettings):
                 "SOCA_RETENTION_DAYS is not set: the data directory names people, it needs a "
                 "retention period (then run socassist purge daily: deploy/systemd)"
             )
+        problems += self._cleartext_problems()
         if self.data_dir.exists() and self.data_dir.stat().st_mode & 0o007:
             problems.append(
                 f"{self.data_dir} is open to every user of the machine: chmod o-rwx (it holds "
                 "the audit log, cases and reports)"
+            )
+        return problems
+
+    def _cleartext_problems(self) -> list[str]:
+        """Secrets and decisions must not cross the network in clear (loopback excepted)."""
+        problems = []
+        if str(self.wazuh_indexer_url).startswith("http://") and not _loopback(
+            self.wazuh_indexer_url.host or ""
+        ):
+            problems.append(
+                "SOCA_WAZUH_INDEXER_URL is http://: the indexer's password and the events "
+                "would cross the network in clear"
+            )
+        if self.chat_token is None:
+            return problems  # no war room configured
+        if str(self.chat_url).startswith("http://") and not _loopback(self.chat_url.host or ""):
+            problems.append(
+                "SOCA_CHAT_URL is http://: the bot's token would cross the network in clear; "
+                "use Mattermost's https:// address"
+            )
+        callback = urlsplit(self.chat_callback_url)
+        if callback.scheme != "https" and not _loopback(callback.hostname or ""):
+            problems.append(
+                "SOCA_CHAT_CALLBACK_URL is http://: Mattermost's calls (who decided what, the "
+                "analysts' questions) would cross the network in clear; set SOCA_CHAT_TLS_CERT "
+                "and SOCA_CHAT_TLS_KEY, or put a TLS proxy in front of chat serve"
+            )
+        key = self.chat_tls_key
+        if key is not None and key.exists() and key.stat().st_mode & 0o077:
+            problems.append(
+                f"{key} is readable by other accounts: chmod 600 (or 640 root:socassist)"
             )
         return problems
 
@@ -478,6 +530,16 @@ class Settings(BaseSettings):
         default="text",
         description="text for a terminal; json, one object per line, for the journal and a SIEM.",
     )
+
+
+def _loopback(host: str) -> bool:
+    """This machine only: traffic that never reaches a network."""
+    if host == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host.strip("[]")).is_loopback
+    except ValueError:
+        return False
 
 
 def _local(host: str) -> bool:

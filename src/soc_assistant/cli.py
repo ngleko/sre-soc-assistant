@@ -1574,8 +1574,6 @@ def chat_serve(
     until: Annotated[str, typer.Option(help="Window end.")] = "now",
 ) -> None:
     """Receive the war room's button clicks and dialogs (Ctrl-C to stop)."""
-    import uvicorn
-
     settings = get_settings()
     if settings.chat_action_key is None:
         console.print(Text("SOCA_CHAT_ACTION_KEY is not set (make chat-up writes it)", style="red"))
@@ -1614,23 +1612,45 @@ def chat_serve(
                 heart.beat(settings.chat_tick_s, problems)
 
         threading.Thread(target=remind, name="war-room-clocks", daemon=True).start()
+        scheme = "https" if settings.chat_tls_cert else "http"
         console.print(
-            f"War room callbacks on http://{settings.chat_listen}:{settings.chat_port} "
+            f"War room callbacks on {scheme}://{settings.chat_listen}:{settings.chat_port} "
             f"(accepting {settings.chat_mattermost_address} only); questions: "
             f"@{bot['username']} … in an incident's thread"
         )
         try:
-            uvicorn.run(
-                create_app(room),
-                host=settings.chat_listen,
-                port=settings.chat_port,
-                log_level="warning",
-                log_config=None,  # uvicorn's lines go through our handler: one format
-            )
+            serve_http(create_app(room), settings)
         finally:
             listener.stop.set()
             room.close()  # the work in progress ends before the sessions close
             heart.stop()
+
+
+# Forward secrecy and authenticated encryption only, for TLS 1.2 (TLS 1.3's suites are all so).
+TLS_CIPHERS = "ECDHE+AESGCM:ECDHE+CHACHA20:!aNULL"
+
+
+def serve_http(app_: Any, settings: Settings) -> None:
+    """Run the callback server: HTTPS with the configured certificate, TLS 1.2 at least."""
+    import ssl
+
+    import uvicorn
+
+    tls = settings.chat_tls_cert is not None and settings.chat_tls_key is not None
+    config = uvicorn.Config(
+        app_,
+        host=settings.chat_listen,
+        port=settings.chat_port,
+        log_level="warning",
+        log_config=None,  # uvicorn's lines go through our handler: one format
+        ssl_certfile=str(settings.chat_tls_cert) if tls else None,
+        ssl_keyfile=str(settings.chat_tls_key) if tls else None,
+        ssl_ciphers=TLS_CIPHERS,
+    )
+    config.load()  # builds the TLS context, which uvicorn's options cannot floor
+    if config.ssl is not None:
+        config.ssl.minimum_version = ssl.TLSVersion.TLSv1_2
+    uvicorn.Server(config).run()
 
 
 @app.command("health")
