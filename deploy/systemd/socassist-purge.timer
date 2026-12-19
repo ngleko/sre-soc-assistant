@@ -1,0 +1,13 @@
+# Runs socassist-purge.service once a day; a day missed (host down) runs at the next boot.
+# See docs/deployment.md, section 9, "Personal data".
+[Unit]
+Description=Daily retention purge of socassist's data
+Documentation=https://github.com/ngleko/sre-soc-assistant/blob/main/docs/deployment.md
+
+[Timer]
+OnCalendar=daily
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

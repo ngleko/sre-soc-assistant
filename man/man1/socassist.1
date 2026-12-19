@@ -506,6 +506,31 @@ Check that no runbook changed since it was sealed.
 socassist kb verify
 .EE
 .RE
+.SS purge
+\fBsocassist purge\fR [OPTIONS]
+.PP
+Delete what the retention periods no longer allow keeping (SOCA_RETENTION_DAYS, SOCA_AUDIT_RETENTION_DAYS): run it daily.
+.RS
+.TP
+\fB\-\-yes\fR
+Delete. Without it, only say what would go.
+.RE
+.PP
+\fIExamples\fR
+.PP
+What the retention periods would remove (nothing is deleted).
+.RS
+.EX
+socassist purge
+.EE
+.RE
+.PP
+Delete it, as the daily timer does.
+.RS
+.EX
+socassist purge \-\-yes
+.EE
+.RE
 .SS redteam
 \fBsocassist redteam\fR [OPTIONS]
 .PP

@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Retention of personal data: `socassist purge` (a dry run, `--yes` deletes, a daily systemd
+  timer in `deploy/systemd/`) removes everything kept about an incident idle for
+  `SOCA_RETENTION_DAYS` (case, report, response session, snapshot, thread map; the watch forgets
+  it too) and old evaluation outputs; `SOCA_AUDIT_RETENTION_DAYS` replaces the oldest audit
+  entries by a signed anchor, so the chain still verifies. Production mode requires a retention
+  period. The audit log records each purge's counts, never what it removed.
 - Production mode (`SOCA_MODE=production`): the commands that triage, decide, act or report
   refuse to start until the deployment is fit for real data (an audit key of 32 characters or
   more, a SIEM account other than `admin`, a data directory closed to other users, a local model

@@ -324,6 +324,7 @@ def _production(monkeypatch, tmp_path: Path) -> Path:  # type: ignore[no-untyped
         "SOCA_AUDIT_KEY": "a" * 32,
         "SOCA_WAZUH_INDEXER_USER": "socassist-reader",
         "SOCA_LLM_PROVIDER": "ollama",
+        "SOCA_RETENTION_DAYS": "365",
     }.items():
         monkeypatch.setenv(name, value)
     get_settings.cache_clear()
@@ -374,6 +375,7 @@ def test_production_keeps_real_data_off_hosted_models(
         llm_provider="openai",
         llm_base_url=url,
         llm_pseudonymise=pseudonymise,
+        retention_days=365,
         data_dir=Path("/nonexistent"),
     )
     assert (s.production_problems() == []) is fit

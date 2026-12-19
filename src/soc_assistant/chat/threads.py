@@ -8,6 +8,7 @@ from __future__ import annotations
 import fcntl
 import json
 import os
+from collections.abc import Collection
 from pathlib import Path
 
 # Threads keyed by this prefix and a host summarise background noise: they hold no incident.
@@ -37,6 +38,15 @@ class Threads:
         with self.path.with_suffix(".lock").open("a") as lock:
             fcntl.flock(lock, fcntl.LOCK_EX)
             threads = self._all() | {incident_id: root_id}
-            tmp = self.path.with_suffix(".tmp")
-            tmp.write_text(json.dumps(threads, indent=2, sort_keys=True) + "\n")
-            os.replace(tmp, self.path)
+            self._write(threads)
+
+    def remove(self, incident_ids: Collection[str]) -> None:
+        """Forgets these incidents' threads (retention)."""
+        with self.path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            self._write({k: v for k, v in self._all().items() if k not in incident_ids})
+
+    def _write(self, threads: dict[str, str]) -> None:
+        tmp = self.path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(threads, indent=2, sort_keys=True) + "\n")
+        os.replace(tmp, self.path)

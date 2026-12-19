@@ -201,6 +201,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_REVIEW_MAX_INVESTIGATIONS` | `2` | Questions per proposed action; one more rejects it (0 to 5) |
 | `SOCA_TRIAGE_DISMISS_MAX_SEVERITY` | `medium` | Highest rule severity the LLM may call a false positive; above it the answer becomes `undetermined` for an analyst |
 | `SOCA_AUDIT_KEY` | — | Key of the audit log's HMAC chain; keep it outside the repository and `.data` ([response.md](response.md)) |
+| `SOCA_RETENTION_DAYS` | — | Days an incident is kept after its last activity, then `socassist purge` deletes everything about it; required in production |
+| `SOCA_AUDIT_RETENTION_DAYS` | — | Days the audit log keeps an entry; older ones give way to a signed anchor. Unset: kept |
 | `SOCA_MODE` | `lab` | `production`: commands refuse to start until the deployment is fit for real data, and who decides is the operating-system account ([deployment.md](deployment.md#production-mode)) |
 | `SOCA_RESPONSE_TWO_PERSON_TARGETS` | `[]` | JSON list of crown jewels: any change on them needs two different approvers ([response.md](response.md)) |
 | `SOCA_RESPONSE_PROTECTED_TARGETS` | `[]` | JSON list of hosts, addresses or accounts no proposed step may act on, e.g. `["wazuh-manager", "host:jump-01"]` |

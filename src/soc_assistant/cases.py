@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import fcntl
 import json
 from collections.abc import Iterable, Sequence
 from datetime import UTC, datetime
@@ -109,8 +110,11 @@ class CaseStore:
 
     def save(self, case: Case) -> Case:
         self.path.parent.mkdir(parents=True, exist_ok=True)
-        with self.path.open("a", encoding="utf-8") as out:
-            out.write(case.model_dump_json() + "\n")
+        # The lock retention takes to rewrite the file: no case appended during it is lost.
+        with self.path.with_suffix(".lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            with self.path.open("a", encoding="utf-8") as out:
+                out.write(case.model_dump_json() + "\n")
         return case
 
     def close(

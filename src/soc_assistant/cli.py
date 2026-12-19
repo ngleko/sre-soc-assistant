@@ -22,7 +22,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
-from soc_assistant import __version__
+from soc_assistant import __version__, retention
 from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
@@ -60,6 +60,7 @@ from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, loa
 from soc_assistant.redteam import run as run_redteam
 from soc_assistant.report import REPORT_EVENT, write_report
 from soc_assistant.response import audit_log
+from soc_assistant.response.audit import PURGED
 from soc_assistant.response.executor import ExecutorError, executor_for
 from soc_assistant.response.measure import run_sessions, run_tool_injection
 from soc_assistant.response.session import ResponseSession, Review, record_triage
@@ -1096,10 +1097,17 @@ def case_close(
 def audit_verify() -> None:
     """Check that no audit entry was changed, removed or reordered."""
     settings = get_settings()
-    check = audit_log(settings).verify()
+    log = audit_log(settings)
+    check = log.verify()
     if check.ok:
         keyed = "HMAC" if settings.audit_key else "SHA-256, no SOCA_AUDIT_KEY"
         console.print(f"[green]ok[/]: {check.entries} entries, chain intact ({keyed})")
+        first = next(iter(log.entries()), None)
+        if first is not None and first.event == PURGED:
+            console.print(
+                f"the oldest {first.data.get('removed')} were removed by retention, through "
+                f"{str(first.data.get('through'))[:19]} (signed anchor)"
+            )
         console.print(f"head {check.head}", soft_wrap=True)
         return
     err.print(
@@ -1107,6 +1115,50 @@ def audit_verify() -> None:
         f"({check.entries} entries verified before it)"
     )
     raise typer.Exit(1)
+
+
+@app.command()
+def purge(
+    yes: Annotated[
+        bool, typer.Option("--yes", help="Delete. Without it, only say what would go.")
+    ] = False,
+) -> None:
+    """Delete what the retention periods no longer allow keeping (SOCA_RETENTION_DAYS,
+    SOCA_AUDIT_RETENTION_DAYS): run it daily."""
+    settings = get_settings()
+    if not (settings.retention_days or settings.audit_retention_days):
+        err.print(
+            Text("No retention period: set SOCA_RETENTION_DAYS (and SOCA_AUDIT_RETENTION_DAYS).")
+        )
+        raise typer.Exit(1)
+    log = audit_log(settings)
+    result = retention.purge(settings, log, datetime.now(UTC), delete=yes)
+    table = Table(title="Removed" if yes else "Would remove (dry run: --yes deletes)")
+    table.add_column("What")
+    table.add_column("Count", justify="right")
+    if result.cutoff:
+        table.add_row(
+            f"incidents idle since before {result.cutoff:%Y-%m-%d}", str(len(result.incidents))
+        )
+        for label, count in (
+            ("  cases", result.cases),
+            ("  reports", result.reports),
+            ("  response sessions", result.sessions),
+            ("  watch snapshots", result.snapshots),
+            ("  war-room thread mappings", result.threads),
+            ("evaluation files", result.evals),
+        ):
+            table.add_row(label, str(count))
+    if result.audit_cutoff:
+        table.add_row(
+            f"audit entries before {result.audit_cutoff:%Y-%m-%d}", str(result.audit_entries)
+        )
+    console.print(table)
+    if yes and not result.nothing:
+        console.print(
+            "Recorded in the audit log (counts only). Mattermost keeps its threads, Wazuh its "
+            "events: each has its own retention (docs/deployment.md)."
+        )
 
 
 @audit_app.command("head")

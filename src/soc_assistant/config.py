@@ -389,6 +389,19 @@ class Settings(BaseSettings):
         description="Key for the audit log's HMAC chain, kept outside the repository and the "
         "data directory: without it, a rewritten log cannot be made to verify.",
     )
+    retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        description="Days socassist keeps an incident after its last activity (case, report, "
+        "session, snapshot, thread mapping), then socassist purge deletes them. Required in "
+        "production: personal data needs a retention period.",
+    )
+    audit_retention_days: int | None = Field(
+        default=None,
+        ge=1,
+        description="Days the audit log keeps an entry; older ones give way to a signed anchor. "
+        "Unset: kept. Often longer than SOCA_RETENTION_DAYS: it is the evidence.",
+    )
     mode: Literal["lab", "production"] = Field(
         default="lab",
         description="production: commands refuse to start until the deployment is fit for real "
@@ -419,6 +432,11 @@ class Settings(BaseSettings):
                     "network and SOCA_LLM_PSEUDONYMISE is off: real accounts and addresses would "
                     "leave. Use a local model, or SOCA_LLM_PSEUDONYMISE=on"
                 )
+        if self.retention_days is None:
+            problems.append(
+                "SOCA_RETENTION_DAYS is not set: the data directory names people, it needs a "
+                "retention period (then run socassist purge daily: deploy/systemd)"
+            )
         if self.data_dir.exists() and self.data_dir.stat().st_mode & 0o007:
             problems.append(
                 f"{self.data_dir} is open to every user of the machine: chmod o-rwx (it holds "

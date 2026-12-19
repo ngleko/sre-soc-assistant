@@ -7,8 +7,9 @@ parts work is in [architecture.md](architecture.md); every setting is in the
 [user guide, section 4](user-guide.md#4-configuration-reference).
 
 > **Status.** socassist runs in a lab and on a real Internet-facing server's logs. Phase 8
-> (production hardening: retention and purge of the data directory, packaging) is not finished
-> ([roadmap](roadmap.md)); this guide says where a deployment must fill the gap itself.
+> (production hardening) is partly done: production mode and the retention of personal data
+> are; a container image and health checks are not ([roadmap](roadmap.md)). This guide says
+> where a deployment must fill the gap itself.
 
 ## 1. What you deploy
 
@@ -160,6 +161,7 @@ documents each one). The ones a company must decide:
 | `SOCA_CHAT_*` | war room: URL, bot token, action key, listen address, Mattermost's address |
 | `SOCA_NIS2_ENTITY` | whether your organisation is an essential or important entity under NIS2 |
 | `SOCA_LLM_PSEUDONYMISE` | keep `on` for any hosted model |
+| `SOCA_RETENTION_DAYS`, `SOCA_AUDIT_RETENTION_DAYS` | how long incidents, then audit entries, are kept: section 9, "Personal data" |
 | `SOCA_MODE` | `production` on real data: next section |
 
 ### Production mode
@@ -173,6 +175,7 @@ refuses to start (exit code 2, the reasons listed) until the deployment is fit f
 | `SOCA_WAZUH_INDEXER_USER` is not `admin` | a bug or a compromise of socassist must not be able to delete evidence |
 | the data directory is closed to other users (`o-rwx`) | it holds the audit log, cases and reports: personal data |
 | the model is local (loopback or private address), or `SOCA_LLM_PSEUDONYMISE=on` | real accounts and addresses must not reach a provider in clear |
+| `SOCA_RETENTION_DAYS` is set | the data names people: the GDPR wants a retention period |
 
 `socassist doctor`, `audit`, `incidents` and `version` still run, so that you can see what is
 wrong. Production also changes **who** the audit log names: the operating-system account, and
@@ -227,9 +230,10 @@ severity and a link, nothing from the logs.
 ## 8. Run it
 
 ```bash
-sudo cp /opt/socassist/deploy/systemd/socassist-{watch,chat}.service /etc/systemd/system/
+sudo cp /opt/socassist/deploy/systemd/socassist-{watch,chat,purge}.service \
+        /opt/socassist/deploy/systemd/socassist-purge.timer /etc/systemd/system/
 sudo systemctl daemon-reload
-sudo systemctl enable --now socassist-watch socassist-chat
+sudo systemctl enable --now socassist-watch socassist-chat socassist-purge.timer
 journalctl -u socassist-watch -f
 ```
 
@@ -237,7 +241,8 @@ The units ([deploy/systemd/](../deploy/systemd/)) run as `socassist`, with a rea
 the data directory as the only writable place, no capabilities and a system-call filter
 (`systemd-analyze security` rates them 1.6, "OK"). `watch` refuses to start if the knowledge
 base no longer matches its manifest; it stops cleanly on `systemctl stop` and resumes from its
-cursor. `chat serve` is stopped with SIGINT, so that it never cuts an audit write.
+cursor. `chat serve` is stopped with SIGINT, so that it never cuts an audit write. The timer runs
+`socassist purge --yes` once a day, without network access (section 9, "Personal data").
 
 ### Roll out in three stages
 
@@ -282,10 +287,28 @@ watch state, thread map) with your usual tooling, and `/etc/socassist` separatel
 secrets). The audit log is evidence: keep its copies read-only.
 
 **Personal data.** The data directory holds account names, addresses and analysts' decisions:
-it is personal data under the GDPR. socassist does not purge it yet (phase 8): define a retention
-period with your DPO, and delete or archive closed cases, reports and old audit segments by
-hand until it does. Evidence archives collected on hosts have their own rules
-([active-response.md](active-response.md)).
+it is personal data under the GDPR, to keep no longer than needed. Decide two periods with your
+DPO:
+
+* `SOCA_RETENTION_DAYS` (required in production): an incident whose last activity (an audit
+  entry, its case opened or closed, its snapshot) is older loses everything socassist keeps
+  about it, at once: case, report, response session, watch snapshot and tracking, thread map.
+  Evaluation outputs older than the period go too.
+* `SOCA_AUDIT_RETENTION_DAYS` (optional, often longer: it is the evidence of what was decided):
+  the oldest audit entries are replaced by one **anchor** that keeps the chain verifiable (the
+  next entry still follows it) and says how many were removed and until when, signed with
+  `SOCA_AUDIT_KEY`. Unset, the audit log is kept.
+
+```bash
+soca purge          # what would go, nothing deleted
+soca purge --yes    # what the daily timer runs; the audit log records the counts
+```
+
+Archive what you must keep longer (a case under legal hold) before the purge reaches it. Two
+stores are outside socassist and need their own setting: **Mattermost** keeps the threads (its
+data retention policy, or delete old threads), and **Wazuh** keeps the events (an index
+lifecycle policy on `wazuh-alerts-*` and `wazuh-archives-*`). Evidence archives collected on
+hosts have their own rules ([active-response.md](active-response.md)).
 
 ## 10. Security checklist
 
@@ -302,13 +325,16 @@ hand until it does. Evidence archives collected on hosts have their own rules
 - [ ] Hosted model only with pseudonymisation on and the DPO's agreement.
 - [ ] Honeytokens are planted and their alerts tested.
 - [ ] The executor stays dry-run until the shadow stage is reviewed.
-- [ ] A retention period for the data directory is defined and applied.
+- [ ] Retention periods are decided with the DPO (`SOCA_RETENTION_DAYS`, and
+      `SOCA_AUDIT_RETENTION_DAYS`), the purge timer is enabled, and Mattermost and Wazuh have
+      theirs.
 
 ## 11. Remove
 
 ```bash
-sudo systemctl disable --now socassist-watch socassist-chat
-sudo rm /etc/systemd/system/socassist-{watch,chat}.service && sudo systemctl daemon-reload
+sudo systemctl disable --now socassist-watch socassist-chat socassist-purge.timer
+sudo rm /etc/systemd/system/socassist-{watch,chat,purge}.service \
+        /etc/systemd/system/socassist-purge.timer && sudo systemctl daemon-reload
 ```
 
 Then archive the audit log and cases per your retention policy before deleting

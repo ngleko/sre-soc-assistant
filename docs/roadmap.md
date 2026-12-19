@@ -217,8 +217,9 @@ chain, false positives included.
   open to other users, or with real data going to a hosted model in clear; identities come from
   the war room's session or the operating-system account, never a declared name. The executor
   was already dry-run unless explicitly changed.
-- **Personal data**: retention and purge of `.data` (audit log, cases, reports, sessions) with
-  a configurable period, minimisation, an export for data-subject requests.
+- **Personal data** ✅: retention periods for incidents and for the audit log, `socassist purge`
+  and its daily timer, the audit chain cut behind a signed anchor
+  ([deployment.md](deployment.md#9-operate)); still to do: an export for data-subject requests.
 - **Injection screen** for other languages and obfuscations (leetspeak, French, Unicode tricks),
   re-measured with `make redteam` and `make eval-chat`.
 - **Packaging**: hardened systemd units for `watch` and `chat serve` ✅

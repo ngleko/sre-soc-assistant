@@ -395,6 +395,12 @@ class Watcher:
             self.window[event.id] = event
         self.window = {k: e for k, e in self.window.items() if e.time >= horizon}
 
+        if self.settings.retention_days:
+            # Retention: forget what it tracked about old incidents, never one still in the
+            # window (it would come back as new and be triaged again).
+            forget = min(now - timedelta(days=self.settings.retention_days), horizon)
+            self.state.tracked = {k: t for k, t in self.state.tracked.items() if t.end >= forget}
+
         detection = self.detect(sorted(self.window.values(), key=lambda e: (e.time, e.id)))
         changes = reconcile(self.state, detection, self.settings.watch_min_severity)
         self.state.cursor = now

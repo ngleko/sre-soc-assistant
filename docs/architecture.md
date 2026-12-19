@@ -249,6 +249,10 @@ service account, never committed:
 | `reports/` | post-incident reports | `report` |
 | `eval/` | evaluation results and the ATT&CK Navigator layer | `eval*`, `redteam` |
 
+None of it is kept forever: `socassist purge` (`retention.py`, daily) deletes everything about an
+incident idle for `SOCA_RETENTION_DAYS`, and cuts the oldest audit entries after
+`SOCA_AUDIT_RETENTION_DAYS` behind a signed anchor that keeps the chain verifiable.
+
 Configuration is environment variables (`SOCA_*`, or a `.env` file of mode 600), validated at
 start-up by `config.py`: a wrong value stops the service with a clear message instead of a
 surprise at 3 a.m. Secrets (`SOCA_*_KEY`, passwords) are `SecretStr` and never logged.

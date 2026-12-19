@@ -171,6 +171,10 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("Check the hash chain: any edited or removed entry is reported.", "socassist audit verify")
     ],
     "audit head": [("Print the last hash, to keep elsewhere.", "socassist audit head")],
+    "purge": [
+        ("What the retention periods would remove (nothing is deleted).", "socassist purge"),
+        ("Delete it, as the daily timer does.", "socassist purge \\-\\-yes"),
+    ],
     "respond run": [
         (
             "Start (or resume) the response to an incident, deciding at each checkpoint.",

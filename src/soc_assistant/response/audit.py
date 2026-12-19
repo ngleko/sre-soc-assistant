@@ -13,6 +13,15 @@ rewrite the whole file can rebuild every hash. Two answers, both outside the fil
 
 Strings are scanned for secrets before they are written: the log is evidence, and evidence gets
 copied into reports.
+
+Retention (``purge``): the log holds personal data, so it cannot be kept forever, and a chain
+cannot lose a line without breaking. The entries older than the retention period, always the
+oldest, are replaced by one **anchor** (``audit.purged``): it carries the seq and hash of the last
+entry removed, so the next entry still follows it, how many were removed and until when, and a
+proof (the digest, HMAC with the key, of all that). ``verify`` starts from the anchor and checks
+the proof: without the key, someone who can rewrite the file could also cut it and forge an
+anchor, as they could rewrite it; with the key, they cannot. Hashes recorded elsewhere
+(``audit head``) are of the newest entries, which a purge keeps.
 """
 
 from __future__ import annotations
@@ -32,6 +41,7 @@ from pydantic import BaseModel, ConfigDict
 from soc_assistant.triage.guardrails import redact
 
 GENESIS = "0" * 64
+PURGED = "audit.purged"  # the anchor's event, and its ``prev``
 
 
 class AuditEntry(BaseModel):
@@ -123,6 +133,46 @@ class AuditLog:
             f.write(entry.model_dump_json() + "\n")
         return entry
 
+    def _proof(self, anchor: AuditEntry) -> str:
+        data = {k: v for k, v in anchor.data.items() if k != "proof"}
+        return self._digest(
+            {"seq": anchor.seq, "time": anchor.time, "hash": anchor.hash, "data": data}
+        )
+
+    def purge(self, before: datetime) -> int:
+        """Removes the entries written before ``before`` (the oldest ones), behind an anchor.
+        Returns how many were removed."""
+        with self._locked():
+            entries = self.entries()
+            anchor = entries[0] if entries and entries[0].event == PURGED else None
+            real = entries[1:] if anchor else entries
+            cut = 0
+            while cut < len(real) and datetime.fromisoformat(real[cut].time) < before:
+                cut += 1
+            if cut == 0:
+                return 0
+            last = real[cut - 1]
+            data: dict[str, Any] = {
+                "removed": cut + (int(anchor.data.get("removed", 0)) if anchor else 0),
+                "through": last.time,
+            }
+            draft = AuditEntry(
+                seq=last.seq,
+                time=datetime.now(UTC).isoformat(timespec="milliseconds"),
+                actor="assistant",
+                event=PURGED,
+                incident_id=None,
+                data=data,
+                prev=PURGED,
+                hash=last.hash,  # the next entry's prev: the chain goes on from here
+            )
+            kept = [draft.model_copy(update={"data": data | {"proof": self._proof(draft)}})]
+            kept += real[cut:]
+            tmp = self.path.with_suffix(".tmp")
+            tmp.write_text("".join(e.model_dump_json() + "\n" for e in kept), encoding="utf-8")
+            tmp.replace(self.path)
+            return cut
+
     def verify(self) -> AuditCheck:
         if not self.path.exists():
             return AuditCheck(ok=True, entries=0, head=GENESIS)
@@ -137,6 +187,20 @@ class AuditLog:
                 return AuditCheck(
                     ok=False, entries=seq, head=prev, problem="not a valid entry", line=number
                 )
+            if entry.event == PURGED and entry.prev == PURGED:
+                if seq or not hmac.compare_digest(
+                    str(entry.data.get("proof", "")), self._proof(entry)
+                ):
+                    return AuditCheck(
+                        ok=False,
+                        entries=seq,
+                        head=prev,
+                        problem="a purge anchor that is not the first entry, or forged "
+                        "(or the wrong SOCA_AUDIT_KEY)",
+                        line=number,
+                    )
+                prev, seq = entry.hash, entry.seq
+                continue
             body = entry.model_dump(exclude={"hash"})
             problem = None
             if entry.prev != prev:
