@@ -82,9 +82,14 @@ address are refused, but the port should not be reachable in the first place.
    positive, and no organisation-context entry can ever hide them.
 5. **For the executor only** (later, section 8): the `soc-response` active-response script on
    the agents it may act on ([active-response.md](active-response.md)), and an API account
-   scoped to exactly those agents: `lab/scripts/create-api-user.sh 003 007 …`. Leave out the
-   SIEM, the VPN and jump hosts, the analysts' machines: the executor cannot reach an agent
-   outside its scope, whatever is approved.
+   scoped to exactly those agents. With Ansible, the scope is the inventory
+   (`socassist_executor_scope: true` on each such agent, [deploy/ansible](../deploy/ansible/README.md#4-install-socassist)),
+   applied with the administrator's credential from the vault; by hand, in a lab,
+   `lab/scripts/create-api-user.sh 003 007 …` on the manager. Never type the Wazuh
+   administrator's password on socassist's server: it reads attacker-controlled data. Leave out
+   the SIEM, the VPN and jump hosts, the analysts' machines: the executor cannot reach an agent
+   outside its scope, whatever is approved. `soca agents list` shows the scope as the API gives
+   it to socassist, and whether each host accepts active response.
 
 ## 5. Prepare the model server
 

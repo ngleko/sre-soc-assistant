@@ -59,6 +59,7 @@ from soc_assistant.pipeline import Detection, detect
 from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
 from soc_assistant.redteam import run as run_redteam
 from soc_assistant.report import REPORT_EVENT, write_report
+from soc_assistant.response import agents as scope_agents
 from soc_assistant.response import audit_log
 from soc_assistant.response.audit import PURGED
 from soc_assistant.response.executor import ExecutorError, executor_for
@@ -84,6 +85,10 @@ respond_app = typer.Typer(
     help="Respond to an incident: approve, reject, modify or question each proposed action."
 )
 app.add_typer(respond_app, name="respond")
+agents_app = typer.Typer(
+    help="The agents socassist may act on, and whether each one consents (read-only)."
+)
+app.add_typer(agents_app, name="agents")
 console = Console()
 err = Console(stderr=True)  # warnings and progress: stdout stays clean for --json
 
@@ -1026,6 +1031,72 @@ def _score_row(s: IncidentScore) -> list[str | Text]:
 
 
 # ---------------------------------------------------------------------- case memory
+@agents_app.command("list")
+def agents_list(
+    as_json: Annotated[bool, typer.Option("--json", help="JSON on stdout, for scripts.")] = False,
+) -> None:
+    """Agents in socassist's Wazuh API scope, with the state of each lock.
+
+    Read-only, with socassist's own API account. The scope itself is changed as code (the
+    Ansible inventory, socassist_executor_scope), never from here: socassist's server never
+    holds the Wazuh administrator's credential.
+    """
+    settings = get_settings()
+    executor_on = settings.response_executor == "wazuh"
+    try:
+        agents = scope_agents.scope(settings)
+    except scope_agents.ScopeError as exc:
+        if as_json:
+            console.print_json(
+                json.dumps(
+                    {"executor": settings.response_executor, "agents": [], "error": str(exc)}
+                )
+            )
+        else:
+            err.print(Text(str(exc), style="yellow"))
+        raise typer.Exit(1) from exc
+    if as_json:
+        console.print_json(
+            json.dumps(
+                {"executor": settings.response_executor, "agents": [a.as_dict() for a in agents]}
+            )
+        )
+        return
+    table = Table(title="Agents socassist may act on (its API scope)")
+    for column in ("Id", "Agent", "Status", "Groups", "OS", "Host accepts", "Policy", "Can act"):
+        table.add_column(column, no_wrap=column in ("Id", "Status", "Host accepts", "Can act"))
+    for agent in agents:
+        accepts = {
+            True: Text("yes", style="green"),
+            False: Text("no", style="yellow"),
+            None: Text("unknown", style="dim"),
+        }[agent.host_accepts]
+        policy = (
+            "protected"
+            if agent.protected
+            else "two approvers"
+            if agent.two_person
+            else "one approver"
+        )
+        can = agent.can_act and executor_on
+        table.add_row(
+            agent.id,
+            Text(agent.name),
+            agent.status,
+            Text(", ".join(agent.groups)),
+            Text(agent.os),
+            accepts,
+            policy,
+            Text("yes", style="red bold") if can else Text("no", style="green"),
+        )
+    console.print(table)
+    console.print(
+        f"{len(agents)} agent(s) in scope; executor: {settings.response_executor}"
+        + ("" if executor_on else " (approved actions are only simulated)")
+        + ". An action also needs a human approval in the war room."
+    )
+
+
 @case_app.command("list")
 def case_list() -> None:
     """List the cases: shipped with the knowledge base, and saved by `socassist triage`."""

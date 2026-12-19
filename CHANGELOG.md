@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `socassist agents list` (and `--json`): the agents socassist may act on, read with its own
+  API account, with what each one's running agent says about active response, its approval
+  policy (protected, two approvers) and whether an approved action could run; read-only, the
+  scope itself being changed as code.
 - The executor's scope as code: `socassist_executor_scope: true` on an agent of the inventory
   gives socassist's Wazuh API account (`soc-assistant`) the right to read it and run active
   responses on it, nothing else; applied on the Wazuh node with the vault's administrator

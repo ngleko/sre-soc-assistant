@@ -8,6 +8,31 @@ socassist reads Wazuh alerts, groups them into incidents with deterministic rule
 .PP
 Each command below lists its options: a value in italics after an option is what it takes (TEXT, PATH, N, or one of the values shown), and Default says what is used when the option is left out. Arguments in capitals go without a dash, in the order shown. socassist COMMAND \-\-help prints the same for one command.
 .SH COMMANDS
+.SS agents list
+\fBsocassist agents list\fR [OPTIONS]
+.PP
+Agents in socassist's Wazuh API scope, with the state of each lock.
+.RS
+.TP
+\fB\-\-json\fR
+JSON on stdout, for scripts.
+.RE
+.PP
+\fIExamples\fR
+.PP
+What socassist may act on: each agent of its scope, whether the host accepts active response, and its approval policy.
+.RS
+.EX
+socassist agents list
+.EE
+.RE
+.PP
+The same for a script or a monitoring check.
+.RS
+.EX
+socassist agents list --json
+.EE
+.RE
 .SS audit head
 \fBsocassist audit head\fR [OPTIONS]
 .PP

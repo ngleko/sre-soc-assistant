@@ -433,6 +433,21 @@ it, even after a restart. `respond answer` gives one answer without a prompt: th
 approver of a `two_person` action uses it with their own `--by`. Pass the same window (`-f`, or
 `--since/--until`) as when the response began. Every answer is in `socassist audit show`.
 
+### What socassist may act on
+
+```bash
+socassist agents list            # or --json
+```
+
+The agents in socassist's scope, read with its own Wazuh API account (which sees nothing else),
+and for each one whether the host accepts active response, as its running agent reports it, and
+its approval policy: one approver, two, or protected. "Can act" says whether an approved action
+could run there: the host accepts, the agent is connected, it is not protected, and the
+executor is on (`SOCA_RESPONSE_EXECUTOR=wazuh`; otherwise every action is only simulated). The
+command only reads: the scope is changed as code, by whoever holds the Wazuh administrator's
+credential ([deploy/ansible](../deploy/ansible/README.md#4-install-socassist)), never from
+socassist's server.
+
 ### The post-incident report
 
 ```bash

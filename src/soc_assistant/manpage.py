@@ -170,6 +170,14 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
     "audit verify": [
         ("Check the hash chain: any edited or removed entry is reported.", "socassist audit verify")
     ],
+    "agents list": [
+        (
+            "What socassist may act on: each agent of its scope, whether the host accepts "
+            "active response, and its approval policy.",
+            "socassist agents list",
+        ),
+        ("The same for a script or a monitoring check.", "socassist agents list --json"),
+    ],
     "audit head": [("Print the last hash, to keep elsewhere.", "socassist audit head")],
     "health": [
         (
