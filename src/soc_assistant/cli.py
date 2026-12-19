@@ -125,7 +125,7 @@ def _main(
     Settings come from the .env of SOCA_HOME (or of the current folder) and SOCA_* variables.
     """
     settings = get_settings()
-    configure_logging(settings.log_level)
+    configure_logging(settings.log_level, settings.log_format)
     gated = settings.mode == "production" and ctx.invoked_subcommand not in _READ_ONLY
     if gated and (problems := settings.production_problems()):
         err.print(Text("Production mode: not fit for real data yet.", style="red bold"))
@@ -1605,7 +1605,9 @@ def chat_serve(
                 try:
                     room.tick()
                 except Exception:  # a failed round must not stop the reminders
-                    logging.getLogger(__name__).exception("regulatory clock round failed")
+                    logging.getLogger(__name__).exception(
+                        "regulatory clock round failed", extra={"event": "chat.clocks"}
+                    )
                     problems.append("a regulatory clock round failed: see the service's journal")
                 if not listener.connected:
                     problems.append("Mattermost's event stream is down: questions are not heard")
@@ -1623,6 +1625,7 @@ def chat_serve(
                 host=settings.chat_listen,
                 port=settings.chat_port,
                 log_level="warning",
+                log_config=None,  # uvicorn's lines go through our handler: one format
             )
         finally:
             listener.stop.set()
@@ -1901,9 +1904,10 @@ def watch(
                     f" · triaged {report.triaged} · queued {report.queued}"
                     f" · digests {report.digests}"
                 )
-                err.print(Text(f"{datetime.now(UTC):%H:%M:%S} {line}"))
+                counts = report.model_dump(exclude={"errors"})
+                log.info(line, extra={"event": "watch.cycle", **counts})
                 for problem in report.errors:
-                    err.print(Text(f"  {problem}", style="yellow"))
+                    log.warning(problem, extra={"event": "watch.problem"})
                 busy = report.new + report.grown + report.merged + report.triaged + report.digests
                 if not dry_run and (busy or report.errors):
                     audit_log(settings).append(
@@ -1912,12 +1916,21 @@ def watch(
             except IngestError as exc:
                 failing += 1
                 delay = min(settings.watch_interval_s * 2**failing, 600)
-                err.print(Text(f"Indexer unreachable ({exc}); retry in {delay:.0f} s", "yellow"))
+                log.warning(
+                    "indexer unreachable (%s); retry in %.0f s",
+                    exc,
+                    delay,
+                    extra={"event": "watch.indexer", "retry_s": delay},
+                )
                 problems = [f"indexer unreachable: {exc}"]
             except Exception:  # unattended: a bug in one cycle must not stop the watch
                 failing += 1
                 delay = min(settings.watch_interval_s * 2**failing, 600)
-                log.exception("watch cycle failed; retry in %.0f s", delay)
+                log.exception(
+                    "watch cycle failed; retry in %.0f s",
+                    delay,
+                    extra={"event": "watch.failed", "retry_s": delay},
+                )
                 problems = ["a watch cycle failed: see the service's journal"]
             if heart:
                 heart.beat(delay, problems)

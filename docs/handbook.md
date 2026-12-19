@@ -391,7 +391,9 @@ retries.
 `chat serve` each write a **heartbeat** at every round: when, when the next one is due, what is
 failing. `socassist health` reads them and answers in the format the company's monitoring
 already speaks (Nagios: `OK`, `WARNING`, `CRITICAL`, exit codes 0 to 3). A silence of three
-rounds is itself an alarm: a hung service no longer beats.
+rounds is itself an alarm: a hung service no longer beats. Its logs, one JSON object per line
+in production (`SOCA_LOG_FORMAT=json`), go to the company's SIEM like any other system's: the
+assistant is watched by the tool it helps.
 
 ## 15. Running it on real data: production mode
 

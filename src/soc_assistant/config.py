@@ -474,6 +474,10 @@ class Settings(BaseSettings):
 
     # --- Logging --------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+    log_format: Literal["text", "json"] = Field(
+        default="text",
+        description="text for a terminal; json, one object per line, for the journal and a SIEM.",
+    )
 
 
 def _local(host: str) -> bool:

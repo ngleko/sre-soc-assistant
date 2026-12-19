@@ -12,6 +12,8 @@ Group=socassist
 WorkingDirectory=/opt/socassist
 Environment=SOCA_HOME=/opt/socassist
 Environment=SOCA_DATA_DIR=/var/lib/socassist
+# One JSON object per line in the journal, for the log pipeline (docs/deployment.md, section 9).
+Environment=SOCA_LOG_FORMAT=json
 # Settings and secrets: /opt/socassist/.env, a link to /etc/socassist/socassist.env (mode 640,
 # root:socassist), read by socassist itself: the services and the analysts' CLI (`soca`, see
 # docs/deployment.md) then use exactly the same settings, from one file.

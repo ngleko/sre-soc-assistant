@@ -243,7 +243,7 @@ sudo cp /opt/socassist/deploy/systemd/socassist-{watch,chat,purge}.service \
         /opt/socassist/deploy/systemd/socassist-purge.timer /etc/systemd/system/
 sudo systemctl daemon-reload
 sudo systemctl enable --now socassist-watch socassist-chat socassist-purge.timer
-journalctl -u socassist-watch -f
+journalctl -u socassist-watch -f -o cat | jq .     # JSON lines: see "Logs", section 9
 ```
 
 The units ([deploy/systemd/](../deploy/systemd/)) run as `socassist`, with a read-only system,
@@ -309,6 +309,22 @@ health -s watch -s chat` (with `Defaults env_keep += "SOCA_HOME"`, or `SOCA_HOME
 service's environment file). It works in production mode on a deployment that is not yet fit,
 like `doctor`. The callback server also answers `GET /healthz` with `{"status": "ok"}`, for a
 load balancer or a container runtime: alive, nothing more.
+
+**Logs.** The units set `SOCA_LOG_FORMAT=json`: every line in the journal is one JSON object,
+
+```json
+{"time": "2026-12-19T04:38:31.993+00:00", "level": "warning", "logger": "soc_assistant.watch",
+ "message": "indexer unreachable (… Connection refused); retry in 120 s",
+ "event": "watch.indexer", "retry_s": 120.0}
+```
+
+with an `event` name to filter on (`watch.cycle` with its counts `read`, `new`, `triaged`,
+`queued`…, `watch.problem`, `watch.indexer`, `watch.failed`, `chat.clocks`) and `exception`
+with the traceback. Ship the journal with your usual collector (the Wazuh agent, Filebeat,
+Fluent Bit, Vector…) into the SIEM: socassist's own failures then raise alerts there like any
+other system's, and a JSON decoder needs no custom parsing. A line break inside a message is
+escaped, so a value an attacker chose cannot forge a log line. The logs carry counts, ids and
+errors, not log content; the decisions are in the audit log, not here.
 
 **When the model server is down**, detection and correlation continue: `watch` keeps the
 incidents in its queue and triages them when the model answers again. A server that disappears

@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Structured logs: `SOCA_LOG_FORMAT=json` writes one JSON object per line (time, level, logger,
+  message, an `event` name and its fields, the traceback), with line breaks escaped so a value
+  an attacker chose cannot forge a line; the systemd units set it. The watch's cycle lines and
+  uvicorn's go through the same handler.
 - Health checks: `watch` and `chat serve` write a heartbeat at every round, and
   `socassist health` judges them (ok, degraded, stale, stopped, missing) with the Nagios exit
   codes that Nagios, Icinga, Zabbix, Centreon and Checkmk run, or `--json`; it runs on a
