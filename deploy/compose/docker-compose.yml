@@ -1,0 +1,63 @@
+# socassist in containers: the three services of deploy/systemd, from one image.
+# docs/deployment.md, "Containers". Adapt the settings file path and the war-room network, then:
+#   docker compose -f deploy/compose/docker-compose.yml up -d
+#
+# Every service: read-only root, no capabilities, no privilege escalation, the unprivileged
+# account of the image, one shared data volume (mode 700) and the same settings file.
+
+x-socassist: &socassist
+  image: ${SOCASSIST_IMAGE:-socassist:latest}
+  build:
+    context: ../..
+  env_file:
+    # Mode 640 root:<the group of uid 10001> or 600: it holds secrets (section 7 of the guide).
+    - ${SOCASSIST_ENV_FILE:-/etc/socassist/socassist.env}
+  volumes:
+    - socassist-data:/var/lib/socassist
+    # Your reviewed and sealed runbooks, over the image's (kb seal: docs/deployment.md):
+    # - /etc/socassist/knowledge:/opt/socassist/knowledge:ro
+    # The certificates, if chat serve speaks HTTPS itself:
+    # - /etc/socassist/tls:/etc/socassist/tls:ro
+  read_only: true
+  tmpfs:
+    - /tmp:size=64m,mode=1777
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  restart: unless-stopped
+  stop_grace_period: 60s  # an action being confirmed by a Wazuh agent ends cleanly
+  logging:
+    driver: json-file
+    options: {max-size: "20m", max-file: "5"}
+
+services:
+  watch:
+    <<: *socassist
+    command: ["watch"]
+    environment:
+      SOCA_SERVICE: watch
+    networks: [default, war-room]  # it opens the incidents' threads in Mattermost
+
+  chat:
+    <<: *socassist
+    command: ["chat", "serve"]
+    environment:
+      SOCA_SERVICE: chat
+      SOCA_CHAT_LISTEN: 0.0.0.0  # inside the container; who may call is SOCA_CHAT_MATTERMOST_ADDRESS
+    # Mattermost must reach this service, and the address it calls from must be its own (not a
+    # proxy's): join Mattermost's network rather than publishing the port.
+    networks: [default, war-room]
+
+  purge:
+    <<: *socassist
+    # Daily retention (the systemd timer's job): delete what SOCA_RETENTION_DAYS has expired.
+    entrypoint: ["/bin/sh", "-c", "while :; do socassist purge --yes; sleep 86400; done"]
+    healthcheck:
+      disable: true
+
+volumes:
+  socassist-data:
+
+networks:
+  war-room:
+    external: true
+    name: ${SOCASSIST_WAR_ROOM_NETWORK:-mattermost}

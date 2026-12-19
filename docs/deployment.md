@@ -7,9 +7,10 @@ parts work is in [architecture.md](architecture.md); every setting is in the
 [user guide, section 4](user-guide.md#4-configuration-reference).
 
 > **Status.** socassist runs in a lab and on a real Internet-facing server's logs. Phase 8
-> (production hardening) is partly done: production mode and the retention of personal data
-> are; a container image and health checks are not ([roadmap](roadmap.md)). This guide says
-> where a deployment must fill the gap itself.
+> (production hardening) has given it a production mode, the retention of personal data and
+> access requests, health checks, JSON logs, TLS on every link and a container image; what is
+> left (the workstation agent, a published release) is in the [roadmap](roadmap.md). This guide
+> says where a deployment must fill a gap itself.
 
 ## 1. What you deploy
 
@@ -289,6 +290,50 @@ the data directory as the only writable place, no capabilities and a system-call
 base no longer matches its manifest; it stops cleanly on `systemctl stop` and resumes from its
 cursor. `chat serve` is stopped with SIGINT, so that it never cuts an audit write. The timer runs
 `socassist purge --yes` once a day, without network access (section 9, "Personal data").
+
+### Or in containers
+
+The same three services, from one image, for a host that runs containers rather than systemd
+units ([Dockerfile](../Dockerfile), [deploy/compose/](../deploy/compose/docker-compose.yml)):
+
+```bash
+git checkout <release tag> && make image             # docker build -t socassist:latest .
+sudo docker compose -f deploy/compose/docker-compose.yml up -d
+sudo docker compose -f deploy/compose/docker-compose.yml ps     # "healthy" after a minute or two
+```
+
+| The image | |
+|---|---|
+| base | `python:3.12-slim-bookworm` and `uv`, pinned by digest; Dependabot proposes the updates |
+| contents | the locked dependencies, the code, the runbooks with their seal: no settings, no data, no tests |
+| account | `socassist`, uid 10001, unprivileged; the data volume `/var/lib/socassist` is mode 700 |
+| defaults | `SOCA_MODE=production`: with no settings it refuses real data and lists what is missing; `SOCA_LOG_FORMAT=json` |
+| health | `HEALTHCHECK` runs `socassist health -s $SOCA_SERVICE`: a service that stopped beating is unhealthy; a degraded one (the indexer down) stays healthy, since a restart would not fix it, and your monitoring sees it through `health` |
+
+The compose file runs `watch`, `chat serve` and a daily `purge` with a read-only root, no
+capabilities, `no-new-privileges`, one shared data volume and one settings file
+(`SOCASSIST_ENV_FILE`, default `/etc/socassist/socassist.env`, the same as section 7). Three
+points differ from systemd:
+
+* **The settings file** is read by Docker and passed as environment: keep it mode 600 or 640
+  root-owned; anyone allowed to run `docker` can read it anyway (`docker inspect`), so `docker`
+  access is administrator access.
+* **Mattermost's address.** `chat serve` checks where each call comes from. Join Mattermost's
+  network (`SOCASSIST_WAR_ROOM_NETWORK`, default `mattermost`) rather than publishing the port:
+  through a published port, Docker's proxy can make every call come from its own gateway. Set
+  `SOCA_CHAT_MATTERMOST_ADDRESS` to Mattermost's address on that network (fix it in Mattermost's
+  compose file, as the lab does) and `SOCA_CHAT_CALLBACK_URL` to this service's name there.
+* **The runbooks** in the image are the project's. Seal your reviewed copy, then mount it
+  read-only over `/opt/socassist/knowledge` (the commented line of the compose file):
+
+  ```bash
+  sudo docker run --rm -v /etc/socassist/knowledge:/opt/socassist/knowledge socassist kb seal
+  # pin the digest it prints as SOCA_KB_MANIFEST_SHA256 in the settings file
+  ```
+
+Run the CLI the same way: `sudo docker compose -f deploy/compose/docker-compose.yml exec chat
+socassist doctor` (or `audit verify`, `subject export …`). In production its identity is the
+container's account: decide in the war room, where Mattermost names who decides.
 
 ### Roll out in three stages
 

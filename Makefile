@@ -5,7 +5,7 @@ CA_PATH = wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem
 API_CERT = docker exec soc-wazuh-wazuh.manager-1 cat /var/ossec/api/configuration/ssl/server.crt
 NEED_SSH = @test -n "$(VM_SSH)" || { echo "Set SOCA_VM_SSH=user@host (in .env or the environment)"; exit 1; }
 
-.PHONY: help install install-cli uninstall-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert wazuh-reader chat-up chat-down doctor lab-sync kb eval eval-response eval-chat eval-purple eval-purple-record eval-purple-check redteam
+.PHONY: help install install-cli uninstall-cli man demo lint test test-live check tunnel tunnel-wazuh wazuh-ca wazuh-api-cert wazuh-reader chat-up chat-down image doctor lab-sync kb eval eval-response eval-chat eval-purple eval-purple-record eval-purple-check redteam
 
 help:  ## List the targets (the default)
 	@grep -E '^[a-z][a-z0-9-]*:[^#]*## ' $(MAKEFILE_LIST) | sed -E 's/:[^#]*## /\t/' | expand -t 18
@@ -60,6 +60,9 @@ uninstall-cli:  ## Remove what install-cli added (.env and .data are kept)
 man:  ## Regenerate man/man1/socassist.1 from the CLI and install it (man socassist)
 	uv run python -m soc_assistant.manpage > man/man1/socassist.1
 	install -Dm644 man/man1/socassist.1 $(HOME)/.local/share/man/man1/socassist.1
+
+image:  ## Build the container image socassist:latest (deploy/compose/ runs it)
+	docker build -t socassist:latest .
 
 chat-up:  ## Start the Mattermost war room on this machine (127.0.0.1:8065), create team, channels, bot
 	lab/mattermost/bootstrap.sh

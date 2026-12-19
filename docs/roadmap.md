@@ -230,7 +230,8 @@ chain, false positives included.
   (heartbeats, `socassist health` with Nagios exit codes, `GET /healthz`); structured logs ✅
   (`SOCA_LOG_FORMAT=json`, set by the units); TLS between the war room and the callback server ✅
   (`SOCA_CHAT_TLS_CERT`/`KEY`, TLS 1.2+, required in production with every other link);
-  still to do: a container image.
+  container image ✅ ([Dockerfile](../Dockerfile), [deploy/compose/](../deploy/compose/),
+  built and checked in CI).
 - **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
   agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows
   and macOS agents, directory accounts, proxy and DNS blocks.
