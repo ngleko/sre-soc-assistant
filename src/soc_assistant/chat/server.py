@@ -37,13 +37,21 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from soc_assistant.chat.actions import Signer, action_props, action_text, decided_text, version
+from soc_assistant.chat.actions import (
+    Signer,
+    action_props,
+    action_text,
+    decided_text,
+    report_props,
+    version,
+)
 from soc_assistant.chat.cards import indicators, reply_text, safe
 from soc_assistant.chat.clocks import clocks_props, clocks_text, reminder_text
 from soc_assistant.chat.clocks import version as clock_version
 from soc_assistant.chat.mattermost import ChatError, Mattermost
 from soc_assistant.chat.threads import NOISE_PREFIX, Threads
 from soc_assistant.config import Settings
+from soc_assistant.report import REPORT_EVENT, Written, report_post, write_report
 from soc_assistant.response.audit import AuditEntry
 from soc_assistant.response.compliance import EVENT, REMINDER, obligations, reminders_due
 from soc_assistant.response.session import ResponseSession, Review
@@ -116,7 +124,8 @@ def post_next(
     channel = chat.channel_id()
     pending = session.pending()
     if pending is None:
-        chat.post(channel, results_text(session), root_id=root)
+        props = report_props(session.incident.id, signer, settings.chat_callback_url)
+        chat.post(channel, results_text(session), root_id=root, props=props)
         return
     chat.post(
         channel,
@@ -429,11 +438,38 @@ class WarRoom:
         try:
             if context.get("type") == "compliance":
                 return self._compliance(context, user)
+            if context.get("type") == "report":
+                return self._report(incident_id, user)
             return self._decide(payload, context, user)
         except Busy:
             return 200, {"ephemeral_text": _busy(incident_id)}
         except UnknownIncident:
             return 200, {"ephemeral_text": _unknown(incident_id)}
+
+    def _report(self, incident_id: str, user: str) -> tuple[int, dict[str, Any]]:
+        """Anyone in the war room may ask: the report only says what the thread already shows."""
+        lock = self._hold(incident_id, LOCK_WAIT_S)
+        try:
+            with self._opened(incident_id):
+                pass  # an incident this server does not read is said at once
+        except BaseException:
+            lock.release()
+            raise
+
+        def work(session: ResponseSession) -> None:
+            written = write_report(session.incident, session.audit, self.settings, self.clock())
+            root = self.threads.get(incident_id)
+            if root is not None:
+                post_report(self.chat, root, incident_id, written, user)
+            session.audit.append(
+                user, REPORT_EVENT, incident_id, report_entry(written, posted=root is not None)
+            )
+
+        self._later(incident_id, lock, f"The report asked by {user}", work)
+        return 200, {
+            "ephemeral_text": "Writing the report from the audit log: it is attached below in "
+            "a few seconds."
+        }
 
     def _decide(
         self, payload: Mapping[str, Any], context: Mapping[str, Any], user: str
@@ -567,6 +603,29 @@ class WarRoom:
         finally:
             if not handed_over:
                 lock.release()
+
+
+def post_report(
+    chat: Mattermost, root: str, incident_id: str, written: Written, by: str | None = None
+) -> None:
+    """The report as a file in the incident's thread."""
+    channel = chat.channel_id()
+    file_id = chat.upload(channel, f"{incident_id}-report.md", written.text.encode())
+    chat.post(
+        channel, report_post(incident_id, written.sha256, by), root_id=root, file_ids=[file_id]
+    )
+
+
+def report_entry(written: Written, posted: bool) -> dict[str, Any]:
+    """What the audit log keeps of a report: its digest, where it is, whether the chain held."""
+    entry: dict[str, Any] = {
+        "sha256": written.sha256,
+        "path": str(written.path),
+        "chain_ok": written.check.ok,
+    }
+    if posted:
+        entry["posted"] = True
+    return entry
 
 
 def _action(session: ResponseSession, step: int) -> dict[str, Any]:

@@ -38,6 +38,7 @@ class FakeChat:
         self.posts: list[dict[str, Any]] = []
         self.updates: list[tuple[str, str]] = []
         self.update_props: list[Any] = []
+        self.files: dict[str, bytes] = {}
         self.dialogs: list[dict[str, Any]] = []
 
     def username(self, user_id: str) -> str:
@@ -50,10 +51,21 @@ class FakeChat:
         return set(self.leads)
 
     def post(
-        self, channel_id: str, message: str, root_id: str | None = None, props: Any = None
+        self,
+        channel_id: str,
+        message: str,
+        root_id: str | None = None,
+        props: Any = None,
+        file_ids: list[str] | None = None,
     ) -> dict[str, Any]:
-        self.posts.append({"message": message, "root_id": root_id, "props": props or {}})
+        self.posts.append(
+            {"message": message, "root_id": root_id, "props": props or {}, "files": file_ids or []}
+        )
         return {"id": f"P{len(self.posts)}"}
+
+    def upload(self, channel_id: str, name: str, content: bytes) -> str:
+        self.files[name] = content
+        return f"F-{name}"
 
     def update(self, post_id: str, message: str, props: Any = None) -> None:
         self.updates.append((post_id, message))
@@ -235,6 +247,39 @@ def test_a_failure_in_the_background_is_said_in_the_thread(
     monkeypatch.undo()
     assert room.pending()["kind"] == "block_ip"  # type: ignore[index]  # nothing recorded
     assert room.room._lock(room.incident.id).acquire(blocking=False)  # and the lock is free
+
+
+def test_the_report_from_the_war_room(tmp_path: Path) -> None:
+    """Once nothing waits, the results carry a button that attaches the report to the thread."""
+    room = Room(tmp_path)
+    while room.pending() is not None:
+        room.click("reject", user="u-bob")
+    results = room.chat.posts[-1]
+    assert results["message"].startswith("**Response to")
+    (button,) = results["props"]["attachments"][0]["actions"]
+    assert button["name"] == "Post-incident report"
+    body = {"user_id": "u-alice", "context": button["integration"]["context"], "post_id": "R"}
+    answer = room.client.post("/actions", json=body).json()
+    assert answer["ephemeral_text"].startswith("Writing the report from the audit log")
+    posted = room.chat.posts[-1]
+    name = f"{room.incident.id}-report.md"
+    assert posted["files"] == [f"F-{name}"]
+    assert posted["root_id"] == "ROOT"
+    expected = (
+        f"📄 Post-incident report for {room.incident.id}, built from the audit log, asked by alice"
+    )
+    assert posted["message"].startswith(expected)
+    report = room.chat.files[name].decode()
+    assert report.startswith(f"# Post-incident report · {room.incident.id}")
+    (entry,) = [e for e in room.audit.entries() if e.event == "report"]
+    assert entry.actor == "alice"
+    assert entry.data["posted"] is True
+    assert entry.data["chain_ok"] is True
+    assert (room.settings.data_dir / "reports" / name.replace("-report", "")).exists()
+    # A report button cannot be turned into another decision.
+    forged = dict(button["integration"]["context"]) | {"decision": "approve"}
+    body = {"user_id": "u-alice", "context": forged, "post_id": "R"}
+    assert "not signed" in room.client.post("/actions", json=body).json()["ephemeral_text"]
 
 
 def test_calls_not_from_mattermost_are_refused(tmp_path: Path) -> None:

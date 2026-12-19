@@ -7,6 +7,9 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A **Post-incident report** button under a response's results in the war room: it writes the
+  report from the audit log, as `socassist report --post` does, and attaches it to the thread,
+  naming who asked; click again for an updated version.
 - Documentation for learning, deploying and running the product: a handbook that teaches every
   part from SOC basics to a first hour on the code (`docs/handbook.md`); a deployment and
   operations guide for a company (sizing, network flows, Wazuh preparation, service account,

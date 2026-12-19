@@ -16,13 +16,15 @@ from __future__ import annotations
 import hashlib
 from collections import Counter
 from collections.abc import Sequence
+from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Any
 
 from soc_assistant.chat.cards import indicators, safe
 from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident
-from soc_assistant.response.audit import AuditCheck, AuditEntry
+from soc_assistant.response.audit import AuditCheck, AuditEntry, AuditLog
 from soc_assistant.response.compliance import TITLE, obligations, rulings_text
 
 CONTAINMENT = {"isolate_host", "block_ip", "block_domain", "disable_account"}
@@ -358,3 +360,35 @@ def _observations(
 
 def digest(report: str) -> str:
     return hashlib.sha256(report.encode()).hexdigest()
+
+
+@dataclass(frozen=True)
+class Written:
+    text: str
+    path: Path
+    sha256: str
+    check: AuditCheck
+
+
+def write_report(
+    incident: Incident, log: AuditLog, settings: Settings, now: datetime, out: Path | None = None
+) -> Written:
+    """The report, written to ``out`` (default ``.data/reports/<id>.md``), the log checked first.
+
+    The command line and the war room's button both write it this way."""
+    check = log.verify()
+    text = build_report(incident, log.entries(), check, settings, now)
+    path = out or settings.data_dir / "reports" / f"{incident.id}.md"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+    return Written(text, path, digest(text), check)
+
+
+def report_post(incident_id: str, sha256: str, by: str | None = None) -> str:
+    """The war-room message the report is attached to."""
+    who = f", asked by {by}" if by else ""
+    return (
+        f"📄 Post-incident report for {incident_id}, built from the audit log{who} "
+        f"(sha256 `{sha256[:16]}`). The team's conclusions are to write: "
+        "`socassist case close` records them."
+    )

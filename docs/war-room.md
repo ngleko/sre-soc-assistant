@@ -46,8 +46,18 @@ After the card, `chat post` posts the first checkpoint: one action, its risk, wh
 and four buttons, **Approve**, **Reject**, **Modify…** and **Investigate…** (the last two open a
 dialog; Investigate disappears once the questions allowed are used). A decision turns the post
 into its outcome (`✅ approved by alice, carol`) and the next checkpoint follows in the thread;
-when nothing waits, the results table. It is the same response session as
-`socassist respond`: the CLI and the war room can answer the same incident.
+when nothing waits, the results table, with a **Post-incident report** button (section 6). It is
+the same response session as `socassist respond`: the CLI and the war room can answer the same
+incident.
+
+Mattermost waits 30 seconds for the answer to a click or a dialog, and an Investigate (the
+model's answer) or a last decision (the actions it runs, each confirmed by a Wazuh agent) takes
+minutes. So the server checks the call at once and does the slow part in the background: the post
+shows `⏳ … recording…` or `⏳ the answer takes a minute or two…`, then the outcome. Each
+incident has its own lock: while one is busy, its buttons answer "still working on it, try again
+in a minute" and the other incidents work as usual. A failure in the background is said in the
+thread, and the step is posted again with its buttons. A button of an incident this server does
+not read (an older thread, another time window) answers so instead of failing.
 
 Mattermost does not sign the calls its buttons make, so the server checks each call itself:
 
@@ -147,6 +157,11 @@ significant incident") and the GDPR (T1190, Credential Access) with five deadlin
 uv run socassist report -i INC-41270d33 -f tests/fixtures/wazuh          # .data/reports/<id>.md
 uv run socassist report -i INC-41270d33 -f tests/fixtures/wazuh --post   # also in the thread
 ```
+
+In the war room, the **Post-incident report** button under the results does the same as
+`--post`, for whoever clicks it (named in the post and in the audit entry). Each click writes the
+report again from the log as it is then: click again after `socassist case close` or a late
+regulatory ruling to attach the updated version.
 
 No model writes the report: it is built from the audit log, so it is as trustworthy as the log,
 and the log is checked first (its hash chain, stated on the report's first line, "CHAIN BROKEN"

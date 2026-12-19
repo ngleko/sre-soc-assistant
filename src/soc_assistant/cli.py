@@ -28,7 +28,14 @@ from soc_assistant.chat.actions import Signer
 from soc_assistant.chat.cards import growth_text, indicators, merged_text, noise_text
 from soc_assistant.chat.listener import Listener
 from soc_assistant.chat.redteam import run_chat_redteam
-from soc_assistant.chat.server import WarRoom, create_app, post_clocks, post_next
+from soc_assistant.chat.server import (
+    WarRoom,
+    create_app,
+    post_clocks,
+    post_next,
+    post_report,
+    report_entry,
+)
 from soc_assistant.chat.threads import NOISE_PREFIX
 from soc_assistant.config import Settings, get_settings, locate
 from soc_assistant.correlation import Incident
@@ -43,8 +50,7 @@ from soc_assistant.logging import configure_logging
 from soc_assistant.pipeline import Detection, detect
 from soc_assistant.redteam import LAYERS, CaseResult, Layer, RedTeamSummary, load_corpus
 from soc_assistant.redteam import run as run_redteam
-from soc_assistant.report import REPORT_EVENT, build_report
-from soc_assistant.report import digest as report_digest
+from soc_assistant.report import REPORT_EVENT, write_report
 from soc_assistant.response import audit_log
 from soc_assistant.response.executor import ExecutorError, executor_for
 from soc_assistant.response.measure import run_sessions, run_tool_injection
@@ -1493,16 +1499,10 @@ def report(
         )
         raise typer.Exit(1)
     log = audit_log(settings)
-    check = log.verify()
-    text = build_report(found, log.entries(), check, settings, datetime.now(UTC))
-    path = out or settings.data_dir / "reports" / f"{incident}.md"
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(text, encoding="utf-8")
-    sha = report_digest(text)
-    entry: dict[str, Any] = {"sha256": sha, "path": str(path), "chain_ok": check.ok}
-    console.print(f"Report: {path} (sha256 {sha[:16]}…)")
-    if not check.ok:
-        console.print(Text(f"The audit chain is broken: {check.problem}", style="red"))
+    written = write_report(found, log, settings, datetime.now(UTC), out)
+    console.print(f"Report: {written.path} (sha256 {written.sha256[:16]}…)")
+    if not written.check.ok:
+        console.print(Text(f"The audit chain is broken: {written.check.problem}", style="red"))
     if post:
         threads = _threads(settings)
         root = threads.get(incident)
@@ -1511,22 +1511,12 @@ def report(
             raise typer.Exit(1)
         try:
             with Mattermost(settings) as chat:
-                channel = chat.channel_id()
-                file_id = chat.upload(channel, f"{incident}-report.md", text.encode())
-                chat.post(
-                    channel,
-                    f"📄 Post-incident report for {incident}, built from the audit log "
-                    f"(sha256 `{sha[:16]}`). The team's conclusions are to write: "
-                    "`socassist case close` records them.",
-                    root_id=root,
-                    file_ids=[file_id],
-                )
+                post_report(chat, root, incident, written)
         except ChatError as exc:
             console.print(Text(f"War room not ready: {exc}", style="red"))
             raise typer.Exit(1) from exc
-        entry["posted"] = True
         console.print("Attached to the incident's thread.")
-    log.append(getpass.getuser(), REPORT_EVENT, incident, entry)
+    log.append(getpass.getuser(), REPORT_EVENT, incident, report_entry(written, posted=post))
 
 
 # --- socassist watch (ADR 0011) ------------------------------------------------------------------

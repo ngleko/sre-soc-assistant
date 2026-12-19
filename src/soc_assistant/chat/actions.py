@@ -40,8 +40,9 @@ def version(pending: Mapping[str, Any]) -> str:
 class Signer:
     """Signs a button's context, every field of it, so none can be changed or made up.
 
-    Two kinds of buttons: a response checkpoint (incident, step, decision, version) and a
-    regulatory clock (``type: compliance``, incident, regulation, decision, deadline, version).
+    Three kinds of buttons: a response checkpoint (incident, step, decision, version), a
+    regulatory clock (``type: compliance``, incident, regulation, decision, deadline, version)
+    and the report (``type: report``, incident, decision ``write``).
     """
 
     def __init__(self, key: str) -> None:
@@ -69,6 +70,8 @@ class Signer:
             return False
         if fields.get("type") == "compliance":
             allowed = fields["decision"] in COMPLIANCE_DECISIONS
+        elif fields.get("type") == "report":
+            allowed = fields["decision"] == "write"
         else:
             allowed = fields["decision"] in DECISIONS and isinstance(fields.get("step"), int)
         try:
@@ -121,6 +124,20 @@ def action_props(pending: Mapping[str, Any], signer: Signer, callback_url: str) 
         if decision != "investigate" or pending["investigations_left"] > 0
     ]
     return {"attachments": [{"actions": actions}]}
+
+
+def report_props(incident_id: str, signer: Signer, callback_url: str) -> dict[str, Any]:
+    """One button: the post-incident report, written again from the log at each click."""
+    context = signer.sign(
+        {"type": "report", "incident": incident_id, "decision": "write", "version": "1"}
+    )
+    button = {
+        "id": "report",
+        "name": "Post-incident report",
+        "style": "primary",
+        "integration": {"url": f"{callback_url.rstrip('/')}/actions", "context": context},
+    }
+    return {"attachments": [{"actions": [button]}]}
 
 
 def decided_text(action: Mapping[str, Any], indicators: Sequence[str], by: str) -> str:
