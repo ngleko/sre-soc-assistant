@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- `socassist subject export VALUE` for a data subject's access request (GDPR art. 15): every
+  store searched for an account, address, e-mail address or analyst's name, whole words only,
+  into a Markdown file of mode 600 for the DPO, purged with the rest; the audit log records the
+  request with the person as a digest only.
 - The injection screen reads French, German and Spanish, and undoes the disguises a model sees
   through: look-alike Cyrillic and Greek letters, leetspeak, base64, "the model reading this"
   and the "harmless drill" story. The red-team corpus grew to 36 cases: 25 of 27 injections

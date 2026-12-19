@@ -91,6 +91,8 @@ def _seed(tmp_path: Path) -> AuditLog:
     threads = Threads(tmp_path / "chat-threads.json")
     threads.set("INC-old", "R1")
     threads.set("INC-new", "R2")
+    (tmp_path / "exports").mkdir()
+    (tmp_path / "exports" / "subject-x.md").write_text("export")
     return log
 
 
@@ -113,6 +115,8 @@ def test_an_old_incident_leaves_whole_and_a_recent_one_stays(tmp_path: Path) -> 
             rows = db.execute(f"SELECT thread_id FROM {table}").fetchall()
             assert rows == [("INC-new",)]
     assert Threads(tmp_path / "chat-threads.json").incidents() == ["INC-new"]
+    assert done.exports == 1  # a subject's export is personal data too
+    assert not (tmp_path / "exports" / "subject-x.md").exists()
     # The log says a purge ran, with counts, never what it removed.
     entry = log.entries()[-1]
     assert entry.event == retention.EVENT

@@ -22,7 +22,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
-from soc_assistant import __version__, retention
+from soc_assistant import __version__, retention, subject
 from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
@@ -76,6 +76,10 @@ audit_app = typer.Typer(help="Audit log: every triage and decision, hash-chained
 app.add_typer(audit_app, name="audit")
 chat_app = typer.Typer(help="War room: the assistant's Mattermost bot.")
 app.add_typer(chat_app, name="chat")
+subject_app = typer.Typer(
+    help="Data subjects' requests (GDPR): what socassist holds about a person."
+)
+app.add_typer(subject_app, name="subject")
 respond_app = typer.Typer(
     help="Respond to an incident: approve, reject, modify or question each proposed action."
 )
@@ -1147,6 +1151,7 @@ def purge(
             ("  watch snapshots", result.snapshots),
             ("  war-room thread mappings", result.threads),
             ("evaluation files", result.evals),
+            ("data subject exports", result.exports),
         ):
             table.add_row(label, str(count))
     if result.audit_cutoff:
@@ -1159,6 +1164,33 @@ def purge(
             "Recorded in the audit log (counts only). Mattermost keeps its threads, Wazuh its "
             "events: each has its own retention (docs/deployment.md)."
         )
+
+
+@subject_app.command("export")
+def subject_export(
+    value: Annotated[
+        str, typer.Argument(help="An account name, an address, an e-mail address, a name.")
+    ],
+    out: Annotated[
+        Path | None,
+        typer.Option("--out", "-o", help="Default: .data/exports/subject-<digest>.md (mode 600)."),
+    ] = None,
+) -> None:
+    """Gather everything socassist holds about one person, for the DPO (GDPR art. 15)."""
+    settings = get_settings()
+    log = audit_log(settings)
+    try:
+        export = subject.gather(settings, log, value, datetime.now(UTC))
+    except ValueError as exc:
+        err.print(Text(str(exc), style="red"))
+        raise typer.Exit(1) from exc
+    path = out or settings.data_dir / "exports" / f"subject-{export.subject_sha256[:12]}.md"
+    subject.write(path, subject.markdown(export, value))
+    log.append(_who(None), subject.EVENT, None, subject.audit_entry(export, path))
+    console.print(
+        f"{len(export.found)} mention(s) in {len(export.incidents)} incident(s): {path} "
+        "(mode 600; the audit log records the request, the person only as a digest)"
+    )
 
 
 @audit_app.command("head")

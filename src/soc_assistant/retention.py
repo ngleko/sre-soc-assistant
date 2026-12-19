@@ -9,7 +9,8 @@ socassist holds about it goes, together:
 * its case (``cases.jsonl``), its report (``reports/``), its response session
   (``response.sqlite``), its watch snapshot, its war-room thread mapping (the watch forgets
   the incidents it tracks after the same period, in its own state);
-* evaluation outputs (``eval/``) older than the period.
+* evaluation outputs (``eval/``) and data subjects' exports (``exports/``) older than the
+  period.
 
 The audit log has its own period (``SOCA_AUDIT_RETENTION_DAYS``, often longer: it is the
 evidence of what was decided), and loses its oldest entries behind an anchor
@@ -50,11 +51,12 @@ class Purge(BaseModel):
     snapshots: int = 0
     threads: int = 0
     evals: int = 0
+    exports: int = 0
     audit_entries: int = 0
 
     @property
     def nothing(self) -> bool:
-        return not (self.incidents or self.evals or self.audit_entries)
+        return not (self.incidents or self.evals or self.exports or self.audit_entries)
 
 
 def _cases(path: Path) -> list[Case]:
@@ -107,6 +109,7 @@ def purge(settings: Settings, log: AuditLog, now: datetime, delete: bool = False
         # its data went, and would make it "expire" again every day.
         result.incidents = sorted(_incidents(settings, set(expired), result, delete))
         result.evals = _old_files(settings.data_dir / "eval", result.cutoff, delete)
+        result.exports = _old_files(settings.data_dir / "exports", result.cutoff, delete)
     if settings.audit_retention_days:
         result.audit_cutoff = now - timedelta(days=settings.audit_retention_days)
         if delete:

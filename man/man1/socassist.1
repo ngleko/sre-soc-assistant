@@ -763,6 +763,27 @@ Where the response stands, and what is pending.
 socassist respond status \-f tests/fixtures/wazuh \-i INC\-a1672154
 .EE
 .RE
+.SS subject export
+\fBsocassist subject export\fR [OPTIONS] VALUE
+.PP
+Gather everything socassist holds about one person, for the DPO (GDPR art. 15).
+.RS
+.TP
+\fIVALUE\fR
+An account name, an address, an e\-mail address, a name. Required.
+.TP
+\fB\-\-out\fR, \fB\-o\fR \fIPATH\fR
+Default: .data/exports/subject\-<digest>.md (mode 600).
+.RE
+.PP
+\fIExamples\fR
+.PP
+What socassist holds about one person, for a GDPR access request.
+.RS
+.EX
+socassist subject export deploy
+.EE
+.RE
 .SS triage
 \fBsocassist triage\fR [OPTIONS]
 .PP

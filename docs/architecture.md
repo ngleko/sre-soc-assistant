@@ -248,6 +248,7 @@ service account, never committed:
 | `kb/` | cached embeddings of the knowledge base | `kb build` |
 | `reports/` | post-incident reports | `report` |
 | `eval/` | evaluation results and the ATT&CK Navigator layer | `eval*`, `redteam` |
+| `exports/` | data subjects' exports (mode 600) | `subject export` |
 
 None of it is kept forever: `socassist purge` (`retention.py`, daily) deletes everything about an
 incident idle for `SOCA_RETENTION_DAYS`, and cuts the oldest audit entries after

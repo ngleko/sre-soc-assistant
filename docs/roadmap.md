@@ -219,7 +219,8 @@ chain, false positives included.
   was already dry-run unless explicitly changed.
 - **Personal data** ✅: retention periods for incidents and for the audit log, `socassist purge`
   and its daily timer, the audit chain cut behind a signed anchor
-  ([deployment.md](deployment.md#9-operate)); still to do: an export for data-subject requests.
+  and `socassist subject export` for a person's access request
+  ([deployment.md](deployment.md#9-operate)).
 - **Injection screen** ✅ for other languages and disguises (French, German, Spanish, leetspeak,
   look-alike letters, base64): 25 of 27 corpus injections caught, no false alarm on 9 controls
   nor on 14 days of real events ([llm-triage.md](llm-triage.md#red-team), run 10); still to do:

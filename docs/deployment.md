@@ -304,6 +304,13 @@ soca purge          # what would go, nothing deleted
 soca purge --yes    # what the daily timer runs; the audit log records the counts
 ```
 
+**A person asks what you keep about them** (GDPR art. 15): `soca subject export <account,
+address, e-mail or name>` searches every store (audit log, as author or named; cases; reports;
+snapshots; response sessions), whole words only, and writes the DPO a Markdown file of mode 600
+under `exports/`, purged like the rest. The audit log records the request with the person as a
+digest only. Erasure on request is not offered: the audit log is evidence; its retention period
+is how its personal data ends.
+
 Archive what you must keep longer (a case under legal hold) before the purge reaches it. Two
 stores are outside socassist and need their own setting: **Mattermost** keeps the threads (its
 data retention policy, or delete old threads), and **Wazuh** keeps the events (an index

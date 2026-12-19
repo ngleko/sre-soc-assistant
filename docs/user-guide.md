@@ -442,10 +442,23 @@ actions and who decided them, measures, regulatory deadlines met or missed, what
 and the team's conclusions from `socassist case close`. `--post` attaches it to the incident's
 war-room thread ([war-room.md](war-room.md#6-post-incident-report-reportpy-socassist-report)).
 
-`--by` is the name each person declares (default: the login): the CLI does not authenticate
-anyone, so "two people" here means two declared names. Authenticated approvers come with the
-Mattermost buttons of phase 6, on the same checkpoints. How it works:
-[response.md](response.md).
+`--by` is the name each person declares (default: the login, or the person behind
+`sudo -u socassist`): outside production mode the CLI does not authenticate anyone, so "two
+people" there means two declared names; `SOCA_MODE=production` refuses `--by`. The war room's
+buttons are authenticated by Mattermost. How it works: [response.md](response.md).
+
+### Personal data: retention and access requests
+
+```bash
+uv run socassist purge                       # what SOCA_RETENTION_DAYS and
+                                             # SOCA_AUDIT_RETENTION_DAYS would remove
+uv run socassist purge --yes                 # remove it (a daily timer in production)
+uv run socassist subject export deploy       # what is kept about one person, for the DPO
+```
+
+An incident idle for the retention period loses everything socassist keeps about it; the audit
+log loses its oldest entries behind a signed anchor and still verifies. `subject export` writes
+`.data/exports/subject-<digest>.md` (mode 600). Details: [deployment.md](deployment.md#9-operate).
 
 ## 7. Testing
 
