@@ -7,6 +7,15 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- socassist deployed with Ansible (`deploy/ansible/playbooks/socassist.yml`), on its own server:
+  Wazuh's read-only indexer account and socassist's rules (decoy names from the inventory), a
+  system account, each release in its own folder with `/opt/socassist` pointing at the active
+  one, uv pinned and checked by checksum, settings readable by the service only with production
+  mode first, the hardened units, and `soca doctor`; services start only when asked. The Wazuh
+  node now listens on its private address behind a default-deny nftables firewall (SSH and
+  dashboard from admin networks, 1514-1515 from agents, 9200 and 55000 from socassist), loaded
+  with a rollback that restores the previous rules unless Ansible reconnects through the new
+  ones; event archives are on.
 - Deployment as code. Terraform makes test VMs on Proxmox VE (`deploy/terraform/proxmox`): an
   API token limited to one pool, a template from a signature-checked cloud image, key-only SSH,
   host keys learnt from the VMs' own network (`deploy/scripts/known-hosts.sh`). Ansible installs a

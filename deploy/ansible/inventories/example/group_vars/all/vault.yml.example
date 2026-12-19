@@ -8,3 +8,6 @@ vault_wazuh_dashboard_password: "CHANGE-ME"      # kibanaserver: dashboard to in
 vault_wazuh_api_password: "CHANGE-ME"            # API user wazuh
 vault_wazuh_wui_password: "CHANGE-ME"            # API user wazuh-wui: dashboard to API
 vault_wazuh_enrolment_password: "CHANGE-ME"      # agents' enrolment (port 1515)
+# With a socassist server (playbooks/socassist.yml):
+vault_socassist_indexer_password: "CHANGE-ME"    # socassist-reader: read-only on the event indices
+vault_socassist_audit_key: "CHANGE-ME"           # openssl rand -hex 32; keep a copy off the server

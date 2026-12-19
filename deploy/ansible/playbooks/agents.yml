@@ -13,6 +13,8 @@
 - name: Agents | the manager's certificate is at hand
   hosts: localhost
   gather_facts: false
+  roles:
+    - role: socassist
   tasks:
     - name: Enrolment CA present (written by wazuh.yml, or your own CA's certificate)
       ansible.builtin.stat:
@@ -67,6 +69,7 @@
       syscollector:
         processes: "{{ 'no' if socassist_agent_profile == 'workstation' else 'yes' }}"
   roles:
+    - role: socassist
     - role: ansible-wazuh-agent
 
   post_tasks:

@@ -238,8 +238,10 @@ chain, false positives included.
   network: [deploy/terraform/proxmox/](../deploy/terraform/proxmox/)); Wazuh and its agents with
   Wazuh's official Ansible roles pinned by commit, made safe (secrets from a vault and checked,
   enrolment by password against the manager's certificate, active response off unless a host
-  opts in, profiles as Wazuh groups: [deploy/ansible/](../deploy/ansible/)); still to do:
-  socassist itself with Ansible, `socassist agents` (list, scope), Windows agents through
+  opts in, profiles as Wazuh groups: [deploy/ansible/](../deploy/ansible/)); the Wazuh node
+  behind a default-deny firewall loaded with an automatic rollback; socassist on its own server
+  (read-only indexer account, releases side by side, production mode first, services started
+  only when asked); still to do: `socassist agents` (list, scope), Windows agents through
   Intune or SCCM, a guide from zero, a public cloud.
 - **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
   agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows

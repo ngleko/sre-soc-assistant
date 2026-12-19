@@ -3,6 +3,8 @@
 - name: Pre-flight checks
   hosts: localhost
   gather_facts: false
+  roles:
+    - role: socassist
   vars:
     secrets:
       - vault_wazuh_indexer_admin_password
@@ -27,6 +29,25 @@
           case, a digit and a symbol (group_vars/all/vault.yml, encrypted with ansible-vault)
         quiet: true
       loop: "{{ secrets }}"
+      no_log: true
+
+    - name: Socassist's secrets, when there is a socassist server
+      ansible.builtin.assert:
+        that:
+          - vault_socassist_indexer_password | default('') | length >= 16
+          - vault_socassist_indexer_password | default('') | length <= 64
+          - vault_socassist_indexer_password | default('') is regex('[a-z]')
+          - vault_socassist_indexer_password | default('') is regex('[A-Z]')
+          - vault_socassist_indexer_password | default('') is regex('[0-9]')
+          - vault_socassist_indexer_password | default('') is regex('[^A-Za-z0-9]')
+          - vault_socassist_indexer_password | default('') not in (secrets | map('extract', vars) | list)
+          - vault_socassist_audit_key | default('') is regex('^[0-9a-f]{64,}$')
+        fail_msg: >-
+          vault_socassist_indexer_password (16 to 64 characters, upper and lower case, a digit,
+          a symbol, unlike the others) and vault_socassist_audit_key (openssl rand -hex 32) are
+          needed in the vault
+        quiet: true
+      when: groups['socassist'] | default([]) | length > 0
       no_log: true
 
     - name: The secrets are all different

@@ -1,0 +1,281 @@
+# socassist on its own server, as docs/deployment.md (sections 4 and 6) describes it by hand:
+# Wazuh prepared for it (a read-only indexer account, its rules), then a dedicated account, the
+# code owned by root and read-only for the service, settings readable by the service only,
+# production mode first. Each release lives in its own folder and /opt/socassist points at the
+# active one: an upgrade is a switch of that link, and so is a rollback.
+#
+# Services are installed but started only with socassist_services_enabled: true, after
+# `socassist doctor` is clean (the guide's staged roll-out). The knowledge base is not sealed
+# here: its seal stands for a human review (docs/deployment.md, section 6).
+
+- name: Pre-flight
+  ansible.builtin.import_playbook: preflight.yml
+
+- name: Wazuh | prepared for socassist
+  hosts: wazuh
+  become: true
+  roles:
+    - role: socassist
+  vars:
+    indexer: "https://{{ ansible_facts.default_ipv4.address }}:9200"
+  tasks:
+    - name: Indexer | the read-only role (read the two event indices, nothing else)
+      ansible.builtin.uri:
+        url: "{{ indexer }}/_plugins/_security/api/roles/socassist_reader"
+        method: PUT
+        user: admin
+        password: "{{ vault_wazuh_indexer_admin_password }}"
+        force_basic_auth: true
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+        body_format: json
+        body:
+          description: "socassist: read Wazuh events, nothing else"
+          cluster_permissions: []
+          index_permissions:
+            - index_patterns: ["wazuh-alerts-*", "wazuh-archives-*"]
+              allowed_actions: ["read"]
+        status_code: [200, 201]
+      no_log: true
+
+    - name: Indexer | the account, with the vault's password
+      ansible.builtin.uri:
+        url: "{{ indexer }}/_plugins/_security/api/internalusers/socassist-reader"
+        method: PUT
+        user: admin
+        password: "{{ vault_wazuh_indexer_admin_password }}"
+        force_basic_auth: true
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+        body_format: json
+        body:
+          password: "{{ vault_socassist_indexer_password }}"
+          description: "socassist (read-only)"
+        status_code: [200, 201]
+      no_log: true
+
+    - name: Indexer | the account gets the role, and only it
+      ansible.builtin.uri:
+        url: "{{ indexer }}/_plugins/_security/api/rolesmapping/socassist_reader"
+        method: PUT
+        user: admin
+        password: "{{ vault_wazuh_indexer_admin_password }}"
+        force_basic_auth: true
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+        body_format: json
+        body:
+          users: ["socassist-reader"]
+        status_code: [200, 201]
+      no_log: true
+
+    - name: Rules | socassist's (honeytokens, hidden cron, executor confirmations)
+      ansible.builtin.template:
+        src: socassist_rules.xml.j2
+        dest: /var/ossec/etc/rules/socassist_rules.xml
+        owner: wazuh
+        group: wazuh
+        mode: "0640"
+      notify: Restart the manager
+
+  handlers:
+    - name: Restart the manager
+      ansible.builtin.systemd:
+        name: wazuh-manager
+        state: restarted
+
+- name: Socassist | the release (on the control node)
+  hosts: socassist
+  become: false
+  gather_facts: false
+  roles:
+    - role: socassist
+  tasks:
+    - name: Release | which commit
+      ansible.builtin.command: git -C "{{ playbook_dir }}/../../.." rev-parse --verify "{{ socassist_git_ref }}^{commit}"
+      register: release_commit
+      changed_when: false  # noqa: command-instead-of-module (rev-parse: the git module clones)
+      delegate_to: localhost
+      run_once: true
+
+    - name: Release | an archive of exactly that commit
+      ansible.builtin.command: >-
+        git -C "{{ playbook_dir }}/../../.." archive --format=tar.gz
+        -o "{{ socassist_artifacts }}/socassist-{{ release_commit.stdout }}.tar.gz"
+        "{{ release_commit.stdout }}"
+      args:  # noqa: command-instead-of-module (git archive has no module)
+        creates: "{{ socassist_artifacts }}/socassist-{{ release_commit.stdout }}.tar.gz"
+      delegate_to: localhost
+      run_once: true
+
+- name: Socassist | installed
+  hosts: socassist
+  become: true
+  roles:
+    - role: socassist
+  vars:
+    release: "{{ hostvars[groups['socassist'][0]].release_commit.stdout }}"
+    release_dir: "/opt/socassist-releases/{{ release }}"
+    socassist_wazuh_indexer: "{{ hostvars[groups['wazuh'][0]].ansible_host }}"
+    uv_arch: "{{ {'x86_64': 'x86_64', 'aarch64': 'aarch64'}[ansible_facts.architecture] }}"
+  pre_tasks:
+    - name: The decoy names are plain account and file names
+      ansible.builtin.assert:
+        that: (socassist_honeytoken_users + socassist_honeytoken_files) | select('regex', '^[A-Za-z0-9._-]+$') | list | length
+              == (socassist_honeytoken_users + socassist_honeytoken_files) | length
+        fail_msg: "socassist_honeytoken_users and _files: letters, digits, '.', '_' and '-' only"
+        quiet: true
+
+  tasks:
+    - name: Account | socassist, a system account with no shell
+      ansible.builtin.user:
+        name: socassist
+        system: true
+        home: /var/lib/socassist
+        create_home: false
+        shell: /usr/sbin/nologin
+
+    - name: Python | the distribution's (security updates come with the system)
+      ansible.builtin.apt:
+        name: [python3, python3-venv]
+        state: present
+
+    - name: Uv | download the pinned version, checked against its checksum
+      ansible.builtin.get_url:
+        url: "https://github.com/astral-sh/uv/releases/download/{{ socassist_uv_version }}/uv-{{ uv_arch }}-unknown-linux-gnu.tar.gz"
+        dest: "/root/uv-{{ socassist_uv_version }}.tar.gz"
+        checksum: "sha256:{{ socassist_uv_sha256[uv_arch] }}"
+        mode: "0600"
+
+    - name: Uv | unpacked
+      ansible.builtin.unarchive:
+        src: "/root/uv-{{ socassist_uv_version }}.tar.gz"
+        dest: /usr/local/lib
+        remote_src: true
+        creates: "/usr/local/lib/uv-{{ uv_arch }}-unknown-linux-gnu/uv"
+
+    - name: Release | its folder, owned by root
+      ansible.builtin.file:
+        path: "{{ release_dir }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0755"
+
+    - name: Release | the code
+      ansible.builtin.unarchive:
+        src: "{{ socassist_artifacts }}/socassist-{{ release }}.tar.gz"
+        dest: "{{ release_dir }}"
+        owner: root
+        group: root
+        creates: "{{ release_dir }}/pyproject.toml"
+
+    - name: Release | its locked dependencies, with the system's Python
+      ansible.builtin.command: >-
+        /usr/local/lib/uv-{{ uv_arch }}-unknown-linux-gnu/uv sync --frozen --no-dev
+        --python /usr/bin/python3
+      args:
+        chdir: "{{ release_dir }}"
+        creates: "{{ release_dir }}/.venv/bin/socassist"
+      environment:
+        UV_PYTHON_DOWNLOADS: never
+        UV_CACHE_DIR: /root/.cache/uv
+
+    - name: Settings | folder, readable by the service only
+      ansible.builtin.file:
+        path: /etc/socassist
+        state: directory
+        owner: root
+        group: socassist
+        mode: "0750"
+
+    - name: Settings | the indexer's CA
+      ansible.builtin.copy:
+        src: "{{ socassist_artifacts }}/certs/wazuh-certificates/root-ca.pem"
+        dest: /etc/socassist/wazuh-indexer-ca.pem
+        owner: root
+        group: socassist
+        mode: "0640"
+
+    - name: Settings | the file (secrets from the vault)
+      ansible.builtin.template:
+        src: socassist.env.j2
+        dest: /etc/socassist/socassist.env
+        owner: root
+        group: socassist
+        mode: "0640"
+      no_log: true
+      notify: Restart the services
+
+    - name: Settings | read by socassist through SOCA_HOME/.env
+      ansible.builtin.file:
+        src: /etc/socassist/socassist.env
+        dest: "{{ release_dir }}/.env"
+        state: link
+        force: true
+
+    - name: Data | folder, the service's only
+      ansible.builtin.file:
+        path: /var/lib/socassist
+        state: directory
+        owner: socassist
+        group: socassist
+        mode: "0700"
+
+    - name: Release | make it the active one
+      ansible.builtin.file:
+        src: "{{ release_dir }}"
+        dest: /opt/socassist
+        state: link
+        force: true
+      notify: Restart the services
+
+    - name: Services | the hardened units of the release
+      ansible.builtin.copy:
+        src: "/opt/socassist/deploy/systemd/{{ item }}"
+        dest: "/etc/systemd/system/{{ item }}"
+        remote_src: true
+        owner: root
+        group: root
+        mode: "0644"
+      loop:
+        - socassist-watch.service
+        - socassist-chat.service
+        - socassist-purge.service
+        - socassist-purge.timer
+      notify: Restart the services
+
+    - name: Services | started only when asked
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        daemon_reload: true
+        enabled: "{{ socassist_services_enabled | bool }}"
+        state: "{{ 'started' if socassist_services_enabled | bool else 'stopped' }}"
+      loop: "{{ socassist_services }}"
+
+    - name: Analysts | the `soca` command (runs as the service account, with its settings)
+      ansible.builtin.copy:
+        dest: /usr/local/bin/soca
+        owner: root
+        group: root
+        mode: "0755"
+        content: |
+          #!/bin/sh
+          # Managed by Ansible: socassist as its service account (docs/deployment.md, section 6).
+          exec sudo -u socassist SOCA_HOME=/opt/socassist /opt/socassist/.venv/bin/socassist "$@"
+
+    - name: Check | socassist doctor
+      ansible.builtin.command: /usr/local/bin/soca doctor
+      register: doctor
+      changed_when: false
+      failed_when: false
+
+    - name: Check | what doctor says
+      ansible.builtin.debug:
+        msg: "{{ doctor.stdout_lines }}"
+
+  handlers:
+    - name: Restart the services
+      ansible.builtin.systemd:
+        name: "{{ item }}"
+        daemon_reload: true
+        state: restarted
+      loop: "{{ socassist_services }}"
+      when: socassist_services_enabled | bool

@@ -1,6 +1,7 @@
-# Defaults shared by every inventory (an inventory's own group_vars override them). Secrets are
-# NOT here: <inventory>/group_vars/all/vault.yml, encrypted with ansible-vault.
-wazuh_version: "4.14.11"
+# Defaults of every play, as role defaults: the lowest precedence in Ansible, so any value in
+# the inventory (group_vars, host_vars, hosts.yml) wins. Secrets are NOT here:
+# <inventory>/group_vars/all/vault.yml, encrypted with ansible-vault.
+socassist_wazuh_version: "4.14.11"   # the version requirements.yml pins
 
 # The manager agents talk to: its address as the agents reach it.
 socassist_wazuh_manager: "{{ hostvars[groups['wazuh'][0]].ansible_host }}"
@@ -25,3 +26,41 @@ socassist_artifacts: "{{ playbook_dir }}/../artifacts/{{ ansible_inventory_sourc
 # package is trusted. Published in Wazuh's documentation; change it only after they announce a
 # new key.
 socassist_wazuh_key_fingerprint: "0DCFCA5547B19D2A6099506096B3EE5F29111145"  # gitleaks:allow (public fingerprint)
+
+# Who may reach the Wazuh node (its firewall drops everything else). Addresses or CIDR blocks.
+#   socassist_admin_networks  SSH and the dashboard: administrators, analysts, the jump host.
+#                             Required: an empty list would lock everyone out.
+#   socassist_agent_networks  agents' networks, beyond the hosts of the `agents` group
+socassist_admin_networks: []
+socassist_agent_networks: []
+socassist_agent_sources: >-
+  {{ (groups['agents'] | default([]) | map('extract', hostvars, 'ansible_host') | list)
+     + socassist_agent_networks }}
+socassist_reader_sources: >-
+  {{ groups['socassist'] | default([]) | map('extract', hostvars, 'ansible_host') | list }}
+
+# Archive every event (Wazuh's archives index): socassist reads the events no Wazuh rule matched.
+# Costs indexer disk, roughly as much as the alerts again or more: size the retention for it.
+socassist_archive_events: true
+
+# --- socassist (playbooks/socassist.yml) -------------------------------------------------------
+socassist_mode: production            # lab only on a test bench with no real data
+socassist_git_ref: HEAD               # in production, a release tag (v0.6.0): what was reviewed
+socassist_uv_version: "0.14.0"        # with its published checksums
+socassist_uv_sha256:
+  x86_64: 5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9
+  aarch64: 8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
+socassist_llm_provider: ollama
+socassist_ollama_host: "http://127.0.0.1:11434"   # your model server, on a private address
+socassist_llm_model: "qwen3:30b-a3b"
+socassist_embed_model: bge-m3
+socassist_retention_days: 180
+socassist_audit_retention_days: 365
+socassist_internal_networks: []       # your address plan: never blocked, never sent out
+# Decoys: accounts and file names that exist nowhere. Choose your own and keep them secret.
+socassist_honeytoken_users: []
+socassist_honeytoken_files: []
+socassist_kb_manifest_sha256: ""      # from `socassist kb seal`, after reviewing the runbooks
+socassist_settings: {}                # any other SOCA_* setting (war room, executor...)
+socassist_services: [socassist-watch.service, socassist-chat.service, socassist-purge.timer]
+socassist_services_enabled: false     # true once `soca doctor` is clean

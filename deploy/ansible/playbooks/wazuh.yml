@@ -10,15 +10,17 @@
   hosts: wazuh
   become: false
   roles:
+    - role: socassist
     - role: wazuh-indexer
       perform_installation: false
   vars:
+    socassist_wazuh_node_address: "{{ ansible_facts.default_ipv4.address }}"
     indexer_node_master: true
     local_certs_path: "{{ socassist_artifacts }}/certs"
     instances:
       node1:
         name: node-1
-        ip: 127.0.0.1
+        ip: "{{ socassist_wazuh_node_address }}"
         role: indexer
   pre_tasks:
     # Lock the parent, not certs/ itself: Wazuh's role skips generating certificates when
@@ -36,25 +38,41 @@
   hosts: wazuh
   become: true
   pre_tasks:
+    - name: Someone may still administer the node once its firewall is on
+      ansible.builtin.assert:
+        that: socassist_admin_networks | length > 0
+        fail_msg: >-
+          Set socassist_admin_networks (the administrators' and the jump host's addresses or
+          networks) in the inventory: the node's firewall admits SSH and the dashboard from them
+          only.
+        quiet: true
+
     - name: Wazuh's signing key, checked
       ansible.builtin.include_tasks: tasks/wazuh-signing-key.yml
   roles:
+    - role: socassist
     - role: wazuh-indexer
     - role: ansible-wazuh-manager
     - role: ansible-filebeat-oss
     - role: wazuh-dashboard
   vars:
+    socassist_wazuh_node_address: "{{ ansible_facts.default_ipv4.address }}"
     single_node: true
     minimum_master_nodes: 1
     indexer_node_master: true
-    indexer_network_host: 127.0.0.1      # the indexer is reached through the dashboard only
+    # The indexer listens on the node's private address, which its certificate names, so that
+    # socassist's server can read it; the node's firewall (below) admits socassist alone.
+    indexer_network_host: "{{ socassist_wazuh_node_address }}"
+    indexer_cluster_nodes: ["{{ socassist_wazuh_node_address }}"]
     filebeat_node_name: node-1
-    filebeat_output_indexer_hosts: [127.0.0.1]
+    # Archive every event: socassist's behavioural rules read the ones no Wazuh rule matched.
+    wazuh_manager_logall_json: "{{ 'yes' if socassist_archive_events | bool else 'no' }}"
+    filebeat_output_indexer_hosts: ["{{ socassist_wazuh_node_address }}"]
     local_certs_path: "{{ socassist_artifacts }}/certs"
     instances:
       node1:
         name: node-1
-        ip: 127.0.0.1
+        ip: "{{ socassist_wazuh_node_address }}"
         role: indexer
     # Secrets: the vault only. Wazuh's defaults ("changeme", "wazuh-wui") never reach a host.
     indexer_admin_password: "{{ vault_wazuh_indexer_admin_password }}"
@@ -186,8 +204,79 @@
       loop_control: {label: "{{ item.dest }}"}
       notify: Restart the manager
 
+    # Wazuh's Filebeat template hard-codes the archives off.
+    - name: Filebeat ships the archived events too
+      ansible.builtin.replace:
+        path: /etc/filebeat/filebeat.yml
+        regexp: '(\n    archives:\n      enabled: )(true|false)'
+        replace: '\g<1>{{ socassist_archive_events | bool | lower }}'
+      notify: Restart Filebeat
+
+    # Firewall last, with a dead man's switch: the previous rules come back by themselves in
+    # 2 minutes unless Ansible reconnects through the new ones, so a mistake cannot lock out
+    # the administrators.
+    - name: Firewall | nftables
+      ansible.builtin.apt:
+        name: nftables
+        state: present
+
+    - name: Firewall | the rules, checked before they are used
+      ansible.builtin.template:
+        src: wazuh-nftables.conf.j2
+        dest: /etc/nftables.conf
+        mode: "0600"
+        validate: nft -c -f %s
+        backup: true
+      register: firewall_rules
+
+    # Not a handler: the rollback, the fresh connection and the disarm must run as one sequence.
+    - name: Firewall | apply, with a rollback in 2 minutes
+      when: firewall_rules.changed  # noqa: no-handler
+      block:
+        - name: Firewall | arm the rollback
+          ansible.builtin.shell: |
+            set -eu
+            systemctl stop socassist-firewall-rollback.timer 2>/dev/null || true
+            nft list ruleset > /root/nftables.before
+            systemd-run --unit=socassist-firewall-rollback --on-active=120 \
+              /bin/sh -c 'nft -f /root/nftables.before || nft flush ruleset'
+          changed_when: true
+
+        - name: Firewall | load the new rules
+          ansible.builtin.command: nft -f /etc/nftables.conf
+          changed_when: true
+
+        # A new SSH connection: the open one would pass as "established" whatever the rules.
+        - name: Firewall | drop the open connection
+          ansible.builtin.meta: reset_connection
+
+        - name: Firewall | still reachable through the new rules
+          ansible.builtin.wait_for_connection:
+            timeout: 60
+
+        - name: Firewall | keep them, disarm the rollback
+          ansible.builtin.systemd:
+            name: socassist-firewall-rollback.timer
+            state: stopped
+
+        - name: Firewall | the saved rules are no longer needed
+          ansible.builtin.file:
+            path: /root/nftables.before
+            state: absent
+
+    - name: Firewall | loaded at boot, and its service in step with the rules now loaded
+      ansible.builtin.systemd:
+        name: nftables
+        enabled: true
+        state: started
+
   handlers:
     - name: Restart the manager
       ansible.builtin.systemd:
         name: wazuh-manager
+        state: restarted
+
+    - name: Restart Filebeat
+      ansible.builtin.systemd:
+        name: filebeat
         state: restarted

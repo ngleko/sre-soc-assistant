@@ -13,6 +13,8 @@ of tag v4.14.11), plus what a company needs on top:
 | Profiles | none | `server`, `workstation`: the agent's Wazuh group and what it collects |
 | Agent resources | uncapped | low CPU and I/O priority, memory capped at 400 MiB |
 | Wazuh's package key | downloaded, never checked | checked against its pinned fingerprint before apt trusts it |
+| Wazuh node's ports | open to all | a default-deny firewall: each port to whoever needs it only, loaded with an automatic rollback |
+| Event archives | off | on (socassist reads the events no rule matched) |
 | SSH host keys | trusted on first use | learnt from the VMs' own network (`deploy/scripts/known-hosts.sh`) |
 
 ## Who runs this, from where
@@ -38,6 +40,12 @@ ansible-galaxy collection install -r requirements.yml -p vendor/collections
 `inventories/<name>/` and describe your hosts: group `wazuh` (one node), group `agents`, and
 for each agent its `socassist_agent_profile` and, if it should, `socassist_active_response`.
 `inventories/*` other than `example` are git-ignored: they describe your network.
+
+**Settings.** Every setting and its default is in
+[roles/socassist/defaults/main.yml](roles/socassist/defaults/main.yml), with what it does. Set
+yours in the inventory (`group_vars/`, `host_vars/` or `hosts.yml`): role defaults have the
+lowest precedence in Ansible, so the inventory always wins. (A default in a playbook's
+`group_vars/all` would silently beat your inventory's `group_vars/all`.)
 
 **Secrets.** One vault per inventory, encrypted, its password outside the repository:
 
@@ -76,12 +84,24 @@ certificate and key as `manager-enrolment.pem` and `manager-enrolment.key` befor
 playbook: it then uses them and creates nothing.
 
 The dashboard is on `https://<wazuh node>/`, user `admin` and the vault's
-`vault_wazuh_indexer_admin_password`. Its certificate is signed by the CA in
+`vault_wazuh_indexer_admin_password`, from an admin network. Its certificate is signed by the CA in
 `artifacts/<name>/certs/`: import `root-ca.pem` into your browser, or replace the certificate
 with your company's.
 
-**Open the manager's ports to the agents only**: 1514 (events) and 1515 (enrolment) from the
-agents' networks; 443 (dashboard) and 55000 (API) from the analysts' and socassist's addresses.
+**The node's firewall** (nftables, default deny) admits only the flows of the deployment guide:
+
+| Port | From |
+|---|---|
+| 22 (SSH), 443 (dashboard) | `socassist_admin_networks`: required, or the play stops before installing |
+| 1514 (events), 1515 (enrolment) | the hosts of the `agents` group, and `socassist_agent_networks` |
+| 9200 (indexer), 55000 (API) | the hosts of the `socassist` group |
+
+The indexer listens on the node's private address (its certificate names it) so that socassist's
+server can read it; nobody else gets through. A firewall change on a remote host can lock its
+administrators out, so the rules are loaded with a dead man's switch: the previous ones come
+back by themselves after 2 minutes unless Ansible reconnects, on a new connection, through the
+new ones. Refused packets are logged (`journalctl -k | grep socassist-wazuh`), ten a minute at
+most.
 
 ## 3. Install the agents
 
@@ -111,7 +131,39 @@ cannot run commands on a host the inventory keeps off. Leave it off on the Wazuh
 machines. Remove an agent from the fleet: `/var/ossec/bin/manage_agents -r <id>` on the manager,
 then uninstall the package from the host.
 
-## 4. Check
+## 4. Install socassist
+
+On its own server (group `socassist`), never on the Wazuh node: a compromised assistant must not
+mean a compromised SIEM.
+
+```bash
+ansible-playbook -i inventories/<name>/hosts.yml $V playbooks/socassist.yml
+```
+
+It does by hand what the [deployment guide](../../docs/deployment.md) describes, sections 4 and 6:
+
+* **on Wazuh**: the read-only indexer account `socassist-reader` (read on `wazuh-alerts-*` and
+  `wazuh-archives-*`, nothing else) and socassist's rules (decoys, hidden cron, the executor's
+  confirmations);
+* **on its server**: the `socassist` system account (no shell); the code of one commit
+  (`socassist_git_ref`: a release tag in production), archived by git on the control node, owned
+  by root in `/opt/socassist-releases/<commit>`, with `/opt/socassist` pointing at the active
+  one; its locked dependencies (`uv sync --frozen`, uv pinned and checked by checksum, the
+  system's Python); the settings in `/etc/socassist/socassist.env` (mode 640, root:socassist),
+  **production mode first**, secrets from the vault; the hardened units; the `soca` command.
+
+Then it runs `soca doctor` and prints what is still missing. **It starts nothing** until you set
+`socassist_services_enabled: true`, once doctor is clean: the guide's staged roll-out (section
+8). It does not seal the knowledge base either: read the runbooks, run `soca kb seal` (as root,
+see the guide), and put the digest in `socassist_kb_manifest_sha256`.
+
+**Decoys** (`socassist_honeytoken_users`, `socassist_honeytoken_files`): choose names that exist
+nowhere and keep them out of any shared repository: a published decoy is no decoy.
+
+**Upgrade**: set `socassist_git_ref` to the new tag and run the playbook again: the new release
+is installed beside the old one, then the link switches. **Roll back**: the previous tag.
+
+## 5. Check
 
 ```bash
 ansible-playbook --syntax-check -i inventories/example/hosts.yml playbooks/*.yml
@@ -119,3 +171,7 @@ ansible-lint playbooks/
 ```
 
 These run in CI. A full test needs VMs: [deploy/terraform/proxmox](../terraform/proxmox/).
+
+**Running a playbook again** is safe and changes none of our tasks. Wazuh's roles still report a
+few changes each time (their package repositories, Filebeat's configuration, which this playbook
+then sets back to shipping the archives: Filebeat restarts for a second).
