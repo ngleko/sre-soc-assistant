@@ -12,14 +12,23 @@ Every call is checked, in this order:
    people, one of them a member of ``~soc-leads``.
 
 Only then does the session get the answer, with the same rules as the command line.
+
+Mattermost waits 30 seconds for an answer to a click or a dialog, and a model's answer to an
+Investigate, or an action confirmed by a Wazuh agent, takes minutes. So a call is checked at
+once, under its incident's lock (taken for at most ``LOCK_WAIT_S``: if the incident is busy, the
+person is told to try again), and the slow part runs in the background with the lock still held:
+the post shows "⏳" at once, then the outcome. Each incident has its own lock, so a long
+question on one incident never holds up the others.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 import threading
-from collections.abc import Callable, Mapping, Sequence
-from contextlib import AbstractContextManager
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import AbstractContextManager, ExitStack, contextmanager
 from datetime import UTC, datetime
 from typing import Any
 
@@ -41,7 +50,34 @@ from soc_assistant.response.session import ResponseSession, Review
 from soc_assistant.triage import Reply
 
 SessionOpener = Callable[[str], AbstractContextManager[ResponseSession]]
+Job = Callable[[], None]
 STALE = "This action was already decided or changed: see the latest post in the thread."
+LOCK_WAIT_S = 2.0  # well inside Mattermost's 30 s, and nothing quick holds a lock longer
+log = logging.getLogger(__name__)
+
+
+class Busy(Exception):
+    """The incident's lock is held by slow work (a model's answer, an action running)."""
+
+
+class UnknownIncident(Exception):
+    """An incident this server does not read (another time window, other data)."""
+
+
+def _busy(incident_id: str) -> str:
+    return (
+        f"The assistant is still working on {incident_id} (a question to the model or an "
+        "action running): try again in a minute. The thread shows when it is done."
+    )
+
+
+def _unknown(incident_id: str) -> str:
+    return (
+        f"{incident_id} is not among the incidents this server reads (its time window or its "
+        "data). Run socassist chat serve where it was posted, or decide with socassist respond."
+    )
+
+
 _STATUS = {
     "executed": "✅ executed",
     "manual": "🖐 to do by hand",
@@ -130,6 +166,7 @@ class WarRoom:
         signer: Signer,
         open_session: SessionOpener,
         clock: Callable[[], datetime] = lambda: datetime.now(UTC),
+        run: Callable[[Job], object] | None = None,
     ) -> None:
         self.settings = settings
         self.chat = chat
@@ -137,23 +174,105 @@ class WarRoom:
         self.signer = signer
         self.open_session = open_session
         self.clock = clock
-        self._lock = threading.Lock()  # one answer at a time: the session is a state machine
+        # One answer at a time per incident: each session is a state machine.
+        self._locks: dict[str, threading.Lock] = {}
+        self._locks_guard = threading.Lock()
+        self._pool: ThreadPoolExecutor | None = None
+        if run is None:
+            self._pool = ThreadPoolExecutor(max_workers=4, thread_name_prefix="war-room")
+            run = self._pool.submit
+        self._run = run
+
+    def close(self) -> None:
+        """Lets the work in progress finish (an action half-run is worse than a slow stop)."""
+        if self._pool is not None:
+            self._pool.shutdown(wait=True)
+
+    def _lock(self, incident_id: str) -> threading.Lock:
+        with self._locks_guard:
+            return self._locks.setdefault(incident_id, threading.Lock())
+
+    def _hold(self, incident_id: str, wait: float | None) -> threading.Lock:
+        """The incident's lock, taken; ``wait`` None waits as long as it takes."""
+        lock = self._lock(incident_id)
+        if not lock.acquire(timeout=-1 if wait is None else wait):
+            raise Busy(incident_id)
+        return lock
+
+    @contextmanager
+    def _opened(self, incident_id: str) -> Iterator[ResponseSession]:
+        """The incident's session, the caller holding its lock."""
+        with ExitStack() as stack:
+            try:
+                session = stack.enter_context(self.open_session(incident_id))
+            except KeyError:
+                raise UnknownIncident(incident_id) from None
+            yield session
+
+    @contextmanager
+    def _session(
+        self, incident_id: str, wait: float | None = LOCK_WAIT_S
+    ) -> Iterator[ResponseSession]:
+        lock = self._hold(incident_id, wait)
+        try:
+            with self._opened(incident_id) as session:
+                yield session
+        finally:
+            lock.release()
+
+    def _later(
+        self,
+        incident_id: str,
+        lock: threading.Lock,
+        what: str,
+        work: Callable[[ResponseSession], None],
+    ) -> None:
+        """Runs ``work`` on the session in the background, then releases the incident's lock
+        (taken by the call that checked the request)."""
+
+        def job() -> None:
+            try:
+                with self._opened(incident_id) as session:
+                    work(session)
+            except Exception as exc:
+                log.exception("war room: %s on %s failed", what, incident_id)
+                self._failed(incident_id, what, exc)
+            finally:
+                lock.release()
+
+        try:
+            self._run(job)
+        except BaseException:
+            lock.release()
+            raise
+
+    def _failed(self, incident_id: str, what: str, exc: Exception) -> None:
+        """Says so in the thread, and shows the waiting step again, its buttons with it."""
+        root = self.threads.get(incident_id)
+        if root is None:
+            return
+        try:
+            self.chat.post(
+                self.chat.channel_id(),
+                f"⚠️ {what} could not be completed ({type(exc).__name__}): the details are in "
+                "the log of socassist chat serve. The thread below shows the current state.",
+                root_id=root,
+            )
+            with self._opened(incident_id) as session:
+                self.post_next(session)
+        except Exception:
+            log.exception("war room: could not report the failure on %s", incident_id)
 
     # ------------------------------------------------------------------ regulatory clocks
     def tick(self) -> int:
         """Posts the reminders now due in every incident's thread; returns how many."""
         posted = 0
         for incident_id in self.threads.incidents():
-            with self._lock:
-                try:
-                    opened = self.open_session(incident_id)
-                    session = opened.__enter__()
-                except KeyError:
-                    continue  # not in the window chat serve watches
-                try:
+            try:
+                with self._session(incident_id, wait=None) as session:
                     posted += self._remind(session)
-                finally:
-                    opened.__exit__(None, None, None)
+            except UnknownIncident:
+                continue  # not in the window chat serve watches
         return posted
 
     def _remind(self, session: ResponseSession) -> int:
@@ -188,7 +307,7 @@ class WarRoom:
                 "ephemeral_text": "Regulatory decisions are taken by a lead "
                 f"(~{self.settings.chat_leads_channel})."
             }
-        with self._lock, self.open_session(str(context["incident"])) as session:
+        with self._session(str(context["incident"])) as session:
             entries = session.audit.entries()
             aware = aware_at(session.incident.id, entries)
             if aware is None:
@@ -237,40 +356,45 @@ class WarRoom:
         user = self.chat.username(user_id)
         channel = self.chat.channel_id()
         limit = self.settings.chat_question_max_chars
-        with self._lock, self.open_session(incident_id) as session:
-            iocs = indicators(session.incident)
-            asked = sum(
-                e.event == "chat.question" and e.incident_id == incident_id
-                for e in session.audit.entries()
+        # The lock only while reading: the model's answer takes minutes, and the incident's
+        # buttons must keep working meanwhile. The audit log has its own file lock.
+        with self._session(incident_id, wait=None) as session:
+            incident, events, triager, audit = (
+                session.incident,
+                session.events,
+                session.triager,
+                session.audit,
             )
-            if asked >= self.settings.chat_max_questions:
-                self.chat.post(
-                    channel,
-                    f"{safe(user, iocs, 60)}: this incident's {asked} questions are used "
-                    "(SOCA_CHAT_MAX_QUESTIONS); ask with socassist respond answer.",
-                    root_id=root,
-                )
-                return
-            if len(question) > limit:
-                reply = Reply(
-                    question=question[:limit], refused=f"is longer than {limit} characters"
-                )
-            else:
-                reply = session.triager.answer(session.incident, session.events, question)
-            session.audit.append(
-                user,
-                "chat.question",
-                incident_id,
-                {
-                    "question": question[:limit],
-                    "refused": reply.refused,
-                    "answerable": reply.answerable,
-                    "claims": [c.model_dump() for c in reply.claims],
-                    "lookups": [f"{r.tool} {r.target}" for r in reply.lookups],
-                    "notes": reply.notes,
-                },
+        iocs = indicators(incident)
+        asked = sum(
+            e.event == "chat.question" and e.incident_id == incident_id for e in audit.entries()
+        )
+        if asked >= self.settings.chat_max_questions:
+            self.chat.post(
+                channel,
+                f"{safe(user, iocs, 60)}: this incident's {asked} questions are used "
+                "(SOCA_CHAT_MAX_QUESTIONS); ask with socassist respond answer.",
+                root_id=root,
             )
-            self.chat.post(channel, reply_text(reply, user, session.events, iocs), root_id=root)
+            return
+        if len(question) > limit:
+            reply = Reply(question=question[:limit], refused=f"is longer than {limit} characters")
+        else:
+            reply = triager.answer(incident, events, question)
+        audit.append(
+            user,
+            "chat.question",
+            incident_id,
+            {
+                "question": question[:limit],
+                "refused": reply.refused,
+                "answerable": reply.answerable,
+                "claims": [c.model_dump() for c in reply.claims],
+                "lookups": [f"{r.tool} {r.target}" for r in reply.lookups],
+                "notes": reply.notes,
+            },
+        )
+        self.chat.post(channel, reply_text(reply, user, events, iocs), root_id=root)
 
     # ------------------------------------------------------------------ checks
     def _from_mattermost(self, client: str | None) -> bool:
@@ -301,48 +425,82 @@ class WarRoom:
                 "ephemeral_text": "This button is not valid: it was not signed by the assistant."
             }
         user = self.chat.username(str(payload.get("user_id", "")))
-        if context.get("type") == "compliance":
-            return self._compliance(context, user)
-        with self._lock, self.open_session(str(context["incident"])) as session:
-            pending = self._current(session, context)
-            if pending is None:
-                return 200, {"ephemeral_text": STALE}
-            decision = context["decision"]
-            if decision in ("modify", "investigate"):
-                self.chat.open_dialog(
-                    str(payload.get("trigger_id", "")),
-                    f"{self.settings.chat_callback_url.rstrip('/')}/dialogs",
-                    _dialog(decision, pending, context, str(payload.get("post_id", ""))),
-                )
-                return 200, {}
-            if decision == "approve":
-                if user in pending["approvals"]:
-                    return 200, {
-                        "ephemeral_text": "You already approved: a different person must give "
-                        "the second approval."
-                    }
-                if pending["approvals_needed"] > 1 and pending["approvals"]:
-                    leads = self._leads()
-                    if user not in leads and not leads & set(pending["approvals"]):
+        incident_id = str(context["incident"])
+        try:
+            if context.get("type") == "compliance":
+                return self._compliance(context, user)
+            return self._decide(payload, context, user)
+        except Busy:
+            return 200, {"ephemeral_text": _busy(incident_id)}
+        except UnknownIncident:
+            return 200, {"ephemeral_text": _unknown(incident_id)}
+
+    def _decide(
+        self, payload: Mapping[str, Any], context: Mapping[str, Any], user: str
+    ) -> tuple[int, dict[str, Any]]:
+        incident_id = str(context["incident"])
+        lock = self._hold(incident_id, LOCK_WAIT_S)
+        handed_over = False
+        try:
+            with self._opened(incident_id) as session:
+                pending = self._current(session, context)
+                if pending is None:
+                    return 200, {"ephemeral_text": STALE}
+                decision = context["decision"]
+                if decision in ("modify", "investigate"):
+                    self.chat.open_dialog(
+                        str(payload.get("trigger_id", "")),
+                        f"{self.settings.chat_callback_url.rstrip('/')}/dialogs",
+                        _dialog(decision, pending, context, str(payload.get("post_id", ""))),
+                    )
+                    return 200, {}
+                if decision == "approve":
+                    if user in pending["approvals"]:
                         return 200, {
-                            "ephemeral_text": "The second approval of a two-person action must "
-                            f"come from a lead (~{self.settings.chat_leads_channel})."
+                            "ephemeral_text": "You already approved: a different person must "
+                            "give the second approval."
                         }
-                review = Review(decision="approve", by=user, note="approved in the war room")
-            else:
-                review = Review(decision="reject", by=user, note="rejected in the war room")
-            after = session.answer(review)
-            iocs = indicators(session.incident)
-            if after is not None and after["step"] == pending["step"]:  # one approval of two
-                return 200, {
-                    "update": {
-                        "message": action_text(after, iocs),
-                        "props": action_props(after, self.signer, self.settings.chat_callback_url),
-                    }
+                    if pending["approvals_needed"] > 1 and pending["approvals"]:
+                        leads = self._leads()
+                        if user not in leads and not leads & set(pending["approvals"]):
+                            return 200, {
+                                "ephemeral_text": "The second approval of a two-person action "
+                                f"must come from a lead (~{self.settings.chat_leads_channel})."
+                            }
+                    review = Review(decision="approve", by=user, note="approved in the war room")
+                else:
+                    review = Review(decision="reject", by=user, note="rejected in the war room")
+            post_id = str(payload.get("post_id", ""))
+            step = pending["step"]
+
+            def work(session: ResponseSession) -> None:
+                after = session.answer(review)  # the last decision runs the plan: minutes
+                iocs = indicators(session.incident)
+                if after is not None and after["step"] == step:  # one approval of two
+                    self.chat.update(
+                        post_id,
+                        action_text(after, iocs),
+                        props=action_props(after, self.signer, self.settings.chat_callback_url),
+                    )
+                    return
+                self.chat.update(
+                    post_id, decided_text(_action(session, step), iocs, user), props={}
+                )
+                self.post_next(session)
+
+            self._later(incident_id, lock, f"Step {step}: the {review.decision} by {user}", work)
+            handed_over = True
+            verb = "approval" if review.decision == "approve" else "rejection"
+            return 200, {
+                "update": {
+                    "message": f"**Step {step} · {pending['kind']}** · ⏳ {verb} by {user}: "
+                    "recording…",
+                    "props": {},
                 }
-            action = _action(session, pending["step"])
-            self.post_next(session)
-            return 200, {"update": {"message": decided_text(action, iocs, user), "props": {}}}
+            }
+        finally:
+            if not handed_over:
+                lock.release()
 
     def submit(self, payload: Mapping[str, Any], client: str | None) -> tuple[int, dict[str, Any]]:
         if not self._from_mattermost(client):
@@ -358,8 +516,18 @@ class WarRoom:
             return 200, {"error": "This dialog is not valid: it was not signed by the assistant."}
         user = self.chat.username(str(payload.get("user_id", "")))
         answers = payload.get("submission") or {}
-        with self._lock, self.open_session(str(context["incident"])) as session:
-            pending = self._current(session, context)
+        incident_id = str(context["incident"])
+        try:
+            lock = self._hold(incident_id, LOCK_WAIT_S)
+        except Busy:
+            return 200, {"error": _busy(incident_id)}
+        handed_over = False
+        try:
+            try:
+                with self._opened(incident_id) as session:
+                    pending = self._current(session, context)
+            except UnknownIncident:
+                return 200, {"error": _unknown(incident_id)}
             if pending is None:
                 return 200, {"error": STALE}
             if context["decision"] == "modify":
@@ -370,23 +538,35 @@ class WarRoom:
                     action=(answers.get("action") or "").strip() or None,
                     note=(answers.get("note") or "").strip(),
                 )
-                outcome = "✏️ modified"
+                outcome, waiting = "✏️ modified", "checking the new version…"
             else:
                 review = Review(
                     decision="investigate", by=user, question=str(answers.get("question", ""))
                 )
-                outcome = "🔎 question asked"
-            session.answer(review)
-            if post_id := state.get("post_id"):
-                iocs = indicators(session.incident)
-                self.chat.update(
-                    post_id,
-                    f"**Step {pending['step']} · {pending['kind']} → "
-                    f"{safe(pending['target'], iocs, 120)}** · {outcome} ({user}): see below",
-                    props={},
-                )
-            self.post_next(session)
+                outcome, waiting = "🔎 question asked", "the answer takes a minute or two…"
+            post_id = str(state.get("post_id") or "")
+            iocs = indicators(session.incident)
+            heading = (
+                f"**Step {pending['step']} · {pending['kind']} → "
+                f"{safe(pending['target'], iocs, 120)}** · {outcome} ({user})"
+            )
+            if post_id:  # the buttons go at once: the dialog's answer comes later
+                self.chat.update(post_id, f"{heading}: ⏳ {waiting}", props={})
+
+            def work(session: ResponseSession) -> None:
+                session.answer(review)
+                if post_id:
+                    self.chat.update(post_id, f"{heading}: see below", props={})
+                self.post_next(session)
+
+            self._later(
+                incident_id, lock, f"Step {pending['step']}: the {review.decision} by {user}", work
+            )
+            handed_over = True
             return 200, {}
+        finally:
+            if not handed_over:
+                lock.release()
 
 
 def _action(session: ResponseSession, step: int) -> dict[str, Any]:

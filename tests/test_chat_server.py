@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timedelta
@@ -36,6 +37,7 @@ class FakeChat:
         self.leads = leads
         self.posts: list[dict[str, Any]] = []
         self.updates: list[tuple[str, str]] = []
+        self.update_props: list[Any] = []
         self.dialogs: list[dict[str, Any]] = []
 
     def username(self, user_id: str) -> str:
@@ -55,6 +57,7 @@ class FakeChat:
 
     def update(self, post_id: str, message: str, props: Any = None) -> None:
         self.updates.append((post_id, message))
+        self.update_props.append(props)
 
     def open_dialog(self, trigger_id: str, url: str, dialog: dict[str, Any]) -> None:
         self.dialogs.append({"trigger_id": trigger_id, "url": url, "dialog": dialog})
@@ -77,7 +80,15 @@ class Room:
         self.audit = AuditLog(tmp_path / "audit.jsonl")
         self.incident = honeytoken_incident()
         self.threads.set(self.incident.id, "ROOT")
-        self.room = WarRoom(self.settings, self.chat, self.threads, self.signer, self.open)  # type: ignore[arg-type]
+        # The slow part runs at once here, in the request: what it posts is there on return.
+        self.room = WarRoom(
+            self.settings,
+            self.chat,  # type: ignore[arg-type]
+            self.threads,
+            self.signer,
+            self.open,
+            run=lambda job: job(),
+        )
         self.client = TestClient(create_app(self.room))
         with self.open(self.incident.id) as session:
             session.start()
@@ -85,6 +96,8 @@ class Room:
 
     @contextmanager
     def open(self, incident_id: str) -> Iterator[ResponseSession]:
+        if incident_id != self.incident.id:
+            raise KeyError(incident_id)  # like chat serve: not in the data it reads
         with ResponseSession(
             self.settings,
             self.incident,
@@ -119,19 +132,25 @@ def test_a_response_in_the_war_room(tmp_path: Path) -> None:
     assert room.pending()["kind"] == "block_ip"  # type: ignore[index]
     assert room.chat.posts[0]["root_id"] == "ROOT"
     answer = room.click("approve").json()
-    assert "approved by alice" in answer["update"]["message"]
-    assert answer["update"]["props"] == {}  # the buttons are gone
+    # Mattermost gets its answer at once, the buttons gone; the outcome replaces it after.
+    assert answer["update"] == {
+        "message": "**Step 2 · block_ip** · ⏳ approval by alice: recording…",
+        "props": {},
+    }
+    assert "approved by alice" in room.chat.updates[-1][1]
+    assert room.chat.update_props[-1] == {}
     assert room.pending()["kind"] == "isolate_host"  # type: ignore[index]
 
     # Two-person: alice, then a lead.
-    first = room.click("approve").json()
-    assert "Approvals: 1 of 2 (alice)" in first["update"]["message"]
+    room.click("approve")
+    assert "Approvals: 1 of 2 (alice)" in room.chat.updates[-1][1]
+    assert room.chat.update_props[-1]["attachments"]  # the buttons are back for the second
     again = room.click("approve").json()
     assert again["ephemeral_text"].startswith("You already approved")
     not_lead = room.click("approve", user="u-bob").json()
     assert "must come from a lead (~soc-leads)" in not_lead["ephemeral_text"]
-    lead = room.click("approve", user="u-carol").json()
-    assert "approved by alice, carol" in lead["update"]["message"]
+    room.click("approve", user="u-carol")
+    assert "approved by alice, carol" in room.chat.updates[-1][1]
 
     # Reject the rest, then the results are posted in the thread.
     while room.pending() is not None:
@@ -141,6 +160,81 @@ def test_a_response_in_the_war_room(tmp_path: Path) -> None:
     decisions = [e for e in room.audit.entries() if e.event == "decision"]
     assert {e.actor for e in decisions} == {"alice", "bob", "carol"}
     assert room.audit.verify().ok
+
+
+def test_slow_work_answers_mattermost_at_once_and_keeps_the_incident_busy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """A model's answer takes minutes; Mattermost gives up after 30 s and shows an error."""
+    room = Room(tmp_path)
+    room.room = WarRoom(room.settings, room.chat, room.threads, room.signer, room.open)  # type: ignore[arg-type]
+    room.client = TestClient(create_app(room.room))
+    release, started = threading.Event(), threading.Event()
+    answer = Triager.answer
+
+    def slow(self: Triager, *args: Any, **kwargs: Any) -> Any:
+        started.set()
+        assert release.wait(10)
+        return answer(self, *args, **kwargs)
+
+    monkeypatch.setattr(Triager, "answer", slow)
+    room.click("investigate")
+    state = room.chat.dialogs[-1]["dialog"]["state"]
+    submitted = room.client.post(
+        "/dialogs", json={"user_id": "u-alice", "state": state, "submission": {"question": "?"}}
+    )
+    assert submitted.json() == {}  # returned while the model still works
+    assert started.wait(5)
+    assert room.chat.updates[-1][1].endswith("⏳ the answer takes a minute or two…")
+    busy = room.client.post(
+        "/actions",
+        json={
+            "user_id": "u-bob",
+            "context": room.buttons()["approve"]["integration"]["context"],
+            "post_id": "PX",
+            "trigger_id": "T",
+        },
+    ).json()
+    assert busy["ephemeral_text"].startswith(
+        f"The assistant is still working on {room.incident.id}"
+    )
+    release.set()
+    room.room.close()  # waits for the background work
+    assert room.chat.updates[-1][1].endswith("see below")
+    assert "> Q: ?" in room.chat.posts[-1]["message"]
+    assert room.pending()["answers"]  # type: ignore[index]
+
+
+def test_an_incident_this_server_does_not_read_gets_an_answer_not_an_error(
+    tmp_path: Path,
+) -> None:
+    room = Room(tmp_path)
+    context = room.signer.context("INC-elsewhere", 1, "approve", "v")
+    body = {"user_id": "u-alice", "context": context, "post_id": "PX", "trigger_id": "T"}
+    answer = room.client.post("/actions", json=body)
+    assert answer.status_code == 200
+    assert answer.json()["ephemeral_text"].startswith(
+        "INC-elsewhere is not among the incidents this server reads"
+    )
+
+
+def test_a_failure_in_the_background_is_said_in_the_thread(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    room = Room(tmp_path)
+
+    def broken(self: ResponseSession, review: Any) -> Any:
+        raise RuntimeError("executor down")
+
+    monkeypatch.setattr(ResponseSession, "answer", broken)
+    room.click("approve")
+    assert room.chat.posts[-2]["message"].startswith(
+        "⚠️ Step 2: the approve by alice could not be completed (RuntimeError)"
+    )
+    assert room.buttons()["approve"]  # the step is shown again, its buttons with it
+    monkeypatch.undo()
+    assert room.pending()["kind"] == "block_ip"  # type: ignore[index]  # nothing recorded
+    assert room.room._lock(room.incident.id).acquire(blocking=False)  # and the lock is free
 
 
 def test_calls_not_from_mattermost_are_refused(tmp_path: Path) -> None:
@@ -196,6 +290,11 @@ def test_modify_and_investigate_go_through_dialogs(tmp_path: Path) -> None:
         },
     )
     assert asked.json() == {}
+    assert room.chat.updates[-2] == (
+        "PX",
+        "**Step 2 · block_ip → ip:192\\[.\\]0\\[.\\]2\\[.\\]66** · 🔎 question asked (alice): "
+        "⏳ the answer takes a minute or two…",
+    )
     assert room.chat.updates[-1] == (
         "PX",
         "**Step 2 · block_ip → ip:192\\[.\\]0\\[.\\]2\\[.\\]66** · 🔎 question asked (alice): "

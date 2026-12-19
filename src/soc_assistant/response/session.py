@@ -158,7 +158,8 @@ class ResponseSession:
         self.clock = clock
         path = settings.data_dir / "response.sqlite"
         path.parent.mkdir(parents=True, exist_ok=True)
-        self._db = sqlite3.connect(path, check_same_thread=False)
+        # Sessions of several incidents may write at once (chat serve): wait for each other.
+        self._db = sqlite3.connect(path, check_same_thread=False, timeout=30)
         self.app = self._graph().compile(checkpointer=SqliteSaver(self._db))
         self.config: Any = {"configurable": {"thread_id": incident.id}}
 

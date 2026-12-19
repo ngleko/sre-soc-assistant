@@ -1467,6 +1467,7 @@ def chat_serve(
             )
         finally:
             listener.stop.set()
+            room.close()  # the work in progress ends before the sessions close
 
 
 @app.command()

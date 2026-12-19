@@ -307,6 +307,13 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- War-room clicks and dialogs are answered at once: Mattermost gives up after 30 seconds, and a
+  model's answer to an Investigate, or the actions run by a last decision, take minutes, so
+  analysts saw "Submission failed" or "Action integration error" for work that went on. The
+  slow part now runs in the background, the post showing "⏳" then the outcome; each incident has
+  its own lock, so a question on one no longer holds up the others; a busy incident, or one the
+  server does not read (an older thread), gets a clear answer; a failure is said in the thread
+  and the step shown again.
 - A model server that vanishes mid-call (VPN dropped, host rebooted) is now seen in about two
   minutes: TCP keepalive on the model connections, which still honour `HTTPS_PROXY` and
   `NO_PROXY`. Before, only the 15-minute request timeout ended such a call, once per call.
