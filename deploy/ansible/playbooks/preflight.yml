@@ -42,10 +42,18 @@
           - vault_socassist_indexer_password | default('') is regex('[^A-Za-z0-9]')
           - vault_socassist_indexer_password | default('') not in (secrets | map('extract', vars) | list)
           - vault_socassist_audit_key | default('') is regex('^[0-9a-f]{64,}$')
+          - vault_socassist_api_password | default('') | length >= 16
+          - vault_socassist_api_password | default('') | length <= 64
+          - vault_socassist_api_password | default('') is regex('[a-z]')
+          - vault_socassist_api_password | default('') is regex('[A-Z]')
+          - vault_socassist_api_password | default('') is regex('[0-9]')
+          - vault_socassist_api_password | default('') is regex('[^A-Za-z0-9]')
+          - vault_socassist_api_password | default('') not in (secrets | map('extract', vars) | list)
+          - vault_socassist_api_password | default('') != vault_socassist_indexer_password | default('')
         fail_msg: >-
-          vault_socassist_indexer_password (16 to 64 characters, upper and lower case, a digit,
-          a symbol, unlike the others) and vault_socassist_audit_key (openssl rand -hex 32) are
-          needed in the vault
+          vault_socassist_indexer_password and vault_socassist_api_password (16 to 64 characters,
+          upper and lower case, a digit, a symbol, unlike the others) and
+          vault_socassist_audit_key (openssl rand -hex 32) are needed in the vault
         quiet: true
       when: groups['socassist'] | default([]) | length > 0
       no_log: true

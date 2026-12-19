@@ -66,6 +66,9 @@
         status_code: [200, 201]
       no_log: true
 
+    - name: API | socassist's account and scope, from the inventory
+      ansible.builtin.include_tasks: tasks/executor-scope.yml
+
     - name: Rules | socassist's (honeytokens, hidden cron, executor confirmations)
       ansible.builtin.template:
         src: socassist_rules.xml.j2

@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The executor's scope as code: `socassist_executor_scope: true` on an agent of the inventory
+  gives socassist's Wazuh API account (`soc-assistant`) the right to read it and run active
+  responses on it, nothing else; applied on the Wazuh node with the vault's administrator
+  credential, which never reaches socassist's server; no host in scope deletes the account.
+  The Wazuh API gets a certificate from the stack's CA for the node's address, so socassist
+  checks it across the network as it checks the indexer.
 - socassist deployed with Ansible (`deploy/ansible/playbooks/socassist.yml`), on its own server:
   Wazuh's read-only indexer account and socassist's rules (decoy names from the inventory), a
   system account, each release in its own folder with `/opt/socassist` pointing at the active

@@ -1,0 +1,169 @@
+# socassist's Wazuh API account (soc-assistant) and its scope: the agents of the inventory with
+# socassist_executor_scope: true. It may read them and run active responses on them; nothing else
+# (not the manager, no rules, no users, no other agent). With no agent in scope, the account is
+# removed. Runs on the Wazuh node, as wazuh-wui from the vault: the administrator's credential
+# never reaches socassist's server. Every change goes through the inventory, so through review.
+- name: Scope | never the SIEM, socassist itself or another non-agent
+  ansible.builtin.assert:
+    that: socassist_executor_flagged | reject('in', groups['agents'] | default([])) | list | length == 0
+    fail_msg: socassist_executor_scope may be set on hosts of the `agents` group only
+    quiet: true
+
+- name: Scope | where the API is
+  ansible.builtin.set_fact:
+    scope_names: "{{ socassist_executor_hosts }}"
+    api: "https://{{ ansible_facts.default_ipv4.address }}:55000"
+
+- name: Scope | log in as the API's administrator
+  ansible.builtin.uri:
+    url: "{{ api }}/security/user/authenticate"
+    method: POST
+    user: wazuh-wui
+    password: "{{ vault_wazuh_wui_password }}"
+    force_basic_auth: true
+    ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+  register: admin_login
+  no_log: true
+
+- name: Scope | the API's answers
+  ansible.builtin.set_fact:
+    api_headers:
+      Authorization: "Bearer {{ admin_login.json.data.token }}"
+  no_log: true
+
+- name: Scope | the agents' ids (each must be enrolled)
+  ansible.builtin.uri:
+    url: "{{ api }}/agents?select=id,name&limit=100000"
+    headers: "{{ api_headers }}"
+    ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+  register: agents_api
+  when: scope_names | length > 0
+
+- name: Scope | every agent in scope is known to the manager
+  ansible.builtin.assert:
+    that: missing | length == 0
+    fail_msg: "Not enrolled (run agents.yml first): {{ missing | join(', ') }}"
+    quiet: true
+  vars:
+    missing: "{{ scope_names | difference(agents_api.json.data.affected_items | map(attribute='name') | list) }}"
+  when: scope_names | length > 0
+
+- name: Scope | what exists already
+  ansible.builtin.uri:
+    url: "{{ api }}/security/{{ item }}?search=soc_assistant&limit=500"
+    headers: "{{ api_headers }}"
+    ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+  loop: [policies, roles]
+  register: existing
+  no_log: true
+
+- name: Scope | the account itself
+  ansible.builtin.uri:
+    url: "{{ api }}/security/users?search=soc-assistant"
+    headers: "{{ api_headers }}"
+    ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+  register: existing_user
+  no_log: true
+
+- name: Scope | ids
+  ansible.builtin.set_fact:
+    scope_ids: >-
+      {{ (agents_api.json.data.affected_items | default([]))
+         | selectattr('name', 'in', scope_names) | map(attribute='id') | reject('equalto', '000')
+         | sort | list }}
+    policy_ids: >-
+      {{ dict(existing.results[0].json.data.affected_items | map(attribute='name')
+              | zip(existing.results[0].json.data.affected_items | map(attribute='id'))) }}
+    role_ids: >-
+      {{ existing.results[1].json.data.affected_items | selectattr('name', 'equalto', 'soc_assistant')
+         | map(attribute='id') | list }}
+    user_ids: >-
+      {{ existing_user.json.data.affected_items | selectattr('username', 'equalto', 'soc-assistant')
+         | map(attribute='id') | list }}
+
+- name: Scope | grant (read and run active responses, on those agents only)
+  when: scope_ids | length > 0
+  block:
+    - name: Scope | the two policies, on exactly these agents
+      ansible.builtin.uri:
+        url: "{{ api }}/security/policies{{ ('/' ~ policy_ids[item.name]) if item.name in policy_ids else '' }}"
+        method: "{{ 'PUT' if item.name in policy_ids else 'POST' }}"
+        headers: "{{ api_headers }}"
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+        body_format: json
+        body:
+          name: "{{ item.name }}"
+          policy:
+            actions: ["{{ item.action }}"]
+            resources: "{{ scope_ids | map('regex_replace', '^', 'agent:id:') | list }}"
+            effect: allow
+      loop:
+        - {name: soc_assistant_active_response, action: "active-response:command"}
+        - {name: soc_assistant_read, action: "agent:read"}
+      loop_control: {label: "{{ item.name }}"}
+      register: policies
+      changed_when: true
+      failed_when: policies.json.error | default(1) != 0 or policies.json.data.total_failed_items | default(0) > 0
+
+    - name: Scope | the role
+      ansible.builtin.uri:
+        url: "{{ api }}/security/roles"
+        method: POST
+        headers: "{{ api_headers }}"
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+        body_format: json
+        body: {name: soc_assistant}
+      register: new_role
+      when: role_ids | length == 0
+      changed_when: true
+
+    - name: Scope | its policies
+      ansible.builtin.uri:
+        url: "{{ api }}/security/roles/{{ role_id }}/policies?policy_ids={{ policies.results | map(attribute='json.data.affected_items.0.id') | join(',') }}"
+        method: POST
+        headers: "{{ api_headers }}"
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+      vars:
+        role_id: "{{ role_ids[0] if role_ids else new_role.json.data.affected_items[0].id }}"
+      register: linked
+      # Already linked comes back as a "failed item": not an error.
+      changed_when: linked.json.data.total_affected_items | default(0) > 0
+
+    - name: Scope | the account, with the vault's password
+      ansible.builtin.uri:
+        url: "{{ api }}/security/users{{ ('/' ~ user_ids[0]) if user_ids else '' }}"
+        method: "{{ 'PUT' if user_ids else 'POST' }}"
+        headers: "{{ api_headers }}"
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+        body_format: json
+        body: "{{ {'password': vault_socassist_api_password} if user_ids
+                  else {'username': 'soc-assistant', 'password': vault_socassist_api_password} }}"
+      register: account
+      no_log: true
+      changed_when: true
+      failed_when: account.json.error | default(1) != 0
+
+    - name: Scope | the account gets the role, and only it
+      ansible.builtin.uri:
+        url: "{{ api }}/security/users/{{ user_id }}/roles?role_ids={{ role_id }}"
+        method: POST
+        headers: "{{ api_headers }}"
+        ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+      vars:
+        user_id: "{{ user_ids[0] if user_ids else account.json.data.affected_items[0].id }}"
+        role_id: "{{ role_ids[0] if role_ids else new_role.json.data.affected_items[0].id }}"
+      register: user_role
+      changed_when: user_role.json.data.total_affected_items | default(0) > 0
+
+- name: Scope | revoke (no agent in scope, so no account)
+  ansible.builtin.uri:
+    url: "{{ api }}/security/users?user_ids={{ user_ids | join(',') }}"
+    method: DELETE
+    headers: "{{ api_headers }}"
+    ca_path: /etc/wazuh-indexer/certs/root-ca.pem
+  when: scope_ids | length == 0 and user_ids | length > 0
+  changed_when: true
+
+- name: Scope | what socassist may act on
+  ansible.builtin.debug:
+    msg: "{{ 'soc-assistant may act on: ' ~ (scope_names | join(', ')) if scope_names else 'soc-assistant has no scope (account removed or never created)' }}"

@@ -157,6 +157,26 @@ Then it runs `soca doctor` and prints what is still missing. **It starts nothing
 8). It does not seal the knowledge base either: read the runbooks, run `soca kb seal` (as root,
 see the guide), and put the digest in `socassist_kb_manifest_sha256`.
 
+**What socassist may act on.** Its executor uses a Wazuh API account, `soc-assistant`, allowed
+to read and to run active responses on the agents in its scope, and nothing else (not the
+manager, no rules, no users). The scope is the inventory: `socassist_executor_scope: true` on a
+host of the `agents` group. The playbook applies it on the Wazuh node with the administrator's
+credential from the vault, so that credential never reaches socassist's server, which reads
+attacker-controlled data; every change of scope goes through the inventory, so through review
+and history. With no host in scope, the account is deleted.
+
+An action needs three things, owned by different decisions:
+
+| Lock | Where | Set by |
+|---|---|---|
+| The host accepts active response | `socassist_active_response: true` (the agent's own setting) | the host's owner |
+| socassist may act on the host | `socassist_executor_scope: true` (the API account's scope) | the SOC's lead, reviewed |
+| The executor acts at all | `socassist_settings: {SOCA_RESPONSE_EXECUTOR: wazuh}` (otherwise dry run) | the SOC |
+
+and then a human approval of each action in the war room. The API's own certificate names only
+`localhost`; the playbook replaces it with one signed by the stack's CA for the node's address,
+which socassist checks as it checks the indexer.
+
 **Decoys** (`socassist_honeytoken_users`, `socassist_honeytoken_files`): choose names that exist
 nowhere and keep them out of any shared repository: a published decoy is no decoy.
 

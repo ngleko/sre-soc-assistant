@@ -64,3 +64,15 @@ socassist_kb_manifest_sha256: ""      # from `socassist kb seal`, after reviewin
 socassist_settings: {}                # any other SOCA_* setting (war room, executor...)
 socassist_services: [socassist-watch.service, socassist-chat.service, socassist-purge.timer]
 socassist_services_enabled: false     # true once `soca doctor` is clean
+
+# socassist's executor scope: the agents it may act on (after a human approves). Set
+# socassist_executor_scope: true on a host of the `agents` group; applied by socassist.yml on the
+# Wazuh node, with the vault's administrator credential, never from socassist's server. Acting
+# also needs the host's own consent (socassist_active_response: true) and the executor switched
+# on (socassist_settings: {SOCA_RESPONSE_EXECUTOR: wazuh}).
+socassist_executor_scope: false
+socassist_executor_flagged: >-
+  {{ hostvars | dict2items | selectattr('value.socassist_executor_scope', 'defined')
+     | selectattr('value.socassist_executor_scope') | map(attribute='key') | list }}
+socassist_executor_hosts: >-
+  {{ groups['agents'] | default([]) | select('in', socassist_executor_flagged) | list }}

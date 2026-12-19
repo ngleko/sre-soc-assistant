@@ -11,3 +11,4 @@ vault_wazuh_enrolment_password: "CHANGE-ME"      # agents' enrolment (port 1515)
 # With a socassist server (playbooks/socassist.yml):
 vault_socassist_indexer_password: "CHANGE-ME"    # socassist-reader: read-only on the event indices
 vault_socassist_audit_key: "CHANGE-ME"           # openssl rand -hex 32; keep a copy off the server
+vault_socassist_api_password: "CHANGE-ME"        # soc-assistant: the executor, on its scope only

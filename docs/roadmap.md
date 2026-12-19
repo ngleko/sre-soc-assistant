@@ -241,7 +241,8 @@ chain, false positives included.
   opts in, profiles as Wazuh groups: [deploy/ansible/](../deploy/ansible/)); the Wazuh node
   behind a default-deny firewall loaded with an automatic rollback; socassist on its own server
   (read-only indexer account, releases side by side, production mode first, services started
-  only when asked); still to do: `socassist agents` (list, scope), Windows agents through
+  only when asked; its executor's scope as code, applied with the vault's administrator
+  credential, never from socassist's server); still to do: `socassist agents list`, Windows agents through
   Intune or SCCM, a guide from zero, a public cloud.
 - **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
   agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows

@@ -204,6 +204,44 @@
       loop_control: {label: "{{ item.dest }}"}
       notify: Restart the manager
 
+    # The API's own certificate is self-signed for "localhost": nobody can check it across the
+    # network. The stack's CA (the indexer's, which socassist already trusts) signs one for the
+    # node's address and name. Its key never leaves the control node.
+    - name: API certificate, signed by the stack's CA (on the control node)
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        cd "{{ socassist_artifacts }}"
+        ca=certs/wazuh-certificates
+        openssl req -newkey rsa:3072 -sha256 -nodes -keyout manager-api.key -out manager-api.csr \
+          -subj "/O=Wazuh/CN={{ socassist_wazuh_node_address }}"
+        {
+          echo "subjectAltName=IP:{{ socassist_wazuh_node_address }},DNS:{{ inventory_hostname }}"
+          echo "basicConstraints=critical,CA:FALSE"
+          echo "keyUsage=critical,digitalSignature,keyEncipherment"
+          echo "extendedKeyUsage=serverAuth"
+        } > manager-api.ext
+        openssl x509 -req -sha256 -days 825 -in manager-api.csr -CA $ca/root-ca.pem \
+          -CAkey $ca/root-ca.key -CAcreateserial -extfile manager-api.ext -out manager-api.pem
+        rm -f manager-api.csr manager-api.ext
+      args:
+        creates: "{{ socassist_artifacts }}/manager-api.pem"
+      delegate_to: localhost
+      become: false
+
+    - name: The API presents it
+      ansible.builtin.copy:
+        src: "{{ socassist_artifacts }}/{{ item.src }}"
+        dest: "/var/ossec/api/configuration/ssl/{{ item.dest }}"
+        owner: wazuh
+        group: wazuh
+        mode: "0400"
+      loop:
+        - {src: manager-api.pem, dest: server.crt}
+        - {src: manager-api.key, dest: server.key}
+      loop_control: {label: "{{ item.dest }}"}
+      notify: Restart the manager
+
     # Wazuh's Filebeat template hard-codes the archives off.
     - name: Filebeat ships the archived events too
       ansible.builtin.replace:
