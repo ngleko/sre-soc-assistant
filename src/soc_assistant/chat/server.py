@@ -690,8 +690,14 @@ def create_app(room: WarRoom) -> Starlette:
         status, body = await _in_thread(room.submit, payload, _client(request))
         return JSONResponse(body, status_code=status)
 
+    async def healthz(request: Request) -> JSONResponse:
+        # For a load balancer or a container runtime: alive, nothing more. The details are in
+        # the heartbeat file that `socassist health` reads.
+        return JSONResponse({"status": "ok"})
+
     return Starlette(
         routes=[
+            Route("/healthz", healthz, methods=["GET"]),
             Route("/actions", actions, methods=["POST"]),
             Route("/dialogs", dialogs, methods=["POST"]),
         ]

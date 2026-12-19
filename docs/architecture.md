@@ -249,6 +249,7 @@ service account, never committed:
 | `reports/` | post-incident reports | `report` |
 | `eval/` | evaluation results and the ATT&CK Navigator layer | `eval*`, `redteam` |
 | `exports/` | data subjects' exports (mode 600) | `subject export` |
+| `health/` | each service's heartbeat: last round, next due, what fails | `watch`, `chat serve`; read by `health` |
 
 None of it is kept forever: `socassist purge` (`retention.py`, daily) deletes everything about an
 incident idle for `SOCA_RETENTION_DAYS`, and cuts the oldest audit entries after

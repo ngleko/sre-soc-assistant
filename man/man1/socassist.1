@@ -383,6 +383,27 @@ Simulated\-analyst sessions, 3 seeds, with injections in the tools' output.
 socassist eval\-response \-\-seeds 3
 .EE
 .RE
+.SS health
+\fBsocassist health\fR [OPTIONS]
+.PP
+Whether watch and chat serve are alive and well, for monitoring (Nagios exit codes).
+.RS
+.TP
+\fB\-\-service\fR, \fB\-s\fR \fITEXT\fR
+watch or chat; repeatable. Default: those that reported.
+.TP
+\fB\-\-json\fR
+One JSON object, for monitoring.
+.RE
+.PP
+\fIExamples\fR
+.PP
+For monitoring: both services, Nagios exit codes.
+.RS
+.EX
+socassist health -s watch -s chat
+.EE
+.RE
 .SS incidents
 \fBsocassist incidents\fR [OPTIONS]
 .PP

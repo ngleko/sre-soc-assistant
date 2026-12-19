@@ -64,6 +64,7 @@ class Listener:
         self.threads = threads
         self.ask = ask
         self.stop = threading.Event()
+        self.connected = False  # read by the heartbeat: questions arrive only while connected
 
     def start(self) -> threading.Thread:
         thread = threading.Thread(target=self.run, name="war-room-listener", daemon=True)
@@ -78,6 +79,7 @@ class Listener:
                     self.ws_url, additional_headers={"Authorization": f"Bearer {self.token}"}
                 ) as ws:
                     delay = 1.0
+                    self.connected = True
                     while not self.stop.is_set():
                         try:
                             raw = ws.recv(timeout=1)
@@ -85,6 +87,7 @@ class Listener:
                             continue
                         self.handle(json.loads(raw))
             except (OSError, WebSocketException, json.JSONDecodeError) as exc:
+                self.connected = False
                 log.warning("war room stream lost (%s), reconnecting in %.0f s", exc, delay)
                 self.stop.wait(delay)
                 delay = min(delay * 2, 30)

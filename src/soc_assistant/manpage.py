@@ -171,6 +171,12 @@ EXAMPLES: dict[str, list[tuple[str, str]]] = {
         ("Check the hash chain: any edited or removed entry is reported.", "socassist audit verify")
     ],
     "audit head": [("Print the last hash, to keep elsewhere.", "socassist audit head")],
+    "health": [
+        (
+            "For monitoring: both services, Nagios exit codes.",
+            "socassist health -s watch -s chat",
+        )
+    ],
     "subject export": [
         (
             "What socassist holds about one person, for a GDPR access request.",

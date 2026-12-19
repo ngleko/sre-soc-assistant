@@ -387,6 +387,12 @@ SSH logins becomes one quiet digest per host, until something else happens on th
 model or the chat is down, incidents wait in a queue; if the indexer is down, it backs off and
 retries.
 
+**Is it working?** A service can run and see nothing (the indexer refuses it). So `watch` and
+`chat serve` each write a **heartbeat** at every round: when, when the next one is due, what is
+failing. `socassist health` reads them and answers in the format the company's monitoring
+already speaks (Nagios: `OK`, `WARNING`, `CRITICAL`, exit codes 0 to 3). A silence of three
+rounds is itself an alarm: a hung service no longer beats.
+
 ## 15. Running it on real data: production mode
 
 In the lab, socassist is forgiving: it runs with no audit key, reads Wazuh as `admin`, accepts

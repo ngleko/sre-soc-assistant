@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Health checks: `watch` and `chat serve` write a heartbeat at every round, and
+  `socassist health` judges them (ok, degraded, stale, stopped, missing) with the Nagios exit
+  codes that Nagios, Icinga, Zabbix, Centreon and Checkmk run, or `--json`; it runs on a
+  deployment production mode still refuses. The callback server answers `GET /healthz`.
 - `socassist subject export VALUE` for a data subject's access request (GDPR art. 15): every
   store searched for an account, address, e-mail address or analyst's name, whole words only,
   into a Markdown file of mode 600 for the DPO, purged with the rest; the audit log records the

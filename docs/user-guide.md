@@ -637,6 +637,11 @@ reads). External intelligence services are not asked unless you add `--external-
 then each indicator only once per run. List your administrators' public addresses in
 `SOCA_TRUSTED_SOURCES`, or their own sessions become incidents.
 
+`uv run socassist health` tells whether `watch` and `chat serve` are working, not only running
+(`OK`, `WARNING` when the indexer or the war room fails, `CRITICAL` when one is silent or
+stopped), from the heartbeat each writes in `.data/health/`: the check a company's monitoring
+runs ([deployment.md](deployment.md#9-operate)).
+
 ## 12. Troubleshooting
 
 | Symptom | Likely cause | Fix |

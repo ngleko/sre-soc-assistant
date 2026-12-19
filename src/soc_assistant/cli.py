@@ -22,7 +22,7 @@ from rich.table import Table
 from rich.text import Text
 from rich.tree import Tree
 
-from soc_assistant import __version__, retention, subject
+from soc_assistant import __version__, health, retention, subject
 from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
@@ -103,7 +103,7 @@ def _print_version(value: bool) -> None:
 
 # Commands that only look (diagnose, verify, list): they run in production even when it is not
 # fit, so that one can see why.
-_READ_ONLY = {"doctor", "version", "audit", "incidents"}
+_READ_ONLY = {"doctor", "version", "audit", "incidents", "health"}
 
 
 @app.callback()
@@ -1596,13 +1596,20 @@ def chat_serve(
             str(settings.chat_url), token, bot["id"], bot["username"], channel, threads, room.ask
         )
         listener.start()
+        heart = health.Heart(settings.data_dir, "chat")
+        heart.beat(settings.chat_tick_s, [])
 
         def remind() -> None:
             while not listener.stop.wait(settings.chat_tick_s):
+                problems = []
                 try:
                     room.tick()
                 except Exception:  # a failed round must not stop the reminders
                     logging.getLogger(__name__).exception("regulatory clock round failed")
+                    problems.append("a regulatory clock round failed: see the service's journal")
+                if not listener.connected:
+                    problems.append("Mattermost's event stream is down: questions are not heard")
+                heart.beat(settings.chat_tick_s, problems)
 
         threading.Thread(target=remind, name="war-room-clocks", daemon=True).start()
         console.print(
@@ -1620,6 +1627,47 @@ def chat_serve(
         finally:
             listener.stop.set()
             room.close()  # the work in progress ends before the sessions close
+            heart.stop()
+
+
+@app.command("health")
+def health_check(
+    service: Annotated[
+        list[str] | None,
+        typer.Option(
+            "--service", "-s", help="watch or chat; repeatable. Default: those that reported."
+        ),
+    ] = None,
+    as_json: Annotated[
+        bool, typer.Option("--json", help="One JSON object, for monitoring.")
+    ] = False,
+) -> None:
+    """Whether watch and chat serve are alive and well, for monitoring (Nagios exit codes)."""
+    settings = get_settings()
+    wanted = service or [
+        s for s in health.SERVICES if (settings.data_dir / "health" / f"{s}.json").exists()
+    ]
+    unknown = sorted(set(wanted) - set(health.SERVICES))
+    if unknown:
+        err.print(Text(f"unknown service: {', '.join(unknown)} (watch, chat)", style="red"))
+        raise typer.Exit(3)
+    now = datetime.now(UTC)
+    verdicts = [health.judge(settings.data_dir, s, now) for s in wanted]
+    code = health.overall(verdicts)
+    label = {0: "OK", 1: "WARNING", 2: "CRITICAL", 3: "UNKNOWN"}[code]
+    if as_json:
+        body = {
+            "status": label,
+            "services": {v.service: {"status": v.status, "detail": v.detail} for v in verdicts},
+        }
+        typer.echo(json.dumps(body))
+    elif not verdicts:
+        typer.echo("UNKNOWN - no service has reported yet (is watch or chat serve running?)")
+    else:
+        typer.echo(
+            f"{label} - " + "; ".join(f"{v.service} {v.status}: {v.detail}" for v in verdicts)
+        )
+    raise typer.Exit(code)
 
 
 @app.command()
@@ -1828,6 +1876,8 @@ def watch(
         for sig in (signal.SIGINT, signal.SIGTERM):
             signal.signal(sig, lambda *_: stop.set())
 
+    heart = None if dry_run else health.Heart(settings.data_dir, "watch")
+
     def loop(sink: Any) -> None:
         watcher = Watcher(
             settings,
@@ -1840,9 +1890,11 @@ def watch(
         failing = 0
         while not stop.is_set():
             delay = settings.watch_interval_s
+            problems: list[str] = []
             try:
                 report = watcher.cycle()
                 failing = 0
+                problems = report.errors
                 line = (
                     f"read {report.read} · window {report.window} · incidents {report.incidents}"
                     f" · new {report.new} · grown {report.grown} · merged {report.merged}"
@@ -1861,13 +1913,19 @@ def watch(
                 failing += 1
                 delay = min(settings.watch_interval_s * 2**failing, 600)
                 err.print(Text(f"Indexer unreachable ({exc}); retry in {delay:.0f} s", "yellow"))
+                problems = [f"indexer unreachable: {exc}"]
             except Exception:  # unattended: a bug in one cycle must not stop the watch
                 failing += 1
                 delay = min(settings.watch_interval_s * 2**failing, 600)
                 log.exception("watch cycle failed; retry in %.0f s", delay)
+                problems = ["a watch cycle failed: see the service's journal"]
+            if heart:
+                heart.beat(delay, problems)
             if once:
                 return
             stop.wait(delay)
+        if heart:
+            heart.stop()
 
     if dry_run:
         loop(_ConsoleSink())

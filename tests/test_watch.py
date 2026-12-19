@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import threading
 from collections.abc import Iterable, Mapping
 from datetime import UTC, datetime, timedelta
@@ -475,6 +476,9 @@ def test_the_command_opens_threads_that_chat_serve_can_answer(
     again = runner.invoke(cli.app, ["watch", "--once"])
     assert again.exit_code == 0, again.output
     assert len([p for p in room.posts if p["root_id"] is None]) == len(roots)  # nothing twice
+    healthy = runner.invoke(cli.app, ["health", "--json"])
+    assert healthy.exit_code == 0, healthy.output  # the run beat, with no problem
+    assert json.loads(healthy.output)["services"]["watch"]["status"] == "ok"
 
 
 def test_the_noise_thread_is_opened_once_then_replied_to(tmp_path: Path) -> None:

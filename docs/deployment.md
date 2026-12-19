@@ -269,12 +269,46 @@ cursor. `chat serve` is stopped with SIGINT, so that it never cuts an audit writ
 
 | When | What | How |
 |---|---|---|
-| continuously | the services are up; `watch` cycles | `systemctl status socassist-watch socassist-chat`; a failing cycle backs off up to 10 min and logs why |
+| continuously | the services are up and well | your monitoring runs `soca health` (below); a failing cycle backs off up to 10 min and logs why in `journalctl` |
 | daily | the war room: decide, ask, close | [user guide, section 6](user-guide.md#6-using-the-cli) |
 | weekly | the audit chain is intact, and its head written elsewhere | `soca audit verify`; `soca audit head` into a ticket |
 | weekly | what each routine entry covered; expired entries | `soca context check --since now-7d`; `soca doctor` |
 | monthly | the model still triages as well | `make eval-purple` (and `make eval`) on the deployed model |
 | each release | upgrade | below |
+
+**Monitoring.** `systemctl status` tells whether a process runs, not whether it works: a
+`watch` that cannot reach the indexer is "active (running)" and sees nothing. So each service
+writes a heartbeat at every round (`health/watch.json`, `health/chat.json` in the data
+directory: when, when the next is due, what is failing), and `socassist health` judges them:
+
+```text
+$ soca health
+WARNING - watch degraded: indexer unreachable: connection refused, last fine 0:12:40 ago; chat ok: beat 21 s ago
+```
+
+| Status | Meaning | Exit code |
+|---|---|---:|
+| `ok` | beat recently, nothing failing | 0 |
+| `degraded` | alive, but the indexer, the war room or a round is failing | 1 |
+| `stale` | no beat for three intervals: hung, or killed | 2 |
+| `stopped` | stopped cleanly (an upgrade, a `systemctl stop`) | 2 |
+| `missing` | never reported, or `--service` names one that never ran | 2 |
+
+The exit codes are the Nagios plugin convention, run as-is by Nagios, Icinga, Zabbix, Centreon
+and Checkmk; `--json` gives the same for anything else. Name the services you expect, so that one
+that never started is an alert too: `soca health -s watch -s chat`. The data directory is
+readable by the service account only, so give your monitoring agent that one command and
+nothing more, in `/etc/sudoers.d/socassist-health` (`visudo -f` checks it):
+
+```text
+nagios ALL=(socassist) NOPASSWD: /opt/socassist/.venv/bin/socassist health *
+```
+
+The check then runs `sudo -u socassist SOCA_HOME=/opt/socassist /opt/socassist/.venv/bin/socassist
+health -s watch -s chat` (with `Defaults env_keep += "SOCA_HOME"`, or `SOCA_HOME` set in the
+service's environment file). It works in production mode on a deployment that is not yet fit,
+like `doctor`. The callback server also answers `GET /healthz` with `{"status": "ok"}`, for a
+load balancer or a container runtime: alive, nothing more.
 
 **When the model server is down**, detection and correlation continue: `watch` keeps the
 incidents in its queue and triages them when the model answers again. A server that disappears
