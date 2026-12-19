@@ -5,6 +5,7 @@ from __future__ import annotations
 import getpass
 import json
 import logging
+import os
 import threading
 import time
 from collections.abc import Iterator
@@ -95,8 +96,14 @@ def _print_version(value: bool) -> None:
         raise typer.Exit()
 
 
+# Commands that only look (diagnose, verify, list): they run in production even when it is not
+# fit, so that one can see why.
+_READ_ONLY = {"doctor", "version", "audit", "incidents"}
+
+
 @app.callback()
 def _main(
+    ctx: typer.Context,
     _version: Annotated[
         bool,
         typer.Option(
@@ -112,7 +119,33 @@ def _main(
 
     Settings come from the .env of SOCA_HOME (or of the current folder) and SOCA_* variables.
     """
-    configure_logging(get_settings().log_level)
+    settings = get_settings()
+    configure_logging(settings.log_level)
+    gated = settings.mode == "production" and ctx.invoked_subcommand not in _READ_ONLY
+    if gated and (problems := settings.production_problems()):
+        err.print(Text("Production mode: not fit for real data yet.", style="red bold"))
+        for problem in problems:
+            err.print(Text(f"  * {problem}"))
+        err.print("socassist doctor shows the same; SOCA_MODE=lab for a test bench.")
+        raise typer.Exit(2)
+
+
+def _who(by: str | None) -> str:
+    """Who answers: the operating-system account (the one who ran sudo, when the command runs
+    as the service account). In production, a declared --by is refused: anyone could type any
+    name, and the audit log would believe it."""
+    if by and get_settings().mode == "production":
+        err.print(
+            Text(
+                "In production, who decides is your own account: --by is refused. Run the "
+                "command as yourself (sudo -u socassist keeps your name).",
+                style="red",
+            )
+        )
+        raise typer.Exit(2)
+    account = getpass.getuser()
+    sudo = os.environ.get("SUDO_USER", "")
+    return by or (sudo if sudo and sudo != "root" else account)
 
 
 @app.command()
@@ -168,6 +201,17 @@ def doctor(
                     else "[red]missing[/] - pull it or fix SOCA_LLM_MODEL / SOCA_EMBED_MODEL",
                 )
         table.add_row("Provider", settings.llm_provider)
+        if settings.mode == "production":
+            problems = settings.production_problems()
+            ok &= not problems
+            table.add_row(
+                "Mode",
+                "[green]production, fit for real data[/]"
+                if not problems
+                else "[red]production, NOT fit:[/] " + escape("; ".join(problems)),
+            )
+        else:
+            table.add_row("Mode", "lab (SOCA_MODE=production checks the deployment)")
         table.add_row("Context window (num_ctx)", str(settings.num_ctx))
         kb_check = integrity.verify(settings.knowledge_dir, settings.kb_manifest_sha256)
         table.add_row(
@@ -1034,7 +1078,7 @@ def case_close(
         console.print(Text(f"Cannot close {case_id}: {exc}", style="red"))
         raise typer.Exit(1) from exc
     audit_log(settings).append(
-        by or getpass.getuser(),
+        _who(by),
         "case.closed",
         case.incident_id,
         {
@@ -1257,7 +1301,7 @@ def respond_run(
 ) -> None:
     """Start (triage, policy) or resume a response, and answer its checkpoints one by one."""
     settings = get_settings()
-    analyst = by or getpass.getuser()
+    analyst = _who(by)
     with _response(settings, incident, fixtures, since, until) as session:
         fresh = not session.state()
         with err.status(f"Triaging {incident} with {settings.llm_model}…"):
@@ -1295,7 +1339,7 @@ def respond_answer(
     settings = get_settings()
     review = Review(
         decision=decision,
-        by=by or getpass.getuser(),
+        by=_who(by),
         note=note,
         target=target,
         action=action,
@@ -1342,7 +1386,7 @@ def respond_rollback(
     settings = get_settings()
     with _response(settings, incident, fixtures, since, until) as session:
         try:
-            result = session.rollback(step, by or getpass.getuser(), note)
+            result = session.rollback(step, _who(by), note)
         except ValueError as exc:
             console.print(Text(str(exc), style="red"))
             raise typer.Exit(1) from exc
@@ -1534,7 +1578,7 @@ def report(
             console.print(Text(f"War room not ready: {exc}", style="red"))
             raise typer.Exit(1) from exc
         console.print("Attached to the incident's thread.")
-    log.append(getpass.getuser(), REPORT_EVENT, incident, report_entry(written, posted=post))
+    log.append(_who(None), REPORT_EVENT, incident, report_entry(written, posted=post))
 
 
 # --- socassist watch (ADR 0011) ------------------------------------------------------------------

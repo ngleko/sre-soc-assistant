@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Production mode (`SOCA_MODE=production`): the commands that triage, decide, act or report
+  refuse to start until the deployment is fit for real data (an audit key of 32 characters or
+  more, a SIEM account other than `admin`, a data directory closed to other users, a local model
+  or pseudonymisation), `doctor` says why; the audit log names the operating-system account (the
+  person behind `sudo -u socassist`), and `--by` is refused. In the lab, `SUDO_USER` is now used
+  too.
 - Notifications for analysts away from the war room: a new incident at or above
   `SOCA_CHAT_NOTIFY_MIN_SEVERITY` (`high`), or one that grows into it, mentions
   `SOCA_CHAT_NOTIFY` (`@channel`) in its thread, so Mattermost sends an e-mail or a phone

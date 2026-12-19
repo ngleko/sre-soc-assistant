@@ -160,6 +160,24 @@ documents each one). The ones a company must decide:
 | `SOCA_CHAT_*` | war room: URL, bot token, action key, listen address, Mattermost's address |
 | `SOCA_NIS2_ENTITY` | whether your organisation is an essential or important entity under NIS2 |
 | `SOCA_LLM_PSEUDONYMISE` | keep `on` for any hosted model |
+| `SOCA_MODE` | `production` on real data: next section |
+
+### Production mode
+
+With `SOCA_MODE=production`, every command that triages, decides, acts or writes a report
+refuses to start (exit code 2, the reasons listed) until the deployment is fit for real data:
+
+| Check | Why |
+|---|---|
+| `SOCA_AUDIT_KEY` set, 32 characters or more | without it, whoever can write the audit log can rewrite it unnoticed |
+| `SOCA_WAZUH_INDEXER_USER` is not `admin` | a bug or a compromise of socassist must not be able to delete evidence |
+| the data directory is closed to other users (`o-rwx`) | it holds the audit log, cases and reports: personal data |
+| the model is local (loopback or private address), or `SOCA_LLM_PSEUDONYMISE=on` | real accounts and addresses must not reach a provider in clear |
+
+`socassist doctor`, `audit`, `incidents` and `version` still run, so that you can see what is
+wrong. Production also changes **who** the audit log names: the operating-system account, and
+under `sudo -u socassist` the person who ran sudo (`SUDO_USER`); `--by` is refused, since anyone
+could type any name. In the war room, the name always comes from Mattermost's session.
 
 ### 7.1 The organisation context
 
@@ -276,6 +294,7 @@ hand until it does. Evidence archives collected on hosts have their own rules
 - [ ] socassist reads Wazuh with the read-only account, acts with the scoped API account.
 - [ ] `/etc/socassist` is `750 root:socassist`, its files `640`: only root writes them, only the
       service account reads them; secrets exist nowhere else on disk.
+- [ ] `SOCA_MODE=production`, and `socassist doctor` shows it fit for real data.
 - [ ] `SOCA_AUDIT_KEY` is set and stored outside this server; the audit head is recorded weekly.
 - [ ] The knowledge base and the organisation context are reviewed, sealed, and their digests
       pinned in the env file.

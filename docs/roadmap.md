@@ -212,9 +212,11 @@ chain, false positives included.
 
 ## Phase 8 — Production hardening ⏳
 
-- **Production mode**: refuse to start without an audit key, a dry-run executor unless
-  explicitly changed, authenticated identities for every decision (the war room's, or the
-  operating-system account on the command line, never a declared name).
+- **Production mode** ✅ (`SOCA_MODE=production`, [deployment.md](deployment.md#production-mode)):
+  refuses to start without an audit key, with the SIEM's `admin` account, with a data directory
+  open to other users, or with real data going to a hosted model in clear; identities come from
+  the war room's session or the operating-system account, never a declared name. The executor
+  was already dry-run unless explicitly changed.
 - **Personal data**: retention and purge of `.data` (audit log, cases, reports, sessions) with
   a configurable period, minimisation, an export for data-subject requests.
 - **Injection screen** for other languages and obfuscations (leetspeak, French, Unicode tricks),

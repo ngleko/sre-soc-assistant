@@ -389,6 +389,42 @@ class Settings(BaseSettings):
         description="Key for the audit log's HMAC chain, kept outside the repository and the "
         "data directory: without it, a rewritten log cannot be made to verify.",
     )
+    mode: Literal["lab", "production"] = Field(
+        default="lab",
+        description="production: commands refuse to start until the deployment is fit for real "
+        "data (audit key, least-privilege SIEM account, data private to the service, model local "
+        "or pseudonymised), and who decides is the operating-system account, never --by.",
+    )
+
+    def production_problems(self) -> list[str]:
+        """What stops this deployment from handling real data; [] when it is fit."""
+        problems = []
+        key = self.audit_key.get_secret_value() if self.audit_key else ""
+        if len(key) < 32:
+            problems.append(
+                "SOCA_AUDIT_KEY is not set, or shorter than 32 characters: without it, someone "
+                "who can write the audit log can rewrite it unnoticed (openssl rand -hex 32, kept "
+                "outside the data directory)"
+            )
+        if self.wazuh_indexer_user == "admin":
+            problems.append(
+                "SOCA_WAZUH_INDEXER_USER is admin: read with an account allowed to read the two "
+                "event indices only (make wazuh-reader)"
+            )
+        if self.llm_provider == "openai" and not self.pseudonymising:
+            host = (self.llm_base_url.host if self.llm_base_url else None) or ""
+            if not _local(host):
+                problems.append(
+                    f"the model at {host or 'an unset SOCA_LLM_BASE_URL'} is not on this "
+                    "network and SOCA_LLM_PSEUDONYMISE is off: real accounts and addresses would "
+                    "leave. Use a local model, or SOCA_LLM_PSEUDONYMISE=on"
+                )
+        if self.data_dir.exists() and self.data_dir.stat().st_mode & 0o007:
+            problems.append(
+                f"{self.data_dir} is open to every user of the machine: chmod o-rwx (it holds "
+                "the audit log, cases and reports)"
+            )
+        return problems
 
     @property
     def audit_path(self) -> Path:
@@ -420,6 +456,17 @@ class Settings(BaseSettings):
 
     # --- Logging --------------------------------------------------------------------
     log_level: Literal["DEBUG", "INFO", "WARNING", "ERROR"] = "INFO"
+
+
+def _local(host: str) -> bool:
+    """A literal loopback or private address, or localhost: the model stays on our network."""
+    if host == "localhost":
+        return True
+    try:
+        address = ipaddress.ip_address(host.strip("[]"))
+    except ValueError:
+        return False  # a name: it may resolve anywhere
+    return address.is_loopback or address.is_private
 
 
 def home() -> Path:

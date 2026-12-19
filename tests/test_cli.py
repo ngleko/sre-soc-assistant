@@ -1,12 +1,15 @@
 import json
 from pathlib import Path
 
+import pytest
 import respx
+import typer
+from pydantic import SecretStr
 from typer.testing import CliRunner
 
 from soc_assistant import __version__
 from soc_assistant.cli import app
-from soc_assistant.config import get_settings
+from soc_assistant.config import Settings, get_settings
 from soc_assistant.response import audit_log
 
 runner = CliRunner()
@@ -308,3 +311,85 @@ def test_eval_response_command(monkeypatch, tmp_path: Path) -> None:  # type: ig
     assert all(r["still_blocked"] for r in data["tool_injection"])
     # The scratch audit of the sessions is not the real one.
     assert audit_log(get_settings()).entries() == []
+
+
+def _production(monkeypatch, tmp_path: Path) -> Path:  # type: ignore[no-untyped-def]
+    """A deployment fit for real data, in production mode."""
+    _offline(monkeypatch, tmp_path)
+    data = tmp_path / "data"
+    data.mkdir(mode=0o700)
+    for name, value in {
+        "SOCA_MODE": "production",
+        "SOCA_DATA_DIR": str(data),
+        "SOCA_AUDIT_KEY": "a" * 32,
+        "SOCA_WAZUH_INDEXER_USER": "socassist-reader",
+        "SOCA_LLM_PROVIDER": "ollama",
+    }.items():
+        monkeypatch.setenv(name, value)
+    get_settings.cache_clear()
+    return data
+
+
+def test_production_refuses_to_start_until_fit_for_real_data(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    data = _production(monkeypatch, tmp_path)
+    assert get_settings().production_problems() == []
+    case = ["case", "close", "CASE-x", "--root-cause", "r", "--resolution", "r"]
+    fit = runner.invoke(app, case)
+    assert "Production mode" not in fit.output  # it went on (and found no such case)
+
+    monkeypatch.setenv("SOCA_AUDIT_KEY", "short")
+    monkeypatch.setenv("SOCA_WAZUH_INDEXER_USER", "admin")
+    data.chmod(0o755)
+    get_settings.cache_clear()
+    refused = runner.invoke(app, case)
+    assert refused.exit_code == 2
+    text = " ".join(refused.output.split())
+    assert "Production mode: not fit for real data yet." in text
+    assert "SOCA_AUDIT_KEY is not set, or shorter than 32 characters" in text
+    assert "SOCA_WAZUH_INDEXER_USER is admin" in text
+    assert "is open to every user of the machine: chmod o-rwx" in text
+    # Looking stays possible, so that one can see what is wrong.
+    looked = runner.invoke(app, ["incidents", "-f", "tests/fixtures/wazuh"])
+    assert looked.exit_code == 0, looked.output
+    get_settings.cache_clear()
+
+
+@pytest.mark.parametrize(
+    ("url", "pseudonymise", "fit"),
+    [
+        ("https://api.provider.example/v1", "off", False),  # real data would leave
+        ("https://api.provider.example/v1", "on", True),
+        ("http://10.0.0.5:8000/v1", "off", True),  # a model server of our own network
+        ("http://localhost:8000/v1", "off", True),
+    ],
+)
+def test_production_keeps_real_data_off_hosted_models(
+    url: str, pseudonymise: str, fit: bool
+) -> None:
+    s = Settings(
+        _env_file=None,
+        mode="production",
+        audit_key=SecretStr("a" * 32),
+        wazuh_indexer_user="socassist-reader",
+        llm_provider="openai",
+        llm_base_url=url,
+        llm_pseudonymise=pseudonymise,
+        data_dir=Path("/nonexistent"),
+    )
+    assert (s.production_problems() == []) is fit
+
+
+def test_who_decides_is_the_operating_system_account(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-untyped-def]
+    from soc_assistant.cli import _who
+
+    _offline(monkeypatch, tmp_path)
+    monkeypatch.setattr("getpass.getuser", lambda: "socassist")
+    monkeypatch.setenv("SUDO_USER", "alice")
+    assert _who(None) == "alice"  # sudo -u socassist keeps who ran it
+    assert _who("bob") == "bob"  # the lab believes a declared name
+    monkeypatch.setenv("SUDO_USER", "root")
+    assert _who(None) == "socassist"
+    _production(monkeypatch, tmp_path)
+    with pytest.raises(typer.Exit):
+        _who("bob")
+    get_settings.cache_clear()
