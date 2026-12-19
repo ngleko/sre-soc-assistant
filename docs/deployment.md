@@ -113,10 +113,19 @@ cd /opt/socassist
 sudo uv sync --frozen --no-dev            # the locked dependencies, in /opt/socassist/.venv
 sudo install -d -m 750 -o root -g socassist /etc/socassist
 sudo install -m 640 -o root -g socassist .env.example /etc/socassist/socassist.env
+echo 'SOCA_MODE=production' | sudo tee -a /etc/socassist/socassist.env  # first: see below
 sudo ln -s /etc/socassist/socassist.env /opt/socassist/.env   # socassist reads SOCA_HOME/.env
 sudoedit /etc/socassist/socassist.env     # model, Wazuh, Mattermost, networks: section 7
                                           # and SOCA_DATA_DIR=/var/lib/socassist
 ```
+
+**Production mode is switched on first, before anything else is configured.** socassist reads
+`SOCA_MODE` like every setting (an environment variable, else the `.env` file of `SOCA_HOME`)
+and, if it is missing, assumes `lab`: the forgiving mode of a developer's clone. Writing
+`SOCA_MODE=production` at the very start means that, from then on, every service and command
+refuses real data until the checks of section 7 pass: a setting forgotten during configuration
+shows up as a refusal, not as a hidden risk. `soca doctor` shows the mode on its "Mode" row, and
+what is still missing.
 
 Only root writes the settings; only the service account reads them (they hold secrets).
 Analysts and leads run the CLI as that account, with the same settings as the services:

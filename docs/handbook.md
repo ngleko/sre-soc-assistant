@@ -394,6 +394,13 @@ any name typed after `--by`. On a company's real data, each of these is a hidden
 nobody notices until something goes wrong. **Production mode** (`SOCA_MODE=production` in the
 settings) turns them into a clear refusal at start-up.
 
+**How does socassist know?** From one setting, `SOCA_MODE`, read like all the others: from the
+environment, else from the settings file (`/etc/socassist/socassist.env` on a server, `.env` in
+a developer's clone). Missing, it means `lab`. The deployment guide has you write
+`SOCA_MODE=production` in the settings file as the very first step after copying it, before
+any other setting: from then on, anything you forget to configure becomes a refusal you see,
+rather than a risk you do not. `socassist doctor` shows the current mode.
+
 **Who refuses?** socassist itself, the program. Every command that triages, decides, acts or
 writes a report (`watch`, `chat serve`, `respond`, `triage`, `report`, `case close`, `purge`…)
 first checks the installation. If something is wrong, it stops before touching any data, with
