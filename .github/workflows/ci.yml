@@ -60,6 +60,7 @@ jobs:
       - working-directory: deploy/ansible
         run: |
           uvx --from ansible-core==2.22.1 ansible-galaxy role install -r requirements.yml -p vendor
+          uvx --from ansible-core==2.22.1 ansible-galaxy collection install -r requirements.yml -p vendor/collections
           for p in playbooks/*.yml; do
             uvx --from ansible-core==2.22.1 ansible-playbook --syntax-check -i inventories/example/hosts.yml "$p"
           done

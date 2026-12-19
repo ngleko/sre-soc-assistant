@@ -30,6 +30,7 @@ handbook); the settings below are the same.
 python3 -m pip install --user "ansible-core>=2.16"       # or your distribution's package
 cd deploy/ansible
 ansible-galaxy role install -r requirements.yml -p vendor
+ansible-galaxy collection install -r requirements.yml -p vendor/collections
 ```
 
 **Inventory.** Terraform writes `inventories/proxmox/hosts.yml` (see
