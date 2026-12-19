@@ -25,7 +25,14 @@ from soc_assistant import __version__
 from soc_assistant.cases import CaseStore, case_id_for, open_case
 from soc_assistant.chat import ChatError, Mattermost, Threads, triage_card
 from soc_assistant.chat.actions import Signer
-from soc_assistant.chat.cards import growth_text, indicators, merged_text, noise_text
+from soc_assistant.chat.cards import (
+    growth_text,
+    indicators,
+    merged_text,
+    noise_text,
+    notify_text,
+    should_notify,
+)
 from soc_assistant.chat.listener import Listener
 from soc_assistant.chat.redteam import run_chat_redteam
 from soc_assistant.chat.server import (
@@ -1414,11 +1421,22 @@ def _open_thread(
     post = chat.post(chat.channel_id(), card)
     threads.set(incident, post["id"])
     audit_log(settings).append("assistant", "chat.thread", incident, {"post": post["id"]})
+    _notify(settings, chat, post["id"], session.incident)
     if settings.chat_action_key is not None:
         signer = Signer(settings.chat_action_key.get_secret_value())
         post_clocks(settings, chat, threads, signer, session, datetime.now(UTC))
         post_next(settings, chat, threads, signer, session)
     return str(post["id"])
+
+
+def _notify(
+    settings: Settings, chat: Mattermost, root: str, incident: Incident, was: str | None = None
+) -> None:
+    """Mentions the team in the thread when the incident is serious enough (SOCA_CHAT_NOTIFY)."""
+    severity = str(incident.severity)
+    if settings.chat_notify and should_notify(severity, settings.chat_notify_min_severity, was):
+        text = notify_text(incident.id, severity, settings.chat_notify, chat.permalink(root), was)
+        chat.post(chat.channel_id(), text, root_id=root)
 
 
 @chat_app.command("serve")
@@ -1602,6 +1620,9 @@ class _WarRoomSink:
             iocs,
         )
         self._reply(growth.id, text)
+        root = self.threads.get(growth.id)
+        if incident is not None and root is not None:
+            _notify(self.settings, self.chat, root, incident, was=growth.severity_from)
 
     def merged(self, absorbed: str, kept: str) -> None:
         for incident_id in (absorbed, kept):

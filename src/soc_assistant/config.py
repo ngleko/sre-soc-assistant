@@ -131,6 +131,20 @@ class Settings(BaseSettings):
         "intelligence service. JSON list of addresses or networks.",
     )
 
+    @field_validator("chat_notify")
+    @classmethod
+    def _mentions(cls, value: list[str]) -> list[str]:
+        import re
+
+        bad = [
+            m
+            for m in value
+            if not re.fullmatch(r"@(?:channel|here|all|[a-z0-9][a-z0-9._-]{0,63})", m)
+        ]
+        if bad:
+            raise ValueError(f"not a Mattermost mention (@channel, @here, @username): {bad}")
+        return value
+
     @field_validator("trusted_sources")
     @classmethod
     def _networks(cls, value: list[str]) -> list[str]:
@@ -256,6 +270,13 @@ class Settings(BaseSettings):
         default="soc-leads",
         description="Private channel whose members may give a two-person action its 2nd approval.",
     )
+    chat_notify: list[str] = Field(
+        default_factory=lambda: ["@channel"],
+        description="Who a new incident at or above SOCA_CHAT_NOTIFY_MIN_SEVERITY mentions, so "
+        "that Mattermost notifies them (e-mail, phone) when they are away: @channel, @here or "
+        "@usernames; [] for none. The mention says only an id and a severity.",
+    )
+    chat_notify_min_severity: Literal["low", "medium", "high", "critical"] = "high"
     chat_action_key: SecretStr | None = Field(
         default=None,
         description="Signs the war room's buttons (Mattermost does not): SOC_ACTION_KEY of "

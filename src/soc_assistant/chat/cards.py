@@ -173,6 +173,40 @@ def growth_text(
     return "\n".join(lines)
 
 
+SEVERITIES = ("low", "medium", "high", "critical")
+
+
+def notify_text(
+    incident_id: str,
+    severity: str,
+    mentions: Sequence[str],
+    link: str,
+    was: str | None = None,
+) -> str:
+    """The mention that makes Mattermost notify people away from the war room.
+
+    Mattermost may send it by e-mail or to a phone, outside the war room: it names the incident
+    and its severity, nothing from the logs (no host, address, account or summary)."""
+    icon = SEVERITY_ICON.get(severity, "⚪")
+    what = (
+        f"{incident_id} is now **{severity}** (was {was})"
+        if was
+        else f"New **{severity}** incident {incident_id}"
+    )
+    return f"{' '.join(mentions)} {icon} {what}: {link}"
+
+
+def should_notify(severity: str, minimum: str, was: str | None = None) -> bool:
+    """At or above the threshold, and, for an incident that grew, only when it crossed it."""
+
+    def rank(s: str | None) -> int:
+        return SEVERITIES.index(s) if s in SEVERITIES else -1
+
+    if rank(severity) < rank(minimum):
+        return False
+    return was is None or rank(was) < rank(minimum)
+
+
 def merged_text(absorbed: str, kept: str) -> str:
     return (
         f"**Linked**: {absorbed} and {kept} share an attacker, an account or a host and are one "

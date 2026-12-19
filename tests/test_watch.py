@@ -491,3 +491,25 @@ def test_the_noise_thread_is_opened_once_then_replied_to(tmp_path: Path) -> None
     assert [p["root_id"] for p in room.posts] == [None, "P1"]
     assert threads.get("noise:vps") == "P1"
     assert "since 2026-12-17 18:00 UTC" in room.posts[1]["message"]
+
+
+def test_an_incident_that_becomes_serious_mentions_the_team(tmp_path: Path) -> None:
+    from soc_assistant.chat import Threads
+    from soc_assistant.cli import _WarRoomSink
+    from soc_assistant.watch import Growth
+    from tests.test_triage import honeytoken_incident
+
+    s = settings(tmp_path)
+    room = _WarRoom()
+    threads = Threads(tmp_path / "threads.json")
+    incident = honeytoken_incident()  # critical
+    threads.set(incident.id, "ROOT")
+    sink = _WarRoomSink(s, room, threads, open_session=None)  # type: ignore[arg-type]
+    grew = Growth(
+        id=incident.id, new_signals=[], new_events=2, severity_from="medium", severity_to="critical"
+    )
+    sink.grown(grew, incident)
+    assert room.posts[-1]["message"].startswith(f"@channel 🔴 {incident.id} is now **critical**")
+    assert room.posts[-1]["root_id"] == "ROOT"
+    sink.grown(grew.model_copy(update={"severity_from": "high"}), incident)
+    assert room.posts[-1]["message"].startswith("**Update**")  # told already: no new mention

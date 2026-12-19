@@ -169,9 +169,15 @@ def test_chat_commands(monkeypatch, tmp_path: Path) -> None:  # type: ignore[no-
     assert "Posted: http://localhost:8065/soc/pl/ROOT" in first.output
     card = json.loads(posted.calls[0].request.content)["message"]
     assert target in card
+    # The critical incident mentions the team, in the thread, with its id and severity only.
+    mention = json.loads(posted.calls[1].request.content)
+    assert mention["root_id"] == "ROOT"
+    assert mention["message"] == (
+        f"@channel 🔴 New **critical** incident {target}: http://localhost:8065/soc/pl/ROOT"
+    )
     again = runner.invoke(app, args)  # one thread per incident
     assert "already has its thread" in again.output
-    assert len(posted.calls) == 1
+    assert len(posted.calls) == 2
     events = [e.event for e in audit_log(get_settings()).entries()]
     assert events.count("chat.thread") == 1
 
@@ -187,3 +193,18 @@ def test_chat_check_reports_an_unreachable_war_room(monkeypatch, tmp_path: Path)
     assert "War room not ready" in result.output
     post = runner.invoke(app, ["chat", "post", "-i", "x", "-f", "tests/fixtures/wazuh"])
     assert post.exit_code == 1
+
+
+def test_who_is_told_and_when() -> None:
+    from soc_assistant.chat.cards import notify_text, should_notify
+
+    assert should_notify("critical", "high")
+    assert not should_notify("medium", "high")
+    assert should_notify("high", "high", was="medium")  # it crossed the threshold: tell
+    assert not should_notify("critical", "high", was="high")  # already told at high
+    text = notify_text("INC-1", "high", ["@alice", "@bob"], "http://mm/pl/R", was="medium")
+    assert text == "@alice @bob 🟠 INC-1 is now **high** (was medium): http://mm/pl/R"
+    assert Settings(_env_file=None, chat_notify=[]).chat_notify == []
+    for bad in (["channel"], ["@Alice"], ["@alice ~soc-leads"], ["@all\n**hi**"]):
+        with pytest.raises(ValueError, match="not a Mattermost mention"):
+            Settings(_env_file=None, chat_notify=bad)

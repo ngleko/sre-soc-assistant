@@ -3,7 +3,9 @@
 # the network. Button clicks reach the assistant's callback server (socassist chat serve) on the
 # host at soc-assistant = 172.31.0.1, the gateway of this network: it listens there only, and
 # accepts calls from Mattermost's fixed address 172.31.0.10 only. Secrets come from lab/mattermost/.env (bootstrap.sh, never committed).
-# Telemetry, security-update pings and outgoing e-mail are off: no incident text leaves the host.
+# Telemetry and security-update pings are off, and e-mail goes to Mailpit, a catcher that
+# delivers nothing (its inbox on http://127.0.0.1:8025): no incident text leaves the host.
+# Push notifications to phones are off: they go through a push proxy on the Internet.
 name: soc-chat
 
 services:
@@ -43,7 +45,17 @@ services:
       MM_LOGSETTINGS_ENABLEDIAGNOSTICS: "false"
       MM_LOGSETTINGS_CONSOLELEVEL: WARN
       MM_TEAMSETTINGS_ENABLEOPENSERVER: "false"
-      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "false"
+      # E-mail notifications (a mention, a direct message) for whoever is away from the war room.
+      MM_EMAILSETTINGS_SENDEMAILNOTIFICATIONS: "true"
+      MM_EMAILSETTINGS_SMTPSERVER: mailpit
+      MM_EMAILSETTINGS_SMTPPORT: "1025"
+      MM_EMAILSETTINGS_ENABLESMTPAUTH: "false"
+      MM_EMAILSETTINGS_CONNECTIONSECURITY: ""
+      MM_EMAILSETTINGS_FEEDBACKNAME: SOC war room
+      MM_EMAILSETTINGS_FEEDBACKEMAIL: war-room@soc.example
+      MM_EMAILSETTINGS_REPLYTOADDRESS: war-room@soc.example
+      MM_EMAILSETTINGS_ENABLEEMAILBATCHING: "false"
+      MM_EMAILSETTINGS_SENDPUSHNOTIFICATIONS: "false"
       MM_PLUGINSETTINGS_ENABLEUPLOADS: "false"
       MM_PLUGINSETTINGS_ENABLEMARKETPLACE: "false"
     ports:
@@ -58,6 +70,19 @@ services:
     networks:
       chat:
         ipv4_address: 172.31.0.10
+
+  mailpit:
+    # The lab's mail server: it keeps every message for the web inbox and delivers none.
+    image: axllent/mailpit:v1.35.1
+    restart: unless-stopped
+    mem_limit: 128m
+    environment:
+      MP_MAX_MESSAGES: "500"
+    ports:
+      - "127.0.0.1:8025:8025"  # the inbox; SMTP (1025) stays on the war-room network
+    networks:
+      chat:
+        ipv4_address: 172.31.0.11  # fixed, so it never takes Mattermost's .10
 
 volumes:
   mm_db:

@@ -19,6 +19,16 @@ the hypotheses, the proposed response with **who decides** each step (the policy
 guardrail notes, the model and the grounding count. An incident gets one thread
 (`.data/chat-threads.json`); posting again gives its link. The audit log records the thread.
 
+**Reaching people who are away.** From `SOCA_CHAT_NOTIFY_MIN_SEVERITY` (`high`), the first reply
+in the thread mentions `SOCA_CHAT_NOTIFY` (`@channel`): `@channel 🔴 New **critical** incident
+INC-…: <link>`, and so does an incident that grows into that severity (`INC-… is now **high**
+(was medium)`). Mattermost then notifies whoever is not looking: by **e-mail** when they are
+offline or away, if its SMTP is set, and on their **phone** through the Mattermost app, if push
+notifications are on. That reply is the only text such a notification carries out of the war
+room, so it names the incident and its severity, nothing from the logs: no host, address,
+account or summary. Each person keeps their own settings (Settings > Notifications). In the
+lab, the e-mails land in Mailpit, http://127.0.0.1:8025, and are delivered nowhere.
+
 ## 2. Model text is untrusted in chat too (`chat/cards.py`)
 
 The model read attacker-written logs; whatever it writes may carry Markdown the attacker chose.

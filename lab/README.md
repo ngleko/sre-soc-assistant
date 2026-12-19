@@ -172,7 +172,10 @@ the channel `~soc-incidents` (one thread per incident), the private channel `~so
 members are the leads who may give a two-person action its second approval), a system admin,
 three analysts (`alice`, `bob`, `carol`, who is a lead) and the bot `socassist` with a token.
 Passwords and the token go to `lab/mattermost/.env` (mode 600, never committed). Telemetry,
-security-update pings, e-mail and the plugin marketplace are off. For now it runs on the
+security-update pings, push notifications and the plugin marketplace are off. E-mail
+notifications go to **Mailpit**, a mail catcher that delivers nothing: sign out of an analyst's
+account, let a serious incident mention the channel, and read the e-mail they would have
+received on http://127.0.0.1:8025. For now it runs on the
 analyst's laptop; ADR 0005 places it on the lab VM later.
 
 The compose file fixes the network (`172.31.0.0/24`, Mattermost at `172.31.0.10`): button clicks

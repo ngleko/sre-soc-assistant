@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Notifications for analysts away from the war room: a new incident at or above
+  `SOCA_CHAT_NOTIFY_MIN_SEVERITY` (`high`), or one that grows into it, mentions
+  `SOCA_CHAT_NOTIFY` (`@channel`) in its thread, so Mattermost sends an e-mail or a phone
+  notification; the mention names only the incident and its severity. The lab's Mattermost sends
+  its e-mail to Mailpit (http://127.0.0.1:8025), which delivers nothing.
 - A **Post-incident report** button under a response's results in the war room: it writes the
   report from the audit log, as `socassist report --post` does, and attaches it to the thread,
   naming who asked; click again for an updated version.

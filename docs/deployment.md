@@ -56,6 +56,7 @@ Nothing is published on the Internet. Open only these flows, in this direction:
 | socassist | Mattermost | 443 or 8065 | post threads, read questions (websocket) |
 | Mattermost | socassist `chat serve` | 8090/tcp (`SOCA_CHAT_PORT`) | button calls; accepted only from `SOCA_CHAT_MATTERMOST_ADDRESS` |
 | socassist | VirusTotal, AbuseIPDB, MalwareBazaar | 443 | optional; internal and trusted indicators are never sent |
+| Mattermost | your SMTP relay; a push proxy | 587 or 25; 443 | optional: notifications for people away from the war room (section 7.2) |
 
 `chat serve` listens on `SOCA_CHAT_LISTEN`: bind it to the interface Mattermost reaches, never
 `0.0.0.0` on a host exposed to other networks. Buttons are HMAC-signed, and calls from any other
@@ -188,6 +189,22 @@ two-person action its second approval and take regulatory decisions), and an act
 by the bot integration and `SOCA_CHAT_ACTION_KEY` (at least 16 random characters). Set
 `SOCA_CHAT_CALLBACK_URL` to the address Mattermost reaches `chat serve` at, and
 `SOCA_CHAT_MATTERMOST_ADDRESS` to the only address it calls from.
+
+**Notifications for people away from the war room.** A serious incident mentions
+`SOCA_CHAT_NOTIFY` (default `@channel`, from `SOCA_CHAT_NOTIFY_MIN_SEVERITY=high`); Mattermost
+does the rest:
+
+* **E-mail**: System Console > Environment > SMTP (your relay, TLS, an account allowed to send)
+  and > Site Configuration > Notifications > *Send email notifications*. People receive it when
+  they are offline or away; turn *email batching* off for an incident channel.
+* **Phones**: the Mattermost app, with *Send push notifications* on. The notification goes
+  through a push proxy: Mattermost's own service on the Internet, or a proxy you host. Choose
+  *generic* contents if even the incident id must not leave.
+* **On call**: list the people on duty (`SOCA_CHAT_NOTIFY=["@alice","@bob"]`) instead of the
+  whole channel, or point a paging tool (PagerDuty, Opsgenie) at a Mattermost outgoing webhook.
+
+The mention is the only text a notification carries out of Mattermost: the incident id, its
+severity and a link, nothing from the logs.
 
 ## 8. Run it
 

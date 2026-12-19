@@ -148,6 +148,8 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_CHAT_TOKEN` | *(none)* | The bot's token (`MM_BOT_TOKEN` of `lab/mattermost/.env`) |
 | `SOCA_CHAT_TEAM` / `SOCA_CHAT_CHANNEL` | `soc` / `soc-incidents` | Where the incident threads go |
 | `SOCA_CHAT_LEADS_CHANNEL` | `soc-leads` | Private channel whose members are the leads |
+| `SOCA_CHAT_NOTIFY` | `["@channel"]` | Who a serious incident mentions, so Mattermost notifies them away from the war room (e-mail, phone): `@channel`, `@here`, `@username`; `[]` for nobody |
+| `SOCA_CHAT_NOTIFY_MIN_SEVERITY` | `high` | From which severity a new incident, or one that grows into it, mentions them |
 | `SOCA_CHAT_ACTION_KEY` | *(none)* | Signs the buttons (`SOC_ACTION_KEY` of `lab/mattermost/.env`); without it, no buttons |
 | `SOCA_CHAT_MAX_QUESTIONS` | `20` | Questions the bot answers per incident in the thread |
 | `SOCA_CHAT_QUESTION_MAX_CHARS` | `500` | Longer questions are not run |
