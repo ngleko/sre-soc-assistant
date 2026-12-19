@@ -127,7 +127,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_LLM_PROMPT_SUFFIX` | `/no_think` | Added to the last user message (qwen3's soft switch). **Set it empty for any other model** |
 | `SOCA_LLM_JSON_MODE` | `response_format` | `openai` provider: where the JSON Schema goes, `response_format` (OpenAI) or `guided_json` (vLLM, NIM) |
 | `SOCA_LLM_MAX_TOKENS` | `4096` | `openai` provider: answer length limit |
-| `SOCA_LLM_MAX_HTTP_RETRIES` | `5` | `openai` provider: retries on HTTP 429 (rate limit) and 5xx, honouring `Retry-After` |
+| `SOCA_LLM_MAX_HTTP_RETRIES` | `5` | Retries when the model server is unreachable (both providers; 2 s, 4 s… up to 60 s apart: about a minute with 5, six minutes with 10, for a long evaluation over a VPN), and with `openai` on HTTP 429 (rate limit) and 5xx, honouring `Retry-After` |
 | `SOCA_LLM_EXTRA_BODY` | `{}` | `openai` provider: extra request fields for one server, as JSON |
 | `SOCA_EMBED_MODEL` | `bge-m3` | Embedding model |
 | `SOCA_NUM_CTX` | `8192` | Context window in tokens (min 2048). Larger = more RAM and slower |

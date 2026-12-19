@@ -32,7 +32,7 @@ def _reply(content: str, prompt_tokens: int = 100) -> dict[str, object]:
 @pytest.fixture
 def client() -> OllamaClient:
     settings = Settings(ollama_host=BASE, num_ctx=4096, structured_max_retries=1)
-    return OllamaClient(settings, http=httpx.Client(base_url=BASE))
+    return OllamaClient(settings, http=httpx.Client(base_url=BASE), sleep=lambda _s: None)
 
 
 USER = [ChatMessage(role="user", content="classify")]
@@ -117,6 +117,22 @@ def test_truncation_is_detected(client: OllamaClient, caplog: pytest.LogCaptureF
     response = client.chat(USER)
     assert response.usage.context_truncated
     assert "truncated" in caplog.text
+
+
+@respx.mock
+def test_a_network_blip_is_retried_then_the_answer_kept() -> None:
+    waits: list[float] = []
+    settings = Settings(ollama_host=BASE, llm_max_http_retries=3)
+    client = OllamaClient(settings, http=httpx.Client(base_url=BASE), sleep=waits.append)
+    respx.post(f"{BASE}/api/chat").mock(
+        side_effect=[
+            httpx.ReadError("Connection reset by peer"),
+            httpx.ConnectError("Network is unreachable"),
+            httpx.Response(200, json=_reply("ok")),
+        ]
+    )
+    assert client.chat(USER).content == "ok"
+    assert waits == [2.0, 4.0]
 
 
 @respx.mock

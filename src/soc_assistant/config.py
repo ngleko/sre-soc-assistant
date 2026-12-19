@@ -51,7 +51,12 @@ class Settings(BaseSettings):
         default=4096, ge=64, description="provider=openai: answer length limit."
     )
     llm_max_http_retries: int = Field(
-        default=5, ge=0, le=10, description="provider=openai: retries on HTTP 429 and 5xx."
+        default=5,
+        ge=0,
+        le=10,
+        description="Retries when the model server is unreachable (both providers: 2 s, 4 s… "
+        "60 s apart, about a minute with 5, six with 10) and, provider=openai, on HTTP 429 "
+        "and 5xx.",
     )
     llm_extra_body: dict[str, Any] = Field(
         default={},

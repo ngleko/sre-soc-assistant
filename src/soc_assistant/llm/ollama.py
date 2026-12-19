@@ -19,7 +19,9 @@ from __future__ import annotations
 
 import logging
 import socket
+import time
 import urllib.request
+from collections.abc import Callable
 from typing import Any, Generic, Literal, Self, TypeVar
 
 import httpx
@@ -207,8 +209,14 @@ def keepalive_transport(url: str) -> httpx.HTTPTransport:
 class OllamaClient(ChatClient):
     """Synchronous Ollama client. Inject ``http`` in tests (e.g. with ``respx``)."""
 
-    def __init__(self, settings: Settings | None = None, http: httpx.Client | None = None):
+    def __init__(
+        self,
+        settings: Settings | None = None,
+        http: httpx.Client | None = None,
+        sleep: Callable[[float], None] = time.sleep,
+    ):
         self.settings = settings or get_settings()
+        self._sleep = sleep
         self._http = http or httpx.Client(
             base_url=str(self.settings.ollama_host).rstrip("/"),
             timeout=self.settings.request_timeout_s,
@@ -217,17 +225,37 @@ class OllamaClient(ChatClient):
 
     # ------------------------------------------------------------------ plumbing
     def _post(self, path: str, payload: dict[str, Any]) -> dict[str, Any]:
-        try:
-            response = self._http.post(path, json=payload)
-            response.raise_for_status()
-        except httpx.HTTPStatusError as exc:
-            raise LLMError(
-                f"Ollama {path} -> HTTP {exc.response.status_code}: {exc.response.text[:300]}"
-            ) from exc
-        except httpx.HTTPError as exc:
-            raise LLMError(f"Ollama unreachable at {self.settings.ollama_host}: {exc}") from exc
-        data: dict[str, Any] = response.json()
-        return data
+        attempts = self.settings.llm_max_http_retries + 1
+        for attempt in range(1, attempts + 1):
+            try:
+                response = self._http.post(path, json=payload)
+                response.raise_for_status()
+            except httpx.TransportError as exc:
+                # A reset, a VPN that reconnects, a server restarting: a chat call is safe to
+                # repeat, so one bad moment of the network does not end a long run.
+                if attempt == attempts:
+                    raise LLMError(
+                        f"Ollama unreachable at {self.settings.ollama_host}: {exc}"
+                    ) from exc
+                pause = min(2.0**attempt, 60.0)
+                logger.warning(
+                    "Ollama unreachable (%s), retrying in %.0f s (%d/%d)",
+                    type(exc).__name__,
+                    pause,
+                    attempt,
+                    attempts - 1,
+                )
+                self._sleep(pause)
+                continue
+            except httpx.HTTPStatusError as exc:
+                raise LLMError(
+                    f"Ollama {path} -> HTTP {exc.response.status_code}: {exc.response.text[:300]}"
+                ) from exc
+            except httpx.HTTPError as exc:
+                raise LLMError(f"Ollama unreachable at {self.settings.ollama_host}: {exc}") from exc
+            data: dict[str, Any] = response.json()
+            return data
+        raise AssertionError("unreachable")  # pragma: no cover
 
     def _usage(self, data: dict[str, Any], num_ctx: int) -> LLMUsage:
         prompt_tokens = int(data.get("prompt_eval_count") or 0)

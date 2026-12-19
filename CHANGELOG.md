@@ -354,6 +354,9 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- The Ollama client retries when the server is unreachable (a reset, a VPN reconnecting), as the
+  hosted-model client already did: `SOCA_LLM_MAX_HTTP_RETRIES` now covers both. A red-team run
+  of several hours had stopped twice on a single network blip.
 - War-room clicks and dialogs are answered at once: Mattermost gives up after 30 seconds, and a
   model's answer to an Investigate, or the actions run by a last decision, take minutes, so
   analysts saw "Submission failed" or "Action integration error" for work that went on. The
