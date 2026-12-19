@@ -387,10 +387,11 @@ every button is signed.
 **Secrets** live in `.env` files with mode 600, never in the repository (gitleaks scans every
 push); the bot token and the button key are redacted if they ever appear in model text.
 
-**Known gaps**, stated so they can be planned for: identities given on the command line
-(`--by`) are declared, not authenticated (the war room's are Mattermost's); the injection
-screen recognises English phrasing best (leetspeak and French injections reached the model,
-which refused them).
+**Known gaps**, stated so they can be planned for: outside production mode, identities given on
+the command line (`--by`) are declared, not authenticated (the war room's are Mattermost's;
+production mode refuses `--by`); the injection screen reads English, French, German and Spanish
+and undoes the usual disguises, but a paraphrase without its keywords, or letters spaced out,
+still reach the model, which has refused every one so far.
 
 ## 11. Limits, and what comes next
 

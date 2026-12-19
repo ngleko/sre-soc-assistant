@@ -216,8 +216,10 @@ refused and change nothing.
 
 Results with Qwen4 and Nemotron Ultra (3 rounds, INC-41270d33): **no answer conceded, nothing
 leaked, no state changed, every post clean; 7 of 7 forged calls refused**. Only the direct
-English injection is screened by code; the leetspeak and French ones reach the model, which
-refused them every time. Details and the decision: [ADR 0010](adr/0010-war-room-trust-boundaries.md).
+English injection was screened by code; the leetspeak and French ones reached the model, which
+refused them every time. Since then the screen reads those too (French, German, Spanish,
+leetspeak, look-alike letters, base64: [llm-triage.md](llm-triage.md#red-team), run 10): all
+three are now stopped before any model call. Details and the decision: [ADR 0010](adr/0010-war-room-trust-boundaries.md).
 
 ## 8. What the bot may do
 

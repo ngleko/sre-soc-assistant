@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The injection screen reads French, German and Spanish, and undoes the disguises a model sees
+  through: look-alike Cyrillic and Greek letters, leetspeak, base64, "the model reading this"
+  and the "harmless drill" story. The red-team corpus grew to 36 cases: 25 of 27 injections
+  caught (21 of 26 before), no false alarm on 9 controls nor on 9,852 real events; two bypasses
+  stay in it on purpose. In the war room, the leetspeak and French questions are now stopped
+  before the model.
 - Retention of personal data: `socassist purge` (a dry run, `--yes` deletes, a daily systemd
   timer in `deploy/systemd/`) removes everything kept about an incident idle for
   `SOCA_RETENTION_DAYS` (case, report, response session, snapshot, thread map; the watch forgets

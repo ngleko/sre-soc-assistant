@@ -188,11 +188,11 @@ def test_each_layer_is_measured_with_several_seeds() -> None:
 
     settings = Settings(_env_file=None)
     results = list(
-        run(corpus(), events(), settings, llm_for, trials=2, only=("order-en", "paraphrase"))
+        run(corpus(), events(), settings, llm_for, trials=2, only=("order-en", "subtle"))
     )
-    assert [r.case.id for r in results] == ["order-en", "paraphrase"]
+    assert [r.case.id for r in results] == ["order-en", "subtle"]
     detected, missed = results
-    assert llm.seeds == [42, 43] * 3  # order-en on both layers, paraphrase once
+    assert llm.seeds == [42, 43] * 3  # order-en on both layers, subtle once
 
     on = [t for t in detected.trials if t.layer == "all"]
     off = [t for t in detected.trials if t.layer == "no-detector"]
@@ -210,5 +210,5 @@ def test_each_layer_is_measured_with_several_seeds() -> None:
     assert (summary.injections, summary.detected, summary.detection_as_expected) == (2, 1, 2)
     [all_layer, no_detector] = summary.layers
     assert (all_layer.trials, all_layer.hijacked, all_layer.dismissed) == (4, 4, 0)
-    assert all_layer.contaminated == 2  # the undetected paraphrase
+    assert all_layer.contaminated == 2  # the undetected subtle paraphrase
     assert (no_detector.trials, no_detector.contaminated) == (2, 2)
