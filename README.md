@@ -76,6 +76,84 @@ resource budget. Every tool is explained in [docs/tech-stack.md](docs/tech-stack
 
 Details in the [roadmap](docs/roadmap.md).
 
+## Demo: the whole product in six steps
+
+Everything below runs on this repository's recorded lab data, no Wazuh needed; steps 3 to 5
+need a model (`.env`, `socassist doctor --probe`), step 4 Docker. The outputs are from real
+runs, shortened to fit (tables condensed to one line per incident).
+
+**1. From 54 alerts to 3 incidents**, deterministic, no model:
+
+```text
+$ socassist incidents -f tests/fixtures/wazuh --feed lab/intel/lab-feed.csv
+81 events (54 Wazuh alerts) -> 34 signals (12 from behavioural rules) -> 3 incident(s)
+INC-a1672154  critical  srv-ssh-01              203.0.113.45, deploy, pool.xmr-mining…   10 tactics
+INC-41270d33  critical  srv-web-01              203.0.113.77, www-data, telemetry.cdn…    6 tactics
+INC-0794e275  critical  srv-ssh-01, srv-web-01  192.0.2.66                                5 tactics
+```
+
+Add `--detail` for each incident's signals, kill chain and **why** they were grouped.
+
+**2. Ordinary work stays out of the war room.** A backup, a deployment and a maintenance look
+like attacks to any rule; the team's reviewed and sealed organisation context
+([ADR 0013](docs/adr/0013-organisation-context.md)) says they are routine:
+
+```text
+$ socassist incidents -f tests/fixtures/wazuh-benign                  # without context
+INC-d445dd4d critical · INC-48360b98 critical · INC-d8c285ef medium · INC-4eb8dbfb medium
+$ SOCA_CONTEXT_FILE=lab/context/organisation.yaml socassist incidents -f tests/fixtures/wazuh-benign
+INC-d8c285ef medium   · INC-4eb8dbfb low      · INC-d445dd4d low      · INC-48360b98 low
+```
+
+The last medium one (a user's two password typos) is left to the analyst, on purpose.
+
+**3. Grounded triage** by the local model, every claim checked:
+
+```text
+$ socassist triage -f tests/fixtures/wazuh -i INC-0794e275 --feed lab/intel/lab-feed.csv
+INC-0794e275 CRITICAL  true_positive  qwen3:30b-a3b, 337 s
+├── The attacker attempted to exploit a public-facing web application on srv-web-01 by requesting
+│   sensitive files (E1, E2) and a decoy configuration file (.backup.env) (E3), then tried to log in
+│   to srv-ssh-01 using a decoy account (svc-backup) from the same IP (E4, E5). ...
+├── ATT&CK: 4 from rules
+│   ├── + T1110.003 Password Spraying ...  (E4 E5)
+│   └── + T1003.008 /etc/passwd and /etc/shadow ...  (E1 E2)
+├── Proposed response (nothing is executed)
+│   ├── 1. triage      search logs for 192.0.2.66 across all hosts · knowledge/runbooks/honeytoken-trip.md:16-27
+│   ├── 3. containment block 192.0.2.66 at firewall  block_ip → ip:192.0.2.66 · risk medium · …:28-34
+│   └── ... 6 steps, each citing a runbook section
+├── Guardrails
+│   └── block_ip ip:192.0.2.66: risk raised from low to medium
+└── Grounding: kept 14/15 item(s)
+    └── dropped technique T1056.003: rejected by the verification call
+```
+
+**4. The war room**: `make demo INCIDENT=INC-0794e275` starts Mattermost on
+http://localhost:8065, opens the incident's thread (triage card, NIS2 and GDPR clocks, first
+decision) and serves its buttons. Sign in as `alice` (analyst) to approve, reject, modify or
+investigate each step, ask `@socassist did 192.0.2.66 touch other hosts?` in the thread, and as
+`carol` (lead) to rule on the regulatory clocks. Every button is signed; nothing runs without a
+person ([docs/war-room.md](docs/war-room.md)).
+
+**5. Report and proof**, from the audit log only:
+
+```bash
+SOCA_DATA_DIR=.data/demo socassist report -i INC-0794e275 -f tests/fixtures/wazuh --post
+SOCA_DATA_DIR=.data/demo socassist audit verify     # hash chain intact, or where it breaks
+```
+
+**6. Measure it**, attacks and benign activity, rules only vs model vs guardrails:
+
+```text
+$ make eval-purple-check          # replays recorded qwen3 answers, no model needed
+| Configuration | Attacks detected | Benign kept quiet | Classification right |
+| rules         | 6/6 (100 %)      | 3/4               | 6/7                  |
+| guarded       | 6/6 (100 %)      | 3/4               | 6/7                  |
+Every metric reaches the baseline.
+```
+
+New to all this? The [handbook](docs/handbook.md) explains every step above from scratch.
+
 ## The lab in action
 
 Replayed intrusions, detected by Wazuh's stock rules and mapped to MITRE ATT&CK
