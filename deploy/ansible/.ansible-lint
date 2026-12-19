@@ -1,0 +1,7 @@
+---
+# Lint our playbooks; Wazuh's roles (vendor/) are upstream code, pinned by commit.
+profile: production
+exclude_paths:
+  - vendor/
+  - artifacts/
+  - inventories/

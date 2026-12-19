@@ -1,0 +1,7 @@
+# Wazuh's official Ansible roles, pinned to the commit of tag v4.14.11 (the manager's version).
+# A tag can be moved; a commit cannot. Install: ansible-galaxy role install -r requirements.yml -p vendor
+roles:
+  - name: wazuh-ansible
+    src: https://github.com/wazuh/wazuh-ansible.git
+    scm: git
+    version: 8e4e6f4e56a2561d4bff6f02a69041f919220aef

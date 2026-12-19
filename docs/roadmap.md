@@ -232,6 +232,14 @@ chain, false positives included.
   (`SOCA_CHAT_TLS_CERT`/`KEY`, TLS 1.2+, required in production with every other link);
   container image ✅ ([Dockerfile](../Dockerfile), [deploy/compose/](../deploy/compose/),
   built and checked in CI).
+- **Deployment as code** 🚧: test VMs on Proxmox VE with Terraform (an API token limited to one
+  pool, a template from a signature-checked cloud image, SSH host keys learnt from the VMs' own
+  network: [deploy/terraform/proxmox/](../deploy/terraform/proxmox/)); Wazuh and its agents with
+  Wazuh's official Ansible roles pinned by commit, made safe (secrets from a vault and checked,
+  enrolment by password against the manager's certificate, active response off unless a host
+  opts in, profiles as Wazuh groups: [deploy/ansible/](../deploy/ansible/)); still to do:
+  socassist itself with Ansible, `socassist agents` (list, scope), Windows agents through
+  Intune or SCCM, a guide from zero, a public cloud.
 - **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
   agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows
   and macOS agents, directory accounts, proxy and DNS blocks.

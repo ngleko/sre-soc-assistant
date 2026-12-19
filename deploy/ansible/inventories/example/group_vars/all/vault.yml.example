@@ -1,0 +1,10 @@
+# Copy to vault.yml, fill in, then encrypt it:  ansible-vault encrypt vault.yml
+# Never commit vault.yml unencrypted (gitleaks and the pre-flight play check it).
+# Generate each value with:  openssl rand -base64 24
+# The Wazuh API asks for 8-64 characters with upper and lower case, a digit and a symbol:
+# the pre-flight play checks it.
+vault_wazuh_indexer_admin_password: "CHANGE-ME"
+vault_wazuh_dashboard_password: "CHANGE-ME"      # kibanaserver: dashboard to indexer
+vault_wazuh_api_password: "CHANGE-ME"            # API user wazuh
+vault_wazuh_wui_password: "CHANGE-ME"            # API user wazuh-wui: dashboard to API
+vault_wazuh_enrolment_password: "CHANGE-ME"      # agents' enrolment (port 1515)

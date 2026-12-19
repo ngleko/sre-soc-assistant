@@ -45,3 +45,14 @@ lab/runtime.archive/
 
 # A purple-team recording in progress (moved over answers.jsonl only when complete)
 *.partial
+
+# Terraform: state and real variables hold addresses and secrets; the lock file is committed
+.terraform/
+*.tfstate
+*.tfstate.*
+crash.log
+terraform.tfvars
+*.auto.tfvars
+# Ansible: inventories written by Terraform, vault password files
+deploy/ansible/inventories/proxmox/
+.vault-pass*

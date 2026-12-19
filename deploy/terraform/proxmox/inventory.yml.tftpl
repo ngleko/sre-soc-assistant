@@ -1,0 +1,19 @@
+# Written by Terraform (deploy/terraform/proxmox). Do not edit: change the VMs there.
+all:
+  vars:
+    ansible_user: ${admin_user}
+%{ if ssh_jump != "" ~}
+    ansible_ssh_common_args: "-o ProxyJump=${ssh_jump}"
+%{ endif ~}
+  children:
+%{ for group, hosts in groups ~}
+    ${group}:
+      hosts:
+%{ if length(hosts) == 0 ~}
+        {}
+%{ endif ~}
+%{ for name, address in hosts ~}
+        ${name}:
+          ansible_host: ${address}
+%{ endfor ~}
+%{ endfor ~}

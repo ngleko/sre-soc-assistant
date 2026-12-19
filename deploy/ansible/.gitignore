@@ -1,0 +1,9 @@
+# Wazuh roles (installed from requirements.yml) and generated certificates.
+vendor/
+.ansible/
+artifacts/
+# Inventories describe your network: only the example is shared.
+inventories/*
+!inventories/example/
+# A vault is committed only encrypted, and never the example one filled in.
+inventories/example/group_vars/all/vault.yml

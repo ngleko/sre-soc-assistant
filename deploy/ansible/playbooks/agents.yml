@@ -1,0 +1,120 @@
+# Wazuh agents with Wazuh's official role, made safe for a company:
+#   * enrolment by password, and the agent checks the manager's certificate first (no enrolment
+#     with a fake manager); the password is on the host only until the agent is enrolled;
+#   * active response OFF unless the host sets socassist_active_response: true;
+#   * a profile (server, workstation) = the agent's Wazuh group and what it collects;
+#   * resources capped: the agent always yields to the host's own work.
+# Runs from a fleet-management machine (an Ansible control node), never from socassist's server:
+# whoever runs this playbook is root on every agent.
+
+- name: Pre-flight
+  ansible.builtin.import_playbook: preflight.yml
+
+- name: Agents | the manager's certificate is at hand
+  hosts: localhost
+  gather_facts: false
+  tasks:
+    - name: Enrolment CA present (written by wazuh.yml, or your own CA's certificate)
+      ansible.builtin.stat:
+        path: "{{ socassist_artifacts }}/enrolment-ca.pem"
+      register: ca
+      failed_when: not ca.stat.exists
+
+- name: Agents
+  hosts: agents
+  become: true
+  pre_tasks:
+    - name: Wazuh's signing key, checked
+      ansible.builtin.include_tasks: tasks/wazuh-signing-key.yml
+
+    - name: The profile is a known one
+      ansible.builtin.assert:
+        that: socassist_agent_profile in ['server', 'workstation']
+        fail_msg: "socassist_agent_profile must be server or workstation"
+        quiet: true
+
+    - name: Already enrolled? (the password is then not sent again)
+      ansible.builtin.stat:
+        path: /var/ossec/etc/client.keys
+      register: keys
+
+    - name: The enrolment CA, to check the manager before enrolling
+      ansible.builtin.copy:
+        src: "{{ socassist_artifacts }}/enrolment-ca.pem"
+        dest: /etc/ssl/wazuh-manager.pem
+        owner: root
+        group: root
+        mode: "0644"
+
+  vars:
+    socassist_enrolled: "{{ keys.stat.exists and keys.stat.size > 0 }}"
+    wazuh_managers:
+      - address: "{{ socassist_wazuh_manager }}"
+        port: 1514
+        protocol: tcp
+        register: false
+    authd_pass: "{{ '' if socassist_enrolled else vault_wazuh_enrolment_password }}"
+    wazuh_agent_config:
+      enrollment:
+        enabled: 'yes'
+        manager_address: "{{ socassist_wazuh_manager }}"
+        port: 1515
+        agent_name: "{{ inventory_hostname }}"
+        groups: "{{ socassist_agent_profile }}"
+        server_ca_path: /etc/ssl/wazuh-manager.pem
+      active_response:
+        ar_disabled: "{{ 'no' if socassist_active_response | bool else 'yes' }}"
+      syscollector:
+        processes: "{{ 'no' if socassist_agent_profile == 'workstation' else 'yes' }}"
+  roles:
+    - role: ansible-wazuh-agent
+
+  post_tasks:
+    - name: Drop-in folder for the agent's unit
+      ansible.builtin.file:
+        path: /etc/systemd/system/wazuh-agent.service.d
+        state: directory
+        mode: "0755"
+
+    - name: Resource caps (low CPU and I/O priority, bounded memory)
+      ansible.builtin.copy:
+        dest: /etc/systemd/system/wazuh-agent.service.d/socassist.conf
+        mode: "0644"
+        content: |
+          # deploy/ansible/playbooks/agents.yml
+          [Service]
+          Nice=10
+          CPUWeight=20
+          IOSchedulingClass=idle
+          MemoryHigh=200M
+          MemoryMax=400M
+      notify: Restart the agent
+
+    - name: Apply the caps now
+      ansible.builtin.meta: flush_handlers
+
+    - name: Enrolled (the manager answered and gave a key)
+      ansible.builtin.wait_for:
+        path: /var/ossec/etc/client.keys
+        search_regex: "{{ inventory_hostname }}"
+        timeout: 120
+
+    - name: The enrolment password leaves the host once enrolled
+      ansible.builtin.file:
+        path: /var/ossec/etc/authd.pass
+        state: absent
+
+    - name: Active response is as the inventory says
+      ansible.builtin.command: grep -A1 '<active-response>' /var/ossec/etc/ossec.conf
+      register: ar
+      changed_when: false
+      failed_when: >-
+        ('<disabled>' + ('no' if socassist_active_response | bool else 'yes') + '</disabled>')
+        not in ar.stdout
+
+  handlers:
+    - name: Restart the agent
+      ansible.builtin.systemd:
+        name: wazuh-agent
+        daemon_reload: true
+        state: restarted

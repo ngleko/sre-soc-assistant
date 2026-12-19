@@ -1,0 +1,50 @@
+# Place Wazuh's package signing key, checked against its pinned fingerprint, before Wazuh's roles
+# run. The roles download the key over HTTPS without checking it, then import it only if the
+# keyring is absent (`creates:`): with this in place they keep the verified one, and apt refuses
+# any package not signed by it. Debian and Ubuntu only.
+- name: Wazuh signing key | already trusted?
+  ansible.builtin.stat:
+    path: /usr/share/keyrings/wazuh.gpg
+  register: wazuh_keyring
+
+- name: Wazuh signing key | fetch, check and trust it
+  when:
+    - ansible_facts.os_family == "Debian"
+    - not wazuh_keyring.stat.exists
+  block:
+    - name: Wazuh signing key | download
+      ansible.builtin.get_url:
+        url: https://packages.wazuh.com/key/GPG-KEY-WAZUH
+        dest: /tmp/GPG-KEY-WAZUH
+        mode: "0644"
+
+    - name: Wazuh signing key | fingerprint
+      ansible.builtin.command: gpg --with-colons --show-keys --with-fingerprint /tmp/GPG-KEY-WAZUH
+      register: wazuh_key_info
+      changed_when: false
+
+    - name: Wazuh signing key | it is Wazuh's
+      ansible.builtin.assert:
+        that: ("fpr:::::::::" + socassist_wazuh_key_fingerprint + ":") in wazuh_key_info.stdout_lines
+        fail_msg: >-
+          The key at packages.wazuh.com is not the one pinned (socassist_wazuh_key_fingerprint).
+          Stop: either Wazuh rotated its key (check their announcement, then update the pin) or
+          the download was tampered with.
+        quiet: true
+
+    - name: Wazuh signing key | trust it for apt
+      ansible.builtin.command: >-
+        gpg --no-default-keyring --keyring gnupg-ring:/usr/share/keyrings/wazuh.gpg
+        --import /tmp/GPG-KEY-WAZUH
+      args:
+        creates: /usr/share/keyrings/wazuh.gpg
+
+    - name: Wazuh signing key | readable by apt
+      ansible.builtin.file:
+        path: /usr/share/keyrings/wazuh.gpg
+        mode: "0644"
+  always:
+    - name: Wazuh signing key | clean up
+      ansible.builtin.file:
+        path: /tmp/GPG-KEY-WAZUH
+        state: absent

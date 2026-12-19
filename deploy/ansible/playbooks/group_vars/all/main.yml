@@ -1,0 +1,27 @@
+# Defaults shared by every inventory (an inventory's own group_vars override them). Secrets are
+# NOT here: <inventory>/group_vars/all/vault.yml, encrypted with ansible-vault.
+wazuh_version: "4.14.11"
+
+# The manager agents talk to: its address as the agents reach it.
+socassist_wazuh_manager: "{{ hostvars[groups['wazuh'][0]].ansible_host }}"
+
+# Active response, per agent. OFF unless a host says otherwise. Turning it on lets the manager run
+# actions (block an address, disable an account) on that host. socassist still acts only on the
+# agents in its own scope (socassist's executor account), after a human approval: two locks,
+# kept by two roles. Never on the SIEM, a VPN server, a jump host or the analysts' machines.
+socassist_active_response: false
+
+# What an agent collects, by profile:
+#   server       the system journal (or syslog files), packages, file integrity, inventory
+#   workstation  the same, but no inventory of running processes (their command lines say what
+#                people do). Note: on systemd hosts Wazuh's role always reads the whole journal.
+socassist_agent_profile: server
+
+# Where generated files land on the machine running Ansible (certificates, the manager's CA):
+# git-ignored, mode 700. It holds the Wazuh nodes' private keys: protect it like the vault.
+socassist_artifacts: "{{ playbook_dir }}/../artifacts/{{ ansible_inventory_sources[0] | dirname | basename }}"
+
+# Wazuh's package signing key (packages.wazuh.com/key/GPG-KEY-WAZUH), checked before any Wazuh
+# package is trusted. Published in Wazuh's documentation; change it only after they announce a
+# new key.
+socassist_wazuh_key_fingerprint: "0DCFCA5547B19D2A6099506096B3EE5F29111145"  # gitleaks:allow (public fingerprint)

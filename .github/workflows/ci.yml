@@ -42,6 +42,29 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest -m "not live" --cov-report=xml
 
+  iac:
+    name: Terraform & Ansible
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v7
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.17.3
+      # Providers are checked against the committed lock file; no state, no credentials.
+      - working-directory: deploy/terraform/proxmox
+        run: |
+          terraform fmt -check -recursive
+          terraform init -backend=false -input=false
+          terraform validate
+      - working-directory: deploy/ansible
+        run: |
+          uvx --from ansible-core==2.22.1 ansible-galaxy role install -r requirements.yml -p vendor
+          for p in playbooks/*.yml; do
+            uvx --from ansible-core==2.22.1 ansible-playbook --syntax-check -i inventories/example/hosts.yml "$p"
+          done
+          uvx --from ansible-lint==26.11.1 --with ansible-core==2.22.1 ansible-lint playbooks/
+
   image:
     name: Container image
     runs-on: ubuntu-latest

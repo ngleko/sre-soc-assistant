@@ -1,0 +1,44 @@
+# Refuse to deploy with a default, weak or missing secret: Wazuh's roles ship "changeme",
+# "wazuh", "wazuh-wui", and an enrolment that needs no password.
+- name: Pre-flight checks
+  hosts: localhost
+  gather_facts: false
+  vars:
+    secrets:
+      - vault_wazuh_indexer_admin_password
+      - vault_wazuh_dashboard_password
+      - vault_wazuh_api_password
+      - vault_wazuh_wui_password
+      - vault_wazuh_enrolment_password
+    defaults: ["changeme", "change-me", "admin", "wazuh", "wazuh-wui", "kibanaserver", "password", "secret"]
+  tasks:
+    - name: Every secret is set, not a default, and strong enough
+      ansible.builtin.assert:
+        that:
+          - lookup('vars', item, default='') | length >= 16
+          - lookup('vars', item, default='') | length <= 64
+          - (lookup('vars', item, default='') | lower) not in defaults
+          - lookup('vars', item, default='') is regex('[a-z]')
+          - lookup('vars', item, default='') is regex('[A-Z]')
+          - lookup('vars', item, default='') is regex('[0-9]')
+          - lookup('vars', item, default='') is regex('[^A-Za-z0-9]')
+        fail_msg: >-
+          {{ item }} is missing, a default or too weak: 16 to 64 characters with upper and lower
+          case, a digit and a symbol (group_vars/all/vault.yml, encrypted with ansible-vault)
+        quiet: true
+      loop: "{{ secrets }}"
+      no_log: true
+
+    - name: The secrets are all different
+      ansible.builtin.assert:
+        that: secrets | map('extract', vars) | unique | length == secrets | length
+        fail_msg: each secret must be different (one leak must not open everything)
+        quiet: true
+      no_log: true
+
+    - name: Wazuh's roles are installed at the pinned commit
+      ansible.builtin.stat:
+        path: "{{ playbook_dir }}/../vendor/wazuh-ansible/roles/wazuh/ansible-wazuh-agent"
+      register: wazuh_roles
+      failed_when: not wazuh_roles.stat.exists
+      changed_when: false

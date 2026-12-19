@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Deployment as code. Terraform makes test VMs on Proxmox VE (`deploy/terraform/proxmox`): an
+  API token limited to one pool, a template from a signature-checked cloud image, key-only SSH,
+  host keys learnt from the VMs' own network (`deploy/scripts/known-hosts.sh`). Ansible installs a
+  single-node Wazuh and its agents with Wazuh's official roles pinned by commit
+  (`deploy/ansible`), made safe: secrets from an encrypted vault, refused if default, weak or
+  reused; the API's default passwords rotated; Wazuh's signing key checked against its
+  fingerprint; enrolment by password against a manager certificate signed by a dedicated CA,
+  the password removed once enrolled; active response off unless a host opts in (a group's
+  `agent.conf` cannot turn it back on, tested); `server` and `workstation` profiles as Wazuh
+  groups; agents' CPU, I/O and memory capped. CI validates the Terraform and lints the
+  playbooks.
 - A container image (`make image`) and a compose deployment of `watch`, `chat serve` and the
   daily purge: base images pinned by digest and kept current by Dependabot, an unprivileged
   account, a read-only root, no capabilities, production mode and JSON logs by default, and a

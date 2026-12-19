@@ -1,0 +1,193 @@
+# A single-node Wazuh (indexer, manager, dashboard) with Wazuh's official roles, made safe:
+# every password from the vault, enrolment by password, the API's default passwords rotated,
+# the agent groups socassist's profiles use, and the manager's certificate kept for the agents.
+# For a cluster, follow Wazuh's own playbooks (vendor/.../playbooks) with the same secrets.
+
+- name: Pre-flight
+  ansible.builtin.import_playbook: preflight.yml
+
+- name: Wazuh | certificates (on the machine running Ansible)
+  hosts: wazuh
+  become: false
+  roles:
+    - role: wazuh-indexer
+      perform_installation: false
+  vars:
+    indexer_node_master: true
+    local_certs_path: "{{ socassist_artifacts }}/certs"
+    instances:
+      node1:
+        name: node-1
+        ip: 127.0.0.1
+        role: indexer
+  pre_tasks:
+    # Lock the parent, not certs/ itself: Wazuh's role skips generating certificates when
+    # certs/ already exists.
+    - name: The artifacts folder holds private keys, for the operator only
+      ansible.builtin.file:
+        path: "{{ socassist_artifacts }}"
+        state: directory
+        mode: "0700"
+      delegate_to: localhost
+      run_once: true
+  tags: [certs]
+
+- name: Wazuh | single node
+  hosts: wazuh
+  become: true
+  pre_tasks:
+    - name: Wazuh's signing key, checked
+      ansible.builtin.include_tasks: tasks/wazuh-signing-key.yml
+  roles:
+    - role: wazuh-indexer
+    - role: ansible-wazuh-manager
+    - role: ansible-filebeat-oss
+    - role: wazuh-dashboard
+  vars:
+    single_node: true
+    minimum_master_nodes: 1
+    indexer_node_master: true
+    indexer_network_host: 127.0.0.1      # the indexer is reached through the dashboard only
+    filebeat_node_name: node-1
+    filebeat_output_indexer_hosts: [127.0.0.1]
+    local_certs_path: "{{ socassist_artifacts }}/certs"
+    instances:
+      node1:
+        name: node-1
+        ip: 127.0.0.1
+        role: indexer
+    # Secrets: the vault only. Wazuh's defaults ("changeme", "wazuh-wui") never reach a host.
+    indexer_admin_password: "{{ vault_wazuh_indexer_admin_password }}"
+    indexer_security_password: "{{ vault_wazuh_indexer_admin_password }}"
+    dashboard_password: "{{ vault_wazuh_dashboard_password }}"
+    authd_pass: "{{ vault_wazuh_enrolment_password }}"
+    wazuh_api_credentials:
+      - id: default
+        url: https://127.0.0.1
+        port: 55000
+        username: wazuh-wui
+        password: "{{ vault_wazuh_wui_password }}"
+    # Enrolment needs the password (the role's default lets anyone enrol an agent).
+    wazuh_manager_authd:
+      enable: true
+      port: 1515
+      use_source_ip: 'no'
+      force:
+        enabled: 'yes'
+        key_mismatch: 'yes'
+        disconnected_time: '1h'
+        after_registration_time: '1h'
+      purge: 'yes'
+      use_password: 'yes'
+      ciphers: 'HIGH:!ADH:!EXP:!MD5:!RC4:!3DES:!CAMELLIA:@STRENGTH'
+      ssl_agent_ca: null
+      ssl_verify_host: 'no'
+      ssl_manager_cert: 'sslmanager.cert'
+      ssl_manager_key: 'sslmanager.key'
+      ssl_auto_negotiate: 'no'
+  post_tasks:
+    - name: API | still on the package's default passwords?
+      ansible.builtin.uri:
+        url: https://127.0.0.1:55000/security/user/authenticate
+        method: POST
+        user: wazuh-wui
+        password: "{{ vault_wazuh_wui_password }}"
+        force_basic_auth: true
+        validate_certs: false   # the API's own certificate, on this host's loopback
+        status_code: [200, 401]
+      register: api_login
+      no_log: true
+
+    - name: API | rotate the default passwords of wazuh and wazuh-wui
+      when: api_login.status == 401
+      block:
+        - name: API | log in with the package's default
+          ansible.builtin.uri:
+            url: https://127.0.0.1:55000/security/user/authenticate
+            method: POST
+            user: wazuh-wui
+            password: wazuh-wui
+            force_basic_auth: true
+            validate_certs: false
+          register: default_login
+          no_log: true
+
+        - name: API | the users' ids
+          ansible.builtin.uri:
+            url: https://127.0.0.1:55000/security/users
+            headers: {Authorization: "Bearer {{ default_login.json.data.token }}"}
+            validate_certs: false
+          register: api_users
+          no_log: true
+
+        - name: API | set the vault's passwords
+          ansible.builtin.uri:
+            url: "https://127.0.0.1:55000/security/users/{{ (api_users.json.data.affected_items | selectattr('username', 'equalto', item.user) | first).id }}"
+            method: PUT
+            body_format: json
+            body: {password: "{{ item.password }}"}
+            headers: {Authorization: "Bearer {{ default_login.json.data.token }}"}
+            validate_certs: false
+          loop:
+            - {user: wazuh, password: "{{ vault_wazuh_api_password }}"}
+            - {user: wazuh-wui, password: "{{ vault_wazuh_wui_password }}"}
+          loop_control: {label: "{{ item.user }}"}
+          no_log: true
+
+    - name: Agent groups for socassist's profiles
+      ansible.builtin.command: "/var/ossec/bin/agent_groups -a -g {{ item }} -q"
+      args:
+        creates: "/var/ossec/etc/shared/{{ item }}"
+      loop: [server, workstation]
+
+    # Enrolment certificate. Wazuh's role makes a self-signed "CN=Wazuh" that names neither the
+    # manager's address nor its host, so an agent cannot verify it. A dedicated CA (not the
+    # indexer's: one key, one purpose) signs a certificate for the manager's address and name;
+    # agents trust that CA only. Its key never leaves the control node.
+    - name: Enrolment CA and the manager's certificate (on the control node)
+      ansible.builtin.shell: |
+        set -eu
+        umask 077
+        cd "{{ socassist_artifacts }}"
+        if [ ! -f enrolment-ca.key ]; then
+          openssl req -x509 -newkey rsa:3072 -sha256 -nodes -days 3650 \
+            -keyout enrolment-ca.key -out enrolment-ca.pem \
+            -subj "/O=socassist/CN=Wazuh agent enrolment CA" \
+            -addext basicConstraints=critical,CA:TRUE,pathlen:0 \
+            -addext keyUsage=critical,keyCertSign,cRLSign
+        fi
+        openssl req -newkey rsa:3072 -sha256 -nodes -keyout manager-enrolment.key \
+          -out manager-enrolment.csr -subj "/O=socassist/CN={{ socassist_wazuh_manager }}"
+        printf 'subjectAltName=%s\nbasicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature,keyEncipherment\nextendedKeyUsage=serverAuth\n' \
+          "{{ socassist_manager_san }}" > manager-enrolment.ext
+        openssl x509 -req -sha256 -days 825 -in manager-enrolment.csr -CA enrolment-ca.pem \
+          -CAkey enrolment-ca.key -CAcreateserial -extfile manager-enrolment.ext \
+          -out manager-enrolment.pem
+        rm -f manager-enrolment.csr manager-enrolment.ext
+      args:
+        creates: "{{ socassist_artifacts }}/manager-enrolment.pem"
+      delegate_to: localhost
+      become: false
+      vars:
+        socassist_manager_san: >-
+          {{ (['IP:' + socassist_wazuh_manager] if socassist_wazuh_manager is regex('^[0-9.]+$|:')
+          else ['DNS:' + socassist_wazuh_manager]) | union(['DNS:' + inventory_hostname]) | join(',') }}
+
+    - name: The manager presents it to enrolling agents
+      ansible.builtin.copy:
+        src: "{{ socassist_artifacts }}/{{ item.src }}"
+        dest: "/var/ossec/etc/{{ item.dest }}"
+        owner: root
+        group: wazuh
+        mode: "{{ item.mode }}"
+      loop:
+        - {src: manager-enrolment.pem, dest: sslmanager.cert, mode: "0644"}
+        - {src: manager-enrolment.key, dest: sslmanager.key, mode: "0640"}
+      loop_control: {label: "{{ item.dest }}"}
+      notify: Restart the manager
+
+  handlers:
+    - name: Restart the manager
+      ansible.builtin.systemd:
+        name: wazuh-manager
+        state: restarted
