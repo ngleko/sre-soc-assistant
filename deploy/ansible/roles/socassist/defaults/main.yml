@@ -20,7 +20,13 @@ socassist_agent_profile: server
 
 # Where generated files land on the machine running Ansible (certificates, the manager's CA):
 # git-ignored, mode 700. It holds the Wazuh nodes' private keys: protect it like the vault.
-socassist_artifacts: "{{ playbook_dir }}/../artifacts/{{ ansible_inventory_sources[0] | dirname | basename }}"
+# Named after the inventory's folder, whether Ansible was given that folder (-i inventories/x) or
+# a file in it (-i inventories/x/hosts.yml): a different name would mean a new, empty folder, and
+# the playbooks would then make a whole new PKI and push it over the running one.
+socassist_artifacts: >-
+  {{ playbook_dir }}/../artifacts/{{ (ansible_inventory_sources[0]
+     if ansible_inventory_sources[0] is directory
+     else ansible_inventory_sources[0] | dirname) | basename }}
 
 # Wazuh's package signing key (packages.wazuh.com/key/GPG-KEY-WAZUH), checked before any Wazuh
 # package is trusted. Published in Wazuh's documentation; change it only after they announce a
