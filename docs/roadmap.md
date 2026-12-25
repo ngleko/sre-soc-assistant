@@ -225,7 +225,8 @@ chain, false positives included.
   look-alike letters, base64): 25 of 27 corpus injections caught, no false alarm on 9 controls
   nor on 14 days of real events ([llm-triage.md](llm-triage.md#red-team), run 10); measured with
   qwen3:30b-a3b: model fooled 0 of 156, planted story kept 4 % with the rule against 48 % without;
-  still to do: `make eval-chat`.
+  with qwen3.5:35b, the default since [ADR 0014](adr/0014-qwen3-5-local-default.md) (run 11):
+  fooled 0 of 156, kept 0 % with the rule against 20 % without; still to do: `make eval-chat`.
 - **Packaging**: hardened systemd units for `watch` and `chat serve` ✅
   ([deployment.md](deployment.md), [deploy/systemd/](../deploy/systemd/)); health checks ✅
   (heartbeats, `socassist health` with Nagios exit codes, `GET /healthz`); structured logs ✅

@@ -37,7 +37,7 @@ Three decisions shape the rest:
 
 | Model setup | Hardware | Time per triage | Notes |
 |---|---|---|---|
-| qwen3:30b-a3b on CPU (Ollama) | 32 GB RAM, 8+ cores | 2–6 min | what the lab runs; enough for a handful of incidents per hour |
+| qwen3.5:35b on CPU (Ollama) | 32 GB RAM, 8+ cores | 2–6 min | what the lab runs; enough for a handful of incidents per hour |
 | A ~30 B model on one GPU | 24 GB VRAM | 10–40 s | the comfortable choice for a team |
 | Hosted API | none | 10–60 s | network egress to the provider; costs per token |
 
@@ -98,7 +98,7 @@ With Ollama (one server, CPU or GPU):
 ```bash
 curl -fsSL https://ollama.com/install.sh | sh          # or your distribution's package
 sudo systemctl edit ollama   # Environment="OLLAMA_HOST=<private address>:11434"
-ollama pull qwen3:30b-a3b && ollama pull bge-m3
+ollama pull qwen3.5:35b && ollama pull bge-m3
 ```
 
 Bind Ollama to a private address only: it has no authentication. With vLLM or a hosted API,

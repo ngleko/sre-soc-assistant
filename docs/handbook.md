@@ -211,9 +211,10 @@ including an attacker's (**prompt injection**). socassist uses it for what it is
 (reading many lines, writing clearly, matching behaviour to ATT&CK descriptions) and surrounds
 it with code for everything else.
 
-The default model is **qwen3:30b-a3b** running locally with **Ollama**: 30 billion parameters,
-of which only 3 billion work on each word (a *mixture of experts*), which makes it usable on a
-CPU ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)). Any OpenAI-compatible server works too
+The default model is **qwen3.5:35b** running locally with **Ollama**: 35 billion parameters,
+of which only about 3 billion work on each word (a *mixture of experts*), which makes it usable
+on a CPU ([ADR 0014](adr/0014-qwen3-5-local-default.md), after
+[ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)). Any OpenAI-compatible server works too
 ([ADR 0008](adr/0008-any-openai-compatible-llm.md)).
 
 ### The brief: how the incident is shown

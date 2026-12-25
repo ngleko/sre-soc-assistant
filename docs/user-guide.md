@@ -70,9 +70,9 @@ about 8,000 tokens. Two ways to get one:
 What we measured on the same three recorded incidents ([llm-triage.md](llm-triage.md#6-evaluation-socassist-eval-make-eval)):
 every model tried classified 3/3 correctly, but a **7 B dense model** (qwen2.5:7b) kept fewer of
 its claims after grounding (77 %) and its technique checks rejected everything, right or wrong;
-**~30 B models** (qwen3:30b-a3b, qwen4-35b-a3b, both mixtures of experts with ~3 B active)
-kept 85 to 95 % and judged techniques, with some wrong additions; a 550 B model added the only
-right technique. Below about 30 B parameters, expect a weaker triage. Three incidents are a
+**~30 B models** (qwen3:30b-a3b, qwen3.5:35b, qwen4-35b-a3b, all mixtures of experts with
+~3 B active) kept 85 to 95 % and judged techniques, qwen3.5:35b with no wrong addition; a 550 B
+model added the only right technique. Below about 30 B parameters, expect a weaker triage. Three incidents are a
 small sample: run `make eval` on your own model before relying on it.
 
 ## 3. Installation
@@ -121,7 +121,7 @@ All variables use the `SOCA_` prefix. They are defined and validated in
 | `SOCA_OLLAMA_HOST` | `http://localhost:11434` | Ollama URL, local or remote (`http://<host>:11434`). Serves the embeddings in every case, and the chat model when the provider is `ollama` |
 | `SOCA_LLM_BASE_URL` | *(none)* | `openai` provider: API base, e.g. `https://integrate.api.nvidia.com/v1` or `http://gpu01:8000/v1` (vLLM) |
 | `SOCA_LLM_API_KEY` | *(none)* | `openai` provider: bearer token. In `.env` only, never committed |
-| `SOCA_LLM_MODEL` | `qwen3:30b-a3b` | Chat model, named as the server names it (`qwen3:30b-a3b` on Ollama, `qwen/qwen4-35b-a3b` on NVIDIA) |
+| `SOCA_LLM_MODEL` | `qwen3.5:35b` | Chat model, named as the server names it (`qwen3.5:35b` on Ollama, `qwen/qwen4-35b-a3b` on NVIDIA) |
 | `SOCA_LLM_THINK` | `false` | Reasoning models: `false` asks for a direct answer (Ollama `think: false`, OpenAI `reasoning_effort: "none"`); empty/`null` sends nothing |
 | `SOCA_LLM_PSEUDONYMISE` | `auto` | Accounts, e-mails, internal addresses and secrets sent to the model as tokens (`USER_1`…), values restored in the answer; `auto` = on for `openai` (hosted), off for `ollama` |
 | `SOCA_LLM_PROMPT_SUFFIX` | `/no_think` | Added to the last user message (qwen3's soft switch). **Set it empty for any other model** |
@@ -218,7 +218,7 @@ or in front of one command (that command only). Check with `uv run socassist doc
 
 ```bash
 # Ollama, on this machine or your server (nothing leaves your network)
-SOCA_LLM_MODEL=qwen3:30b-a3b               # any model you pulled
+SOCA_LLM_MODEL=qwen3.5:35b                 # any model you pulled
 
 # NVIDIA's free endpoint (key from build.nvidia.com in SOCA_LLM_API_KEY, ~40 requests a minute)
 SOCA_LLM_PROVIDER=openai

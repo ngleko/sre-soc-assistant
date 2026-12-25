@@ -63,7 +63,7 @@ class Settings(BaseSettings):
         description="provider=openai: extra request fields for one server, as JSON "
         '(e.g. {"chat_template_kwargs": {"enable_thinking": false}}).',
     )
-    llm_model: str = "qwen3:30b-a3b"
+    llm_model: str = "qwen3.5:35b"
     llm_think: bool | None = Field(
         default=False,
         description="Reasoning models: False asks for a direct answer (Ollama 'think': false; "
@@ -72,7 +72,8 @@ class Settings(BaseSettings):
     llm_prompt_suffix: str = Field(
         default="/no_think",
         description="Appended to the last user message. qwen3's soft switch: together with "
-        "think=False it stops the model from reasoning aloud. Empty to disable.",
+        "think=False it stops the model from reasoning aloud (qwen3.5 needs think=False only; "
+        "the suffix is harmless). Empty to disable.",
     )
 
     @field_validator("llm_think", mode="before")

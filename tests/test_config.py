@@ -6,7 +6,7 @@ from soc_assistant.config import Settings, get_settings
 
 def test_defaults_target_local_qwen() -> None:
     settings = Settings(_env_file=None)
-    assert settings.llm_model == "qwen3:30b-a3b"
+    assert settings.llm_model == "qwen3.5:35b"
     assert settings.llm_think is False
     assert settings.llm_prompt_suffix == "/no_think"
     assert settings.num_ctx >= 8192

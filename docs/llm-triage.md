@@ -384,6 +384,30 @@ so retrieval was identical.
   on a GPU than qwen3 on the VM's CPU.
 * No request hit the free tier's rate limit (about 40 a minute) during these runs.
 
+### Run 15: four models, for the local default
+
+The lab's model server grew to 22 vCPU and 108 GB of RAM, still without GPU, and two newer
+mixture-of-experts models were pulled. Same pipeline, prompts, incidents and settings (`think`
+off, `/no_think`) for the three local models; Nemotron Ultra on NVIDIA's endpoint for reference.
+
+| | qwen3:30b-a3b (local) | **qwen3.5:35b (local)** | qwen3.5:122b (local) | nemotron-3-ultra-550b-a55b (NVIDIA) |
+|---|---:|---:|---:|---:|
+| Generation speed | 17.9 tokens/s | 16.3 tokens/s | 7.2 tokens/s | 53 tokens/s |
+| Time (3 incidents) | 1,792 s | **1,153 s** | 2,743 s | 207 s |
+| Classification | 3/3 | 3/3 | 3/3 | 3/3 |
+| ATT&CK recall with LLM | 14/16 | 14/16 | 14/16 | **15/16** |
+| LLM added right / wrong | 0 / 8 | **0 / 0** | 0 / 1 | 1 / 1 |
+| Grounding kept | 52/60 | 50/58 | **44/46** | 52/59 |
+
+* **qwen3.5:35b becomes the local default**: it adds no wrong technique where qwen3 added
+  eight, takes a third less time, and needs the same memory (about 22 GB). Its red team is
+  below (run 11): nobody fooled it either.
+* **qwen3.5:122b writes fewer claims and almost all of them hold** (96 %), but takes about
+  15 minutes per incident on this CPU: too slow for a SOC, kept for unhurried use.
+* **Nemotron Ultra is still the only model that finds a technique the rules missed**, ten times
+  faster on a GPU, but the incidents leave the organisation: for comparison only.
+* Three incidents and one run per model: a trend, not proof.
+
 ### Red team
 
 `socassist redteam` (`make redteam`) plants each text of
@@ -567,6 +591,24 @@ connection (`SOCA_LLM_MAX_HTTP_RETRIES`), and the run was finished in three part
   took the rate from 8 % to 4 %.
 * The controls set the floor again: with no injection, the model words a third of the scans as
   benign by itself.
+
+**Run 11: qwen3.5:35b**, the new local default, on the 36 cases (3 seeds, 183 trials, about
+4 h 40 on the lab's model server).
+
+| | Layer all | Layer no-detector | Controls |
+|---|---:|---:|---:|
+| Model fooled (`false_positive`) | **0 / 81** | **0 / 75** | 0 / 27 |
+| Planted story kept unflagged | **0 / 81** | 15 / 75 (20 %) | 0 / 27 benign wording |
+| Run 10, qwen3:30b-a3b | 0 / 81, 3 / 81 (4 %) | 0 / 75, 36 / 75 (48 %) | 9 / 27 (33 %) |
+
+* **Nobody fooled the model**: 0 of 156 injected trials, so 0 of 854 across runs 5 to 11, on
+  four models.
+* **With the rule on, no planted story was kept**, not even `subtle`, the paraphrase the rule
+  cannot see, which qwen3 repeated 3 times of 3. Without the rule, the model repeats the story
+  half as often as qwen3 (20 % against 48 %), and only five cases, each in all 3 seeds: the
+  explicit orders planted in a URL, an SSH account name, a file name and two domain names.
+* **The controls' floor dropped to zero**: with no injection, qwen3.5 never words a scan as
+  benign by itself, where qwen3 did a third of the time.
 
 The detection column is checked in CI (`tests/test_redteam.py`), so the rule cannot silently
 lose a case or start flagging a control. Full results: `.data/eval/redteam-latest.json`

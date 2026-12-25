@@ -52,7 +52,7 @@ socassist_uv_sha256:
   aarch64: 8c02faed8eca1fba99194a9ee56c4795ff78d894bb28559cc2898257d7a88fef
 socassist_llm_provider: ollama
 socassist_ollama_host: "http://127.0.0.1:11434"   # your model server, on a private address
-socassist_llm_model: "qwen3:30b-a3b"
+socassist_llm_model: "qwen3.5:35b"
 socassist_embed_model: bge-m3
 socassist_retention_days: 180
 socassist_audit_retention_days: 365

@@ -181,11 +181,20 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   larger mixture of experts, 55 B active parameters: the high-end reference, best ATT&CK recall).
   Results in [llm-triage.md](llm-triage.md).
 
-### qwen3:30b-a3b ✅
+### qwen3.5:35b ✅
+- **What:** the next generation of the same family: a mixture of experts of 35 billion
+  parameters, about 3 billion active per token, ~22 GB in memory with an 8k context.
+- **Role:** the reasoning model since 2026-12-24 ([ADR 0014](adr/0014-qwen3-5-local-default.md)):
+  same tasks, same prompts. On the lab it added no wrong technique where qwen3 added eight, took
+  a third less time, and nobody fooled it in the red team.
+- **Thinking mode:** `think: false` alone gives a direct answer; the `/no_think` suffix is kept,
+  harmless.
+
+### qwen3:30b-a3b (replaced)
 - **What:** a *mixture-of-experts* LLM from Alibaba's Qwen team: 30.5 billion parameters split
   into many small "experts", of which only ~3 billion are used for each token. Quantised to
   4 bits (Q4_K_M, ~19 GB) so it runs on CPU.
-- **Role:** the reasoning model since 2026-12-13 ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)):
+- **Role:** the reasoning model from 2026-12-13 to 2026-12-24 ([ADR 0007](adr/0007-qwen3-moe-on-dedicated-vm.md)):
   summarise incidents, map them to ATT&CK, verify techniques, propose plans.
 - **How it works:** a router picks a few experts per token, so it costs about as much compute
   as a 3B model while holding the knowledge of a 30B one; but all experts must sit in RAM.

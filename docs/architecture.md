@@ -292,7 +292,7 @@ The regulatory clocks run in parallel from the moment the thread opens, whatever
 
 | Component | RAM (approx.) |
 |---|---|
-| Ollama + qwen3:30b-a3b (Q4_K_M, 8k context) | ~19–20 GB |
+| Ollama + qwen3.5:35b (8k context) | ~21–22 GB |
 | Ollama + bge-m3 (kept loaded next to the chat model) | ~1.5 GB |
 | Wazuh indexer (1 GB heap) + manager + dashboard | 3–4 GB |
 | Mattermost + PostgreSQL | ~1 GB |

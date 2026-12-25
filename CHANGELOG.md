@@ -174,6 +174,10 @@ All notable changes to this project are documented here. The format follows
   bot, token copy, its own state in `.data/demo`, `RESET=1` to start over).
 
 ### Changed
+- The local default model is now qwen3.5:35b ([ADR 0014](docs/adr/0014-qwen3-5-local-default.md)),
+  in the settings, the Ansible role and the deployment guide: on the lab's three incidents it added
+  no wrong ATT&CK technique (qwen3:30b-a3b added eight) in a third less time, and in the red team
+  nobody fooled it (0 of 156) and, with the injection rule on, no planted story reached an answer.
 - Investigate, on a checkpoint, now answers like a question in the thread: short claims, each
   citing the events and lookups it rests on, instead of the raw lookup lines.
 - The privacy note of a triage counts what was pseudonymised ("2 internal addresses and

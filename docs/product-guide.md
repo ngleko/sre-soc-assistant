@@ -248,7 +248,8 @@ recovered. ATT&CK technique recall from the rules: 14 of 16.
 | Model | Classification | Claims kept after grounding | Techniques added right / wrong | Time, 3 incidents |
 |---|---:|---:|---:|---:|
 | qwen2.5:7b, CPU | 3/3 | 77 % | 0 / 0 (the verifier rejected everything) | 663 s |
-| qwen3:30b-a3b, CPU | 3/3 | 85 to 89 % | 0 / 2 to 7 | 1,109 to 1,349 s (after tuning) |
+| qwen3:30b-a3b, CPU | 3/3 | 85 to 89 % | 0 / 2 to 8 | 1,109 to 1,792 s (after tuning) |
+| qwen3.5:35b, CPU (the local default) | 3/3 | 86 % | 0 / 0 | 1,153 s |
 | qwen4-35b-a3b, hosted GPU | 3/3 | 95 % | 0 / 3 | 89 s |
 | nemotron-3-ultra-550b, hosted GPU | 3/3 | 93 % | 1 / 1 | 153 s |
 
