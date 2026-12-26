@@ -14,7 +14,6 @@ configuration, so lock 1 is what the host applies, not what an inventory says.
 
 from __future__ import annotations
 
-import ssl
 from dataclasses import dataclass
 from typing import Any
 
@@ -22,6 +21,7 @@ import httpx
 
 from soc_assistant.config import Settings
 from soc_assistant.response.policy import _matches
+from soc_assistant.trust import pinned_context
 
 PAGE = 500
 
@@ -74,7 +74,7 @@ def api_client(settings: Settings) -> httpx.Client:
         )
     if settings.wazuh_api_cert is None:
         raise ScopeError("SOCA_WAZUH_API_CERT is not set: the API's authority must be pinned")
-    context = ssl.create_default_context(cafile=settings.wazuh_api_cert)
+    context = pinned_context(settings.wazuh_api_cert)
     return httpx.Client(base_url=str(settings.wazuh_api_url), verify=context, timeout=30)
 
 

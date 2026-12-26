@@ -1,0 +1,19 @@
+# Checkov (IaC and configuration scanner), run by the Security workflow: `checkov --config-file .checkov.yaml`.
+directory:
+  - .
+framework:
+  - ansible
+  - dockerfile
+  - github_actions
+  - secrets
+  - terraform
+skip-path:
+  - .venv
+  - deploy/ansible/vendor   # third-party collections and roles, not ours
+  - notes-fr
+skip-check:
+  # "A block must have a rescue": ours have none on purpose. A failed signing-key check or scope
+  # grant must stop the play; a rescue would carry on with an unverified or unscoped host.
+  - CKV2_ANSIBLE_3
+compact: true
+quiet: true

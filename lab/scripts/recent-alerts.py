@@ -11,13 +11,32 @@ from __future__ import annotations
 
 import argparse
 import base64
+import http.client
 import json
+import socket
 import ssl
-import urllib.request
 from pathlib import Path
 
 LAB_DIR = Path(__file__).resolve().parent.parent
-INDEXER = "https://localhost:9200/{index}/_search?size=1000&sort=timestamp:asc"
+INDEXER_PATH = "/{index}/_search?size=1000&sort=timestamp:asc"
+# The indexer listens on the VM's localhost; its certificate, from the lab CA, names it so.
+INDEXER_CA = LAB_DIR / "wazuh/config/wazuh_indexer_ssl_certs/root-ca.pem"
+INDEXER_NAME = "wazuh.indexer"
+
+
+class _IndexerConnection(http.client.HTTPSConnection):
+    """HTTPS to localhost:9200, checked against the lab CA and the indexer's own name."""
+
+    def __init__(self) -> None:
+        super().__init__("localhost", 9200, timeout=30)
+        self._tls = ssl.create_default_context(cafile=INDEXER_CA)
+        # Wazuh's certificate tool makes a root CA with no key-usage extension, which the X.509
+        # strict mode of Python 3.13+ refuses; chain, dates and name are still checked.
+        self._tls.verify_flags &= ~ssl.VERIFY_X509_STRICT
+
+    def connect(self) -> None:
+        raw = socket.create_connection((self.host, self.port), self.timeout)
+        self.sock = self._tls.wrap_socket(raw, server_hostname=INDEXER_NAME)
 
 
 def indexer_password() -> str:
@@ -40,16 +59,20 @@ def fetch(since: str, until: str = "now", *, events: bool = False) -> list[dict]
         }
     }
     token = base64.b64encode(f"admin:{indexer_password()}".encode()).decode()
-    request = urllib.request.Request(  # noqa: S310 - fixed https URL on localhost
-        INDEXER.format(index="wazuh-archives-*" if events else "wazuh-alerts-*"),
-        data=json.dumps(query).encode(),
-        method="POST",
-        headers={"Content-Type": "application/json", "Authorization": f"Basic {token}"},
-    )
-    # The lab CA is self-signed and the indexer only listens on the VM's localhost.
-    context = ssl._create_unverified_context()  # noqa: S323
-    with urllib.request.urlopen(request, context=context, timeout=30) as response:  # noqa: S310
+    connection = _IndexerConnection()
+    try:
+        connection.request(
+            "POST",
+            INDEXER_PATH.format(index="wazuh-archives-*" if events else "wazuh-alerts-*"),
+            body=json.dumps(query).encode(),
+            headers={"Content-Type": "application/json", "Authorization": f"Basic {token}"},
+        )
+        response = connection.getresponse()
+        if response.status != 200:
+            raise SystemExit(f"indexer answered {response.status} {response.reason}")
         return [hit["_source"] for hit in json.load(response)["hits"]["hits"]]
+    finally:
+        connection.close()
 
 
 def main() -> None:

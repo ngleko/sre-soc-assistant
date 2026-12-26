@@ -20,6 +20,7 @@
     indexer: "https://{{ ansible_facts.default_ipv4.address }}:9200"
   tasks:
     - name: Indexer | the read-only role (read the two event indices, nothing else)
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ indexer }}/_plugins/_security/api/roles/socassist_reader"
         method: PUT
@@ -38,6 +39,7 @@
       no_log: true
 
     - name: Indexer | the account, with the vault's password
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ indexer }}/_plugins/_security/api/internalusers/socassist-reader"
         method: PUT
@@ -53,6 +55,7 @@
       no_log: true
 
     - name: Indexer | the account gets the role, and only it
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ indexer }}/_plugins/_security/api/rolesmapping/socassist_reader"
         method: PUT

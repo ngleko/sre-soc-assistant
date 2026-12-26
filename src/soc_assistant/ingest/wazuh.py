@@ -27,6 +27,7 @@ import httpx
 
 from soc_assistant.config import Settings
 from soc_assistant.ingest.models import Entity, EntityKind, Event, EventSource, Rule
+from soc_assistant.trust import pinned_context
 
 # Squid native access log: time elapsed client action/status bytes method url ident hier/peer type
 _SQUID = re.compile(
@@ -228,7 +229,7 @@ class WazuhIndexer:
             if password is None:
                 raise IngestError("SOCA_WAZUH_INDEXER_PASSWORD is not set")
             verify: bool | ssl.SSLContext = (
-                ssl.create_default_context(cafile=settings.wazuh_ca_cert)
+                pinned_context(settings.wazuh_ca_cert)
                 if settings.wazuh_ca_cert
                 else settings.wazuh_verify_tls
             )

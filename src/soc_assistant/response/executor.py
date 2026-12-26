@@ -31,7 +31,6 @@ from __future__ import annotations
 
 import ipaddress
 import re
-import ssl
 import time
 from collections.abc import Callable, Mapping
 from datetime import UTC, datetime
@@ -43,6 +42,7 @@ from soc_assistant.config import Settings
 from soc_assistant.correlation import Incident
 from soc_assistant.ingest.wazuh import IngestError, WazuhIndexer
 from soc_assistant.response.policy import PRIVILEGED_ACCOUNTS
+from soc_assistant.trust import pinned_context
 
 SCRIPT = "!soc-response"  # "!": a script name on the agent, not a command of the manager's
 CONFIRM_RULES = ("100200", "100201")
@@ -185,7 +185,7 @@ class WazuhActiveResponse:
             if settings.wazuh_api_cert is None:
                 raise ExecutorError("SOCA_WAZUH_API_CERT is not set (make wazuh-api-cert)")
             # Pin the API's self-signed certificate: it is its own authority.
-            context = ssl.create_default_context(cafile=settings.wazuh_api_cert)
+            context = pinned_context(settings.wazuh_api_cert)
             http = httpx.Client(base_url=str(settings.wazuh_api_url), verify=context, timeout=30)
         self._http = http
         self._indexer = indexer

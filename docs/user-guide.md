@@ -532,7 +532,7 @@ On GitHub (`.github/workflows/`):
 | Workflow | When | Jobs |
 |---|---|---|
 | **CI** | every push to `main`, every pull request | lint & types; tests on Python 3.12 and 3.13; Terraform and Ansible checks; the image: hadolint, build, non-root and refusal checks, Trivy scan |
-| **Security** | same + every Monday | gitleaks (whole history), pip-audit (CVEs), Bandit rules, zizmor (the workflows themselves) |
+| **Security** | same + every Monday | gitleaks (whole history), pip-audit (CVEs), Bandit rules and Semgrep, zizmor (the workflows themselves), Checkov (Ansible, Dockerfiles, Terraform) |
 
 Check runs with `gh run list`, inspect one with `gh run view <id> --log-failed`.
 **Dependabot** opens weekly update PRs; the update is applied in a maintainer commit and the PR is

@@ -163,6 +163,20 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   history** (a secret deleted in a later commit is still leaked).
 - **How it works:** regexes and entropy checks over every commit.
 
+### Semgrep ✅
+- **What:** a static analyser that matches code patterns and follows data across lines.
+- **Role:** finds what the Bandit rules miss: its first run found the lab's alert script talking
+  to the indexer, with the admin password, over TLS that checked no certificate.
+- **How it works:** rule packs from its registry (Python, secrets, Dockerfile, Actions); the CLI
+  is pinned and sends no metrics.
+
+### Checkov ✅
+- **What:** a scanner for infrastructure as code and configuration files.
+- **Role:** checks Ansible, Dockerfiles, workflows and Terraform against hundreds of security
+  rules. It has no rule for the Proxmox provider, so the Terraform passes for lack of rules.
+- **How it works:** each exception is written where it applies (`# checkov:skip=<id>: reason`),
+  the few that cannot be placed there in `.checkov.yaml`, with their reason.
+
 ### pip-audit ✅
 - **What:** a scanner for known vulnerabilities (CVEs) in Python dependencies.
 - **Role:** warns when a library we depend on has a published vulnerability.

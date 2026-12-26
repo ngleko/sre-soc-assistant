@@ -224,6 +224,14 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- Python 3.13 and later refused the indexer of any Wazuh deployment built with Wazuh's
+  certificate tool, whose root CA has no key-usage extension (X.509 strict mode, on by default
+  since 3.13). One shared context now trusts only the configured authority, with chain, dates and
+  name checked, and leaves that conformance mode off; a TLS test with such a CA runs on every
+  Python the CI tests.
+- The lab's `recent-alerts.py` sent the indexer's admin password over TLS that checked no
+  certificate: it now checks the lab CA and the indexer's name. Found by Semgrep.
+- Security workflow: Semgrep and Checkov added, pip-audit and Ruff pinned.
 - CI hardened: every GitHub Action pinned by commit SHA, `checkout` no longer leaves the token
   on the runner, downloaded tools checked against a pinned SHA-256; new checks: zizmor on the
   workflows, hadolint on the Dockerfile, Trivy on the image (fails on a fixable HIGH or CRITICAL

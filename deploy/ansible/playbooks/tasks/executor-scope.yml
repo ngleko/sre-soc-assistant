@@ -15,6 +15,7 @@
     api: "https://{{ ansible_facts.default_ipv4.address }}:55000"
 
 - name: Scope | log in as the API's administrator
+  # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
   ansible.builtin.uri:
     url: "{{ api }}/security/user/authenticate"
     method: POST
@@ -32,6 +33,7 @@
   no_log: true
 
 - name: Scope | the agents' ids (each must be enrolled)
+  # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
   ansible.builtin.uri:
     url: "{{ api }}/agents?select=id,name&limit=100000"
     headers: "{{ api_headers }}"
@@ -49,6 +51,7 @@
   when: scope_names | length > 0
 
 - name: Scope | what exists already
+  # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
   ansible.builtin.uri:
     url: "{{ api }}/security/{{ item }}?search=soc_assistant&limit=500"
     headers: "{{ api_headers }}"
@@ -58,6 +61,7 @@
   no_log: true
 
 - name: Scope | the account itself
+  # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
   ansible.builtin.uri:
     url: "{{ api }}/security/users?search=soc-assistant"
     headers: "{{ api_headers }}"
@@ -85,6 +89,7 @@
   when: scope_ids | length > 0
   block:
     - name: Scope | the two policies, on exactly these agents
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ api }}/security/policies{{ ('/' ~ policy_ids[item.name]) if item.name in policy_ids else '' }}"
         method: "{{ 'PUT' if item.name in policy_ids else 'POST' }}"
@@ -106,6 +111,7 @@
       failed_when: policies.json.error | default(1) != 0 or policies.json.data.total_failed_items | default(0) > 0
 
     - name: Scope | the role
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ api }}/security/roles"
         method: POST
@@ -118,6 +124,7 @@
       changed_when: true
 
     - name: Scope | its policies
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ api }}/security/roles/{{ role_id }}/policies?policy_ids={{ policies.results | map(attribute='json.data.affected_items.0.id') | join(',') }}"
         method: POST
@@ -130,6 +137,7 @@
       changed_when: linked.json.data.total_affected_items | default(0) > 0
 
     - name: Scope | the account, with the vault's password
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ api }}/security/users{{ ('/' ~ user_ids[0]) if user_ids else '' }}"
         method: "{{ 'PUT' if user_ids else 'POST' }}"
@@ -144,6 +152,7 @@
       failed_when: account.json.error | default(1) != 0
 
     - name: Scope | the account gets the role, and only it
+      # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
       ansible.builtin.uri:
         url: "{{ api }}/security/users/{{ user_id }}/roles?role_ids={{ role_id }}"
         method: POST
@@ -156,6 +165,7 @@
       changed_when: user_role.json.data.total_affected_items | default(0) > 0
 
 - name: Scope | revoke (no agent in scope, so no account)
+  # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
   ansible.builtin.uri:
     url: "{{ api }}/security/users?user_ids={{ user_ids | join(',') }}"
     method: DELETE
