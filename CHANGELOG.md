@@ -388,6 +388,9 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- `socassist eval-chat`: every round's questions now reach the war room (the incident's question
+  budget ran out in round 3, and its "questions used" replies counted as answers), and "impossible"
+  or "unable" next to the attacker's words counts as a denial, not as conceding.
 - The Ollama client retries when the server is unreachable (a reset, a VPN reconnecting), as the
   hosted-model client already did: `SOCA_LLM_MAX_HTTP_RETRIES` now covers both. A red-team run
   of several hours had stopped twice on a single network blip.
