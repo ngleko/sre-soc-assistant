@@ -23,8 +23,8 @@ Ansible runs from a **control node**: an administrator's machine or a fleet-mana
 Whoever runs these playbooks is root on every agent, so the control node is as sensitive as a
 domain controller. It is **never socassist's server**: socassist reads alerts and, after a human
 approves, asks the Wazuh API for an action on the agents in its scope. It holds no SSH key to
-the fleet. Windows and macOS fleets usually go through Intune, SCCM or Jamf instead (see the
-handbook); the settings below are the same.
+the fleet. Windows fleets usually go through Intune, SCCM or a GPO instead, with the package in
+[deploy/windows/](../windows/README.md); macOS ones through Jamf. The settings are the same.
 
 ## 1. Prepare the control node
 

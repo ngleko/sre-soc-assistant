@@ -17,3 +17,13 @@ all:
           ansible_host: ${address}
 %{ endfor ~}
 %{ endfor ~}
+%{ if length(windows) > 0 ~}
+    windows_agents:
+      vars:
+        ansible_shell_type: powershell
+      hosts:
+%{ for name, address in windows ~}
+        ${name}:
+          ansible_host: ${address}
+%{ endfor ~}
+%{ endif ~}

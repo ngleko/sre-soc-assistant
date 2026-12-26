@@ -81,5 +81,8 @@ resource "local_file" "inventory" {
       for role in ["wazuh", "socassist", "agents"] :
       role => { for name, vm in var.vms : name => vm.address if vm.role == role }
     }
+    # Not in `agents`: those playbooks are for Linux. Their agent comes from the fleet tool
+    # (deploy/windows); the Wazuh node's firewall lets them in all the same.
+    windows = { for name, vm in var.windows_vms : name => vm.address }
   })
 }

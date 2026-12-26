@@ -57,6 +57,29 @@ qm template 9000 && rm -f $D/noble-server-cloudimg-amd64.img
 
 Never build a template from an image whose signature you have not checked: every VM inherits it.
 
+### Windows template (optional: to test the Windows agent package)
+
+Windows has no cloud image: each VM installs from Microsoft's ISO, unattended. The template is a
+blank VM (UEFI with Secure Boot keys, TPM 2.0, empty disk). The ISOs go in an ISO storage:
+
+```bash
+cd /var/lib/vz/template/iso
+curl -fL -o win11-ent-eval.iso "<the Windows 11 Enterprise evaluation link, from Microsoft's Evaluation Center>"
+echo "<SHA-256 published on that page>  win11-ent-eval.iso" | sha256sum -c -
+curl -fL -o virtio-win.iso https://fedorapeople.org/groups/virt/virtio-win/direct-downloads/stable-virtio/virtio-win.iso
+
+qm create 9001 --name windows-11-blank --pool socassist-lab --machine q35 --bios ovmf \
+  --ostype win11 --cpu host --cores 2 --memory 4096 --scsihw virtio-scsi-single \
+  --efidisk0 local-lvm:1,efitype=4m,pre-enrolled-keys=1 --tpmstate0 local-lvm:1,version=v2.0 \
+  --scsi0 local-lvm:64,discard=on,ssd=1,iothread=1 --net0 virtio,bridge=vmbr0 --agent 0
+qm template 9001
+```
+
+Then, after `terraform apply`, `deploy/scripts/windows-answer-iso.sh upload|boot|remove <name>`
+(`WINDOWS_ISO` and `VIRTIO_ISO` name the ISOs if they are not `local:iso/…`). About 30 minutes
+until SSH answers, from the admin networks only and by key: the first logon fetches the OpenSSH
+server from Windows Update. The package itself: [deploy/windows/](../../windows/README.md).
+
 ### Undo
 
 ```bash
@@ -107,6 +130,22 @@ alarm.
 * **The token** never goes in a `.tf` or `.tfvars` file: the environment, from a secret store.
 * **Versions**: Terraform's providers are pinned, and `.terraform.lock.hcl` (committed) records
   their checksums for Linux, macOS and Windows: `terraform init` refuses a provider that differs.
+
+### Several Proxmox hosts
+
+One state per host, in a **workspace**, and one variables file per host (`*.tfvars` is
+git-ignored, the examples excepted):
+
+```bash
+terraform workspace new site-b            # its state: terraform.tfstate.d/site-b/
+terraform plan -var-file=site-b.tfvars -out tf.plan
+```
+
+Give each host its own `inventory_path` (`../../ansible/inventories/site-b/hosts.yml`): Ansible
+then keeps its certificates in `artifacts/site-b/`, and its vault is that inventory's. A token,
+a pool and the templates are made on each host (section 1); the template ids are variables
+(`template_id`, `windows_template_id`) when the usual ones are taken. `terraform.tfvars` is read
+in every workspace, before the `-var-file`: keep it for one host only, or rename it.
 
 ## 4. Tear down
 

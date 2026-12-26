@@ -36,11 +36,13 @@ socassist_wazuh_key_fingerprint: "0DCFCA5547B19D2A6099506096B3EE5F29111145"  # g
 # Who may reach the Wazuh node (its firewall drops everything else). Addresses or CIDR blocks.
 #   socassist_admin_networks  SSH and the dashboard: administrators, analysts, the jump host.
 #                             Required: an empty list would lock everyone out.
-#   socassist_agent_networks  agents' networks, beyond the hosts of the `agents` group
+#   socassist_agent_networks  agents' networks, beyond the hosts of the `agents` and
+#                             `windows_agents` groups (e.g. the offices of an Intune fleet)
 socassist_admin_networks: []
 socassist_agent_networks: []
 socassist_agent_sources: >-
-  {{ (groups['agents'] | default([]) | map('extract', hostvars, 'ansible_host') | list)
+  {{ ((groups['agents'] | default([])) + (groups['windows_agents'] | default([])))
+     | map('extract', hostvars, 'ansible_host') | list
      + socassist_agent_networks }}
 socassist_reader_sources: >-
   {{ groups['socassist'] | default([]) | map('extract', hostvars, 'ansible_host') | list }}

@@ -7,6 +7,16 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- The Wazuh agent's Windows package (`deploy/windows/`), for Intune, SCCM/MECM or a GPO: the MSI
+  checked by pinned SHA-256 and by its exact Authenticode signer, enrolment only with the manager
+  the package's CA signed, the enrolment password never on a command line and deleted once
+  enrolled, active response off unless the host opts in, no process inventory on workstations; a
+  detection script and an uninstall that removes the key. Run again, it changes nothing and
+  leaves the service running. Tested as SYSTEM on a Windows 11 VM.
+- Windows test VMs with Terraform (`windows.tf`): installed from Microsoft's ISO with a generated
+  answer file (random local administrator password, git-ignored, deleted after installation),
+  SSH by key from the admin networks only; `deploy/scripts/windows-answer-iso.sh` attaches the
+  ISOs and starts Setup. Several Proxmox hosts, one Terraform workspace each.
 - `socassist agents list` (and `--json`): the agents socassist may act on, read with its own
   API account, with what each one's running agent says about active response, its approval
   policy (protected, two approvers) and whether an approved action could run; read-only, the

@@ -248,8 +248,10 @@ chain, false positives included.
   (read-only indexer account, releases side by side, production mode first, services started
   only when asked; its executor's scope as code, applied with the vault's administrator
   credential, never from socassist's server; `socassist agents list` shows that scope and each
-  host's own consent); still to do: Windows agents through
-  Intune or SCCM, a guide from zero, a public cloud.
+  host's own consent); Windows agents through Intune, SCCM or a GPO: a package that checks the
+  MSI's hash and signer, enrols only with the manager its CA signed and removes the password,
+  tested as SYSTEM on a Windows 11 VM built by Terraform ([deploy/windows/](../deploy/windows/README.md));
+  still to do: the Intune upload itself, a guide from zero, a public cloud.
 - **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
   agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows
   and macOS agents, directory accounts, proxy and DNS blocks.

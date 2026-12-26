@@ -52,6 +52,8 @@ lab/runtime.archive/
 *.tfstate.*
 crash.log
 terraform.tfvars
+*.tfvars
+!*.tfvars.example
 *.auto.tfvars
 # Ansible: inventories written by Terraform, vault password files
 deploy/ansible/inventories/proxmox/
