@@ -70,7 +70,7 @@ socassist_honeytoken_users: []
 socassist_honeytoken_files: []
 socassist_kb_manifest_sha256: ""      # from `socassist kb seal`, after reviewing the runbooks
 socassist_settings: {}                # any other SOCA_* setting (war room, executor...)
-socassist_services: [socassist-watch.service, socassist-chat.service, socassist-purge.timer]
+socassist_services: [socassist-watch.service, socassist-chat.service]
 socassist_services_enabled: false     # true once `soca doctor` is clean
 
 # socassist's executor scope: the agents it may act on (after a human approves). Set

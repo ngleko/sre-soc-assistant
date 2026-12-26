@@ -224,6 +224,10 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- The retention purge now runs from the first install, not only once the services are switched
+  on: analysts' `soca` commands write data before that.
+- Dependabot waits 7 days before proposing a new release (a hijacked one is usually pulled by
+  then); `update-attack.py` accepts only a version number in its download URL.
 - Python 3.13 and later refused the indexer of any Wazuh deployment built with Wazuh's
   certificate tool, whose root CA has no key-usage extension (X.509 strict mode, on by default
   since 3.13). One shared context now trusts only the configured authority, with chain, dates and

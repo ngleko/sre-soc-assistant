@@ -256,6 +256,16 @@
         state: "{{ 'started' if socassist_services_enabled | bool else 'stopped' }}"
       loop: "{{ socassist_services }}"
 
+    # Whatever the services do, analysts' `soca` commands write data too: the retention promise
+    # holds from the first byte, so the purge runs from the first install (nothing to purge is a
+    # no-op).
+    - name: Retention | the daily purge, always on
+      ansible.builtin.systemd:
+        name: socassist-purge.timer
+        daemon_reload: true
+        enabled: true
+        state: started
+
     - name: Analysts | the `soca` command (runs as the service account, with its settings)
       ansible.builtin.copy:
         dest: /usr/local/bin/soca

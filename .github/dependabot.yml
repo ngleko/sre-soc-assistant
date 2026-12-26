@@ -4,6 +4,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:  # a hijacked release is usually caught and pulled within days: let it age first
+      default-days: 7
     groups:
       python-deps:
         patterns: ["*"]
@@ -11,6 +13,8 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:  # a hijacked release is usually caught and pulled within days: let it age first
+      default-days: 7
     ignore:
       # Security patches of Python 3.12 arrive as new digests; a new Python version is a
       # decision, tested in CI's matrix first, not a weekly bump.
@@ -20,3 +24,5 @@ updates:
     directory: "/"
     schedule:
       interval: "weekly"
+    cooldown:  # a hijacked release is usually caught and pulled within days: let it age first
+      default-days: 7

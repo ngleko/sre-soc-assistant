@@ -53,6 +53,8 @@ def external_id(obj: dict) -> str | None:
 
 def main() -> None:
     version = sys.argv[1] if len(sys.argv) > 1 else VERSION
+    if not re.fullmatch(r"\d+\.\d+", version):  # it goes into the URL: a version, nothing else
+        raise SystemExit(f"not an ATT&CK version (like {VERSION}): {version!r}")
     url = URL.format(version=version)
     with urllib.request.urlopen(url, timeout=300) as response:  # noqa: S310 - fixed https URL
         raw = response.read()
