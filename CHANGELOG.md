@@ -224,6 +224,11 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- CI hardened: every GitHub Action pinned by commit SHA, `checkout` no longer leaves the token
+  on the runner, downloaded tools checked against a pinned SHA-256; new checks: zizmor on the
+  workflows, hadolint on the Dockerfile, Trivy on the image (fails on a fixable HIGH or CRITICAL
+  CVE). The image's base moves to a current digest of the same Python 3.12 image: Trivy found 18
+  fixable HIGH flaws in the old one's Debian packages (zlib, util-linux, shadow).
 - gitleaks now runs as a pre-commit hook, the same version as the Security workflow, so a
   finding is seen before the push. The recorded model answers index each question by its
   digest under `prompt_sha256` (a field named `key` holding a hex digest looked like an API key

@@ -130,7 +130,32 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 - **How it works:** a workflow has *jobs* made of *steps*; steps run shell commands or reusable
   *actions* (`actions/checkout`, `astral-sh/setup-uv`). A *matrix* runs the same job on several
   Python versions.
-- **Our workflows:** `ci.yml` (lint, types, tests) and `security.yml` (below; also weekly).
+- **Our workflows:** `ci.yml` (lint, types, tests, Terraform and Ansible, the container image)
+  and `security.yml` (below; also weekly).
+- **Hardened:** every action is pinned by its commit SHA (a tag can be moved to other code; the
+  version stays in a comment, which Dependabot updates), `checkout` does not leave the job's token
+  on disk, the token is read-only, and the tools the jobs download (gitleaks, hadolint, Trivy) are
+  pinned by version and checked against a SHA-256 before they run.
+
+### zizmor ✅
+- **What:** a security linter for GitHub Actions workflows.
+- **Role:** finds what turns a CI into an attack path: unpinned actions, credentials left on the
+  runner, template injection from pull-request text, over-broad permissions.
+- **How it works:** static analysis of `.github/workflows/`; any finding fails the job.
+
+### hadolint ✅
+- **What:** a Dockerfile linter (it also runs ShellCheck on `RUN` lines).
+- **Role:** keeps the image's recipe to good practice: numeric non-root user, exec-form commands,
+  pinned bases.
+
+### Trivy ✅
+- **What:** a vulnerability scanner for container images.
+- **Role:** lists known CVEs in the image's system packages and Python libraries; a HIGH or
+  CRITICAL one that has a fix fails the build. Its first run found 18 such flaws in Debian
+  packages of an aged base image: a new digest of the same image fixed them all.
+- **How it works:** compares installed package versions with vulnerability databases. Taken from
+  its release, pinned by checksum, never through an action's tag, which its owner, or whoever
+  steals their access, can move to other code.
 
 ### gitleaks ✅
 - **What:** a secret scanner.

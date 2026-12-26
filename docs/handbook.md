@@ -516,7 +516,7 @@ How to build and use it: [lab/README.md](../lab/README.md).
 | LangGraph | the response session | pause and resume around humans, checkpoints |
 | Mattermost | the war room | self-hosted chat with buttons and webhooks |
 | systemd, or Docker | running the services | systemd hardens them with no extra software; the image (`Dockerfile`) fits a company that runs everything in containers: same settings, same checks |
-| pytest, ruff, mypy, pre-commit, gitleaks, pip-audit | quality and supply-chain security | every commit tested, typed, linted, scanned for secrets and vulnerable dependencies |
+| pytest, ruff, mypy, pre-commit, gitleaks, pip-audit, zizmor, hadolint, Trivy | quality and supply-chain security | every commit tested, typed, linted, scanned for secrets, vulnerable dependencies and image flaws; the CI's own actions pinned by SHA |
 
 More, with alternatives considered: [tech-stack.md](tech-stack.md).
 
