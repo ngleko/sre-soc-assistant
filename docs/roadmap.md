@@ -209,6 +209,9 @@ chain, false positives included.
    layer; the model, told that alice usually connects from her office, still called her two
    typos an account takeover. Lessons: put organisational knowledge in code that can be
    reviewed, and measure before trusting a model to use it.
+   Recorded again with qwen3.5:35b, the new default: the same scores in every configuration, no
+   technique added wrongly, one unsafe step proposed and removed by the guardrails, 1,392 s of
+   model time for the four triaged incidents; the CI gate replays these answers.
 
 ## Phase 8 — Production hardening ⏳
 
