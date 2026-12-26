@@ -308,6 +308,23 @@
         enabled: true
         state: started
 
+    # The rules start with `flush ruleset`, which also clears the tables NetBird keeps: a restart
+    # puts them back. Ours decide anyway: a packet our input chain drops stays dropped.
+    - name: Firewall | is NetBird here?
+      ansible.builtin.stat:
+        path: /usr/bin/netbird
+      register: netbird_binary
+
+    - name: Firewall | NetBird's own tables back after the flush
+      ansible.builtin.systemd:
+        name: netbird
+        state: restarted
+      when: firewall_rules.changed and netbird_binary.stat.exists  # noqa: no-handler
+
+    - name: NetBird | the node on the overlay, for agents outside its network
+      ansible.builtin.include_tasks: tasks/netbird-peer.yml
+      when: socassist_netbird_management_url | length > 0
+
   handlers:
     - name: Restart the manager
       ansible.builtin.systemd:

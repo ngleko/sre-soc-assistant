@@ -1,0 +1,85 @@
+# The Wazuh node as a NetBird peer, so agents outside its network reach it over the overlay
+# (docs: deploy/ansible/README.md, "Agents elsewhere"). The client comes from NetBird's GitHub
+# release, pinned and checked by SHA-256, not from a moving package repository. The setup key is
+# read from the environment, written to a root-only file for `netbird up --setup-key-file` (so it
+# never shows in a process list), then shredded, whatever happens.
+- name: NetBird | installed version
+  ansible.builtin.command: netbird version
+  register: netbird_installed
+  changed_when: false
+  failed_when: false
+
+- name: NetBird | the client, pinned and checked
+  when: netbird_installed.rc != 0 or netbird_installed.stdout | trim != socassist_netbird_version
+  vars:
+    netbird_arch: "{{ {'x86_64': 'amd64', 'aarch64': 'arm64'}[ansible_facts.architecture] }}"
+    netbird_file: "netbird_{{ socassist_netbird_version }}_linux_{{ netbird_arch }}.deb"
+    netbird_deb: "/root/{{ netbird_file }}"
+  block:
+    - name: NetBird | download the package
+      ansible.builtin.get_url:
+        url: "https://github.com/netbirdio/netbird/releases/download/v{{ socassist_netbird_version }}/{{ netbird_file }}"
+        dest: "{{ netbird_deb }}"
+        checksum: "sha256:{{ socassist_netbird_sha256[netbird_arch] }}"
+        mode: "0600"
+
+    - name: NetBird | install it
+      ansible.builtin.apt:
+        deb: "{{ netbird_deb }}"
+
+    - name: NetBird | the package is no longer needed
+      ansible.builtin.file:
+        path: "{{ netbird_deb }}"
+        state: absent
+
+- name: NetBird | already on the overlay?
+  ansible.builtin.command: netbird status --json
+  register: netbird_status
+  changed_when: false
+  failed_when: false
+
+- name: NetBird | join with the single-use setup key
+  when: >-
+    netbird_status.rc != 0
+    or (netbird_status.stdout | from_json).management.connected is not true
+  block:
+    - name: NetBird | the setup key is given
+      ansible.builtin.assert:
+        that: lookup('ansible.builtin.env', 'SOCASSIST_NETBIRD_SETUP_KEY') | length > 0
+        fail_msg: "Set SOCASSIST_NETBIRD_SETUP_KEY to a single-use setup key of your NetBird."
+        quiet: true
+      no_log: true
+
+    - name: NetBird | the key, for root only
+      ansible.builtin.copy:
+        content: "{{ lookup('ansible.builtin.env', 'SOCASSIST_NETBIRD_SETUP_KEY') }}"
+        dest: /root/netbird-setup-key
+        mode: "0600"
+      no_log: true
+
+    - name: NetBird | join (no routes, no DNS, no SSH server, no IPv6)
+      ansible.builtin.command: >-
+        netbird up
+        --management-url {{ socassist_netbird_management_url | quote }}
+        --setup-key-file /root/netbird-setup-key
+        --hostname {{ inventory_hostname | quote }}
+        --disable-dns --disable-client-routes --disable-server-routes
+        --block-lan-access --disable-ipv6
+      changed_when: true
+  always:
+    - name: NetBird | shred the key
+      ansible.builtin.command: shred -u -z /root/netbird-setup-key
+      args:
+        removes: /root/netbird-setup-key
+
+- name: NetBird | the node's overlay address
+  ansible.builtin.command: netbird status --json
+  register: netbird_after
+  changed_when: false
+
+- name: NetBird | where remote agents send their events
+  ansible.builtin.debug:
+    msg: >-
+      {{ inventory_hostname }} on NetBird as {{ (netbird_after.stdout | from_json).netbirdIp | default('?') }}:
+      point remote agents at that address, port 1514, and list their overlay addresses in
+      socassist_remote_agents.

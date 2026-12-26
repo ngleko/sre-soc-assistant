@@ -7,6 +7,10 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Agents outside the Wazuh node's network, over a NetBird overlay: the node joins as a plain
+  peer (pinned, checksummed client; single-use key from a root-only file, then shredded; no
+  routes, DNS or IPv6), and its firewall admits those agents on the event port only. Tested
+  with a cloud server: it reports through the overlay, every other port of the node refused.
 - The Wazuh agent's Windows package (`deploy/windows/`), for Intune, SCCM/MECM or a GPO: the MSI
   checked by pinned SHA-256 and by its exact Authenticode signer, enrolment only with the manager
   the package's CA signed, the enrolment password never on a command line and deleted once

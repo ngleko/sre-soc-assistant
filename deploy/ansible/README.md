@@ -131,6 +131,29 @@ cannot run commands on a host the inventory keeps off. Leave it off on the Wazuh
 machines. Remove an agent from the fleet: `/var/ossec/bin/manage_agents -r <id>` on the manager,
 then uninstall the package from the host.
 
+### Agents elsewhere (over NetBird)
+
+A server outside the Wazuh node's network (a cloud VM, a remote office) reaches it over a
+[NetBird](https://netbird.io) overlay you run. The node joins as an ordinary peer, routes
+nothing, takes no DNS and no routes; its own firewall still decides, and admits the remote
+agents on the event port (1514) only: no enrolment port, keys go over SSH.
+
+1. In NetBird: a single-use, non-ephemeral setup key for the node; groups for the node and for
+   the remote agents; one policy, from the agents' group to the node's, TCP 1514, one way.
+2. In the inventory: `socassist_netbird_management_url: "https://netbird.example"`, then
+   `SOCASSIST_NETBIRD_SETUP_KEY=<key> ansible-playbook ... playbooks/wazuh.yml`. The client
+   comes from NetBird's release, pinned and checked by SHA-256 (`socassist_netbird_version`, to
+   match your server's version); the key is read from a root-only file, then shredded. The
+   last task prints the node's overlay address.
+3. On the remote server: the NetBird client with its own single-use key and `--block-inbound`
+   (it only sends), then the Wazuh agent pointed at the node's overlay address, port 1514,
+   with a key made by `manage_agents -a any -n <name>` on the node and copied over SSH.
+4. In the inventory: `socassist_remote_agents: ["<agent's overlay address>"]`, and run
+   `wazuh.yml` again (from `--start-at-task "Firewall | nftables"` is enough): the rules are
+   applied with the usual two-minute rollback.
+
+Keep such agents observe-only when they run critical services (a VPN server, a bastion).
+
 ## 4. Install socassist
 
 On its own server (group `socassist`), never on the Wazuh node: a compromised assistant must not

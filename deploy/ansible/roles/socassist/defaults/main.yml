@@ -38,8 +38,22 @@ socassist_wazuh_key_fingerprint: "0DCFCA5547B19D2A6099506096B3EE5F29111145"  # g
 #                             Required: an empty list would lock everyone out.
 #   socassist_agent_networks  agents' networks, beyond the hosts of the `agents` and
 #                             `windows_agents` groups (e.g. the offices of an Intune fleet)
+#   socassist_remote_agents   agents elsewhere, over the NetBird overlay below: their overlay
+#                             addresses, admitted to the event port (1514) only. They enrol
+#                             with a key copied over SSH, never through the enrolment port.
 socassist_admin_networks: []
 socassist_agent_networks: []
+socassist_remote_agents: []
+
+# NetBird on the Wazuh node, for agents outside its network (a cloud server, a remote office).
+# Off while the URL is empty. The node joins your NetBird as an ordinary peer: it routes nothing,
+# takes no DNS and no routes, and its own firewall still decides what reaches it. The first run
+# needs a single-use setup key in the environment: SOCASSIST_NETBIRD_SETUP_KEY.
+socassist_netbird_management_url: ""
+socassist_netbird_version: "0.85.2"
+socassist_netbird_sha256:  # of the release's .deb, from its checksums file
+  amd64: "7f2de707f2f8e65000341fee61f0beeeeb4f16def4f825dbe3c21a738c937537"
+  arm64: "19dba2f9881f2b74c72ecb1975c641f888eaaa461664bc63238e3610a6c0184f"
 socassist_agent_sources: >-
   {{ ((groups['agents'] | default([])) + (groups['windows_agents'] | default([])))
      | map('extract', hostvars, 'ansible_host') | list
