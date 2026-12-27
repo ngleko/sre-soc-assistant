@@ -241,6 +241,8 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- The ansible.windows collection is installed from its GitHub repository, pinned by commit, like
+  Wazuh's roles: nothing comes from Ansible Galaxy any more, whose outage had stopped CI.
 - The firewall's dead man's switch now restores the previous rules exactly: it used to load
   them on top of the new ones, which left a new drop policy in place, and on a first install
   restored nothing at all. Tested: a host whose rules drop everything was reachable again 30 s

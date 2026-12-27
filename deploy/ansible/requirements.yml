@@ -1,5 +1,8 @@
-# Wazuh's official Ansible roles, pinned to the commit of tag v4.14.11 (the manager's version).
-# A tag can be moved; a commit cannot. Their Windows tasks use ansible.windows.
+# Wazuh's official Ansible roles, pinned to the commit of tag v4.14.11 (the manager's version),
+# and the ansible.windows collection their Windows tasks use, pinned to the commit of tag 3.9.2.
+# Both come straight from their GitHub repositories, never from Ansible Galaxy: a tag or a
+# Galaxy release can be replaced, a commit cannot, and an install no longer depends on Galaxy
+# being up.
 # Install: ansible-galaxy role install -r requirements.yml -p vendor
 #          ansible-galaxy collection install -r requirements.yml -p vendor/collections
 roles:
@@ -8,5 +11,6 @@ roles:
     scm: git
     version: 8e4e6f4e56a2561d4bff6f02a69041f919220aef
 collections:
-  - name: ansible.windows
-    version: "3.9.2"
+  - name: https://github.com/ansible-collections/ansible.windows.git
+    type: git
+    version: cbefbbd7d1f9bf1b244a0c24f29d3d4efc880651  # tag 3.9.2
