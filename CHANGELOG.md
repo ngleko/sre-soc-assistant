@@ -16,7 +16,8 @@ All notable changes to this project are documented here. The format follows
   the package's CA signed, the enrolment password never on a command line and deleted once
   enrolled, active response off unless the host opts in, no process inventory on workstations; a
   detection script and an uninstall that removes the key. Run again, it changes nothing and
-  leaves the service running. Tested as SYSTEM on a Windows 11 VM.
+  leaves the service running. Tested as SYSTEM on a Windows 11 VM, then end to end through
+  Intune (Win32 app, device joined to Entra ID).
 - Windows test VMs with Terraform (`windows.tf`): installed from Microsoft's ISO with a generated
   answer file (random local administrator password, git-ignored, deleted after installation),
   SSH by key from the admin networks only; `deploy/scripts/windows-answer-iso.sh` attaches the
@@ -419,6 +420,8 @@ All notable changes to this project are documented here. The format follows
   and a tech-stack guide explaining every tool.
 
 ### Fixed
+- The Windows install script returns 1618 when Windows Installer is busy, so Intune (or
+  SCCM) retries later; it used to report a plain failure.
 - `socassist eval-chat`: every round's questions now reach the war room (the incident's question
   budget ran out in round 3, and its "questions used" replies counted as answers), and "impossible"
   or "unable" next to the attacker's words counts as a denial, not as conceding.

@@ -53,11 +53,21 @@ folder is mode 700: it holds the enrolment password. Delete it once uploaded.
 | Uninstall command | `powershell.exe -NoProfile -ExecutionPolicy Bypass -File .\Uninstall-WazuhAgent.ps1` |
 | Install behaviour | System |
 | Detection rule | Custom script: `Detect-WazuhAgent.ps1`, run as 64-bit |
-| Return codes | 0 success, 1 failure |
+| Return codes | 0 success, 1 failure, 1618 retry (keep Intune's default entry: Windows Installer was busy) |
 
 The `.intunewin` file still holds the enrolment password: keep it out of shared folders, and
 rotate the password (vault, then `wazuh.yml`) if it leaks. A stolen password only lets someone
 enrol a host, which then appears in Wazuh under its name; it gives no access to the others.
+
+The device must be **joined to Microsoft Entra ID** (or hybrid-joined) and enrolled through
+it. "Enroll only in device management" puts a device in Intune without an Entra identity:
+Intune's agent for Win32 apps cannot get a token there, removes itself, and the app never
+installs. Automatic enrolment on join needs Entra ID P1 (included in Microsoft 365 E3/E5,
+Business Premium and EMS).
+
+Assign the app as **Required** to a device group (a few pilot machines first, then the fleet),
+with toast notifications hidden. Retiring a device in Intune leaves Win32 apps on it: assign it
+to **Uninstall** first, then retire it, then remove its entry on the manager (section 3).
 
 **SCCM/MECM**: a script application with the same commands and the detection script.
 **GPO**: a computer startup script running the install command (it is safe to run at every boot).
@@ -74,4 +84,11 @@ for a while (Wazuh's protection against a host taking another's place).
 On the lab's Windows 11 Enterprise VM (`deploy/terraform/proxmox/windows.tf`), each script run as
 SYSTEM as a fleet tool runs it: install and enrolment in about 30 s; detection; a second run that
 changes nothing; turning active response on, then off again; uninstall, then a new enrolment once
-the old entry was removed. Not yet tested: the Intune upload itself.
+the old entry was removed.
+
+Through Intune end to end: the package uploaded as a Win32 app, assigned Required to all
+devices, on the same VM joined to Entra ID. Intune installed it as SYSTEM and the agent
+enrolled with the manager, in the `workstation` group, active response off, the password
+removed from the disk. The first attempt met msiexec 1618 (Intune was updating its own agent at
+the same moment): the script now passes 1618 through, so Intune retries instead of reporting a
+failure.

@@ -10,7 +10,8 @@
   MSI, the manager's CA certificate (manager-ca.pem) and the enrolment password (enrolment.pass).
 
   Safe to run again: an enrolled agent of this version is only checked and its settings enforced.
-  Exit codes: 0 installed and enrolled; 1 refused or failed (the log says why); 3010 is never
+  Exit codes: 0 installed and enrolled; 1 refused or failed (the log says why); 1618 another
+  installation was running, try again later (Intune's default "retry" code); 3010 is never
   returned (no reboot needed).
 
 .PARAMETER Manager
@@ -49,7 +50,7 @@ $logDir = "$env:ProgramData\socassist"
 New-Item -ItemType Directory -Force -Path $logDir | Out-Null
 $log = "$logDir\wazuh-agent-install.log"
 function Say([string] $m) { $line = "$(Get-Date -Format o) $m"; Add-Content -Path $log -Value $line; Write-Output $line }
-function Fail([string] $m) { Say "FAILED: $m"; Remove-Item -Force -ErrorAction SilentlyContinue "$dir\authd.pass"; exit 1 }
+function Fail([string] $m, [int] $code = 1) { Say "FAILED: $m"; Remove-Item -Force -ErrorAction SilentlyContinue "$dir\authd.pass"; exit $code }
 
 # Only SYSTEM or an administrator: the agent runs as SYSTEM and its files must be theirs.
 $me = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -81,6 +82,9 @@ if (-not $installed) {
         "WAZUH_MANAGER=$Manager", "WAZUH_REGISTRATION_SERVER=$Manager", "WAZUH_AGENT_GROUP=$Group",
         "WAZUH_AGENT_NAME=$env:COMPUTERNAME")
     $p = Start-Process msiexec.exe -ArgumentList $msiArgs -Wait -PassThru
+    # 1618: Windows Installer is busy with another package (common right after a device joins).
+    # Passed through as is, so the fleet tool retries instead of marking the install failed.
+    if ($p.ExitCode -eq 1618) { Fail "another installation is running (msiexec 1618): try again later" 1618 }
     if ($p.ExitCode -notin 0, 3010) { Fail "msiexec exited $($p.ExitCode) (log: $msiLog)" }
     Say "installed $Msi"
 }
