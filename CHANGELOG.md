@@ -7,6 +7,13 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A release chain (`.github/workflows/release.yml`): a tag `vX.Y.Z` on `main` matching the
+  package version and a changelog section is tested, scanned (Trivy) and described by SBOMs
+  (Syft: CycloneDX, SPDX) with read-only rights; it is published only after a maintainer
+  approves the `release` environment: the image on ghcr.io by digest, signed keyless with
+  cosign and its SBOM attached as a signed attestation, GitHub build provenance for the image
+  and the Python package, signed checksums, and the GitHub release with the changelog's notes.
+  How to verify a release: docs/deployment.md.
 - Host hardening. SSH on the Wazuh node and socassist's server (and on agents that opt in):
   keys only, no root login, no forwarding, three tries, idle sessions closed, post-quantum key
   exchange first, checked with `sshd -t` before it loads. A host firewall on socassist's server

@@ -336,6 +336,34 @@ points differ from systemd:
   # pin the digest it prints as SOCA_KB_MANIFEST_SHA256 in the settings file
   ```
 
+#### Verify a release
+
+Each release (`vX.Y.Z`) is built by `.github/workflows/release.yml` from a tagged commit of
+`main`, tested, scanned, and published only after a maintainer approves it. It ships the image
+on `ghcr.io/<owner>/<repo>`, the wheel and sdist, SBOMs (CycloneDX and SPDX) and `SHA256SUMS`.
+Everything is signed without a long-lived key: the signature names the workflow, the
+repository and the tag, through Sigstore (public transparency log) and GitHub's build
+provenance. Check before you run, and deploy by digest, never by tag:
+
+```bash
+IMAGE=ghcr.io/<owner>/<repo>@sha256:<digest from the release notes>
+ID='^https://github.com/<owner>/<repo>/\.github/workflows/release\.yml@refs/tags/v'
+ISSUER=https://token.actions.githubusercontent.com
+
+cosign verify "$IMAGE" --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"
+cosign verify-attestation "$IMAGE" --type cyclonedx \
+  --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"   # the signed SBOM
+gh attestation verify "oci://$IMAGE" --repo <owner>/<repo>               # build provenance
+
+# The release files: the checksums are signed, the files match the checksums.
+cosign verify-blob SHA256SUMS --bundle SHA256SUMS.sigstore.json \
+  --certificate-identity-regexp "$ID" --certificate-oidc-issuer "$ISSUER"
+sha256sum -c SHA256SUMS --ignore-missing
+```
+
+A signature that does not verify, or names another workflow or repository, means the file is
+not the project's release: do not run it.
+
 Run the CLI the same way: `sudo docker compose -f deploy/compose/docker-compose.yml exec chat
 socassist doctor` (or `audit verify`, `subject export …`). In production its identity is the
 container's account: decide in the war room, where Mattermost names who decides.
