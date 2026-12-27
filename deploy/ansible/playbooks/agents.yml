@@ -115,6 +115,15 @@
         ('<disabled>' + ('no' if socassist_active_response | bool else 'yes') + '</disabled>')
         not in ar.stdout
 
+    # Opt-in: an agent is someone else's server (socassist_agent_host_hardening).
+    - name: SSH | hardened
+      ansible.builtin.include_tasks: tasks/ssh-hardening.yml
+      when: socassist_agent_host_hardening | bool and socassist_ssh_hardening | bool
+
+    - name: Firewall | SSH from the administrators and the host's own ports, nothing else inbound
+      ansible.builtin.include_tasks: tasks/host-firewall.yml
+      when: socassist_agent_host_hardening | bool
+
   handlers:
     - name: Restart the agent
       ansible.builtin.systemd:

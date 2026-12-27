@@ -1,0 +1,49 @@
+# sshd hardened with a drop-in (/etc/ssh/sshd_config.d/10-socassist.conf): keys only, no root,
+# no forwarding, post-quantum key exchange first. The whole configuration is checked with
+# `sshd -t` before sshd reloads; a configuration sshd refuses is removed, never loaded.
+
+- name: SSH | Ansible itself does not log in as root (root logins are about to be refused)
+  ansible.builtin.assert:
+    that: (ansible_user | default('root')) != 'root'
+    fail_msg: >-
+      Ansible logs in as root on {{ inventory_hostname }}: set ansible_user to an administrator
+      account with a key and sudo first, or the hardened sshd would refuse the next run.
+    quiet: true
+
+- name: SSH | the hardened settings
+  ansible.builtin.template:
+    src: sshd-socassist.conf.j2
+    dest: /etc/ssh/sshd_config.d/10-socassist.conf
+    owner: root
+    group: root
+    mode: "0644"
+  register: sshd_dropin
+
+- name: SSH | checked, loaded, and still reachable
+  when: sshd_dropin.changed  # noqa: no-handler
+  block:
+    - name: SSH | sshd accepts the whole configuration
+      ansible.builtin.command: /usr/sbin/sshd -t
+      changed_when: false
+
+    - name: SSH | reload sshd
+      ansible.builtin.systemd:
+        name: ssh
+        state: reloaded
+
+    # A new connection: the open one was made under the old settings.
+    - name: SSH | drop the open connection
+      ansible.builtin.meta: reset_connection
+
+    - name: SSH | still reachable with the new settings
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+  rescue:
+    - name: SSH | refused configuration removed
+      ansible.builtin.file:
+        path: /etc/ssh/sshd_config.d/10-socassist.conf
+        state: absent
+
+    - name: SSH | stop here
+      ansible.builtin.fail:
+        msg: sshd refused the hardened configuration; it was removed and sshd left as it was.

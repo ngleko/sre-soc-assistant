@@ -1,0 +1,54 @@
+# Write a set of nftables rules, then load it behind a dead man's switch: the rules running
+# before come back by themselves in 2 minutes unless Ansible reconnects through the new ones,
+# so a mistake cannot lock out the administrators.
+#   firewall_template  the Jinja2 template, in playbooks/templates
+#   firewall_file      where the rules live on the host (also what is loaded at boot)
+# Sets firewall_rules (the template task's result) for the caller.
+
+- name: Firewall | the rules, checked before they are used
+  ansible.builtin.template:
+    src: "{{ firewall_template }}"
+    dest: "{{ firewall_file }}"
+    owner: root
+    group: root
+    mode: "0600"
+    validate: nft -c -f %s
+    backup: true
+  register: firewall_rules
+
+# Not a handler: the rollback, the fresh connection and the disarm must run as one sequence.
+- name: Firewall | apply, with a rollback in 2 minutes
+  when: firewall_rules.changed  # noqa: no-handler
+  block:
+    # The saved ruleset is loaded after a flush: loaded on top of the new rules, it would leave
+    # them in place (a chain keeps its drop policy), and a first install has nothing to restore.
+    - name: Firewall | arm the rollback
+      ansible.builtin.shell: |
+        set -eu
+        systemctl stop socassist-firewall-rollback.timer 2>/dev/null || true
+        { echo 'flush ruleset'; nft list ruleset; } > /root/nftables.before
+        systemd-run --unit=socassist-firewall-rollback --on-active=120 \
+          /bin/sh -c 'nft -f /root/nftables.before || nft flush ruleset'
+      changed_when: true
+
+    - name: Firewall | load the new rules
+      ansible.builtin.command: nft -f {{ firewall_file }}
+      changed_when: true
+
+    # A new SSH connection: the open one would pass as "established" whatever the rules.
+    - name: Firewall | drop the open connection
+      ansible.builtin.meta: reset_connection
+
+    - name: Firewall | still reachable through the new rules
+      ansible.builtin.wait_for_connection:
+        timeout: 60
+
+    - name: Firewall | keep them, disarm the rollback
+      ansible.builtin.systemd:
+        name: socassist-firewall-rollback.timer
+        state: stopped
+
+    - name: Firewall | the saved rules are no longer needed
+      ansible.builtin.file:
+        path: /root/nftables.before
+        state: absent

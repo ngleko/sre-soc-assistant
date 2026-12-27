@@ -61,6 +61,22 @@ socassist_agent_sources: >-
 socassist_reader_sources: >-
   {{ groups['socassist'] | default([]) | map('extract', hostvars, 'ansible_host') | list }}
 
+# Host hardening (playbooks/tasks/ssh-hardening.yml, host-firewall.yml), on the Wazuh node and
+# socassist's server always; on agents only with socassist_agent_host_hardening: true, since an
+# agent is someone else's server and its owners may manage SSH and the firewall themselves.
+#   socassist_ssh_allow_tcp_forwarding  ssh -L/-R through the host (off: the host is no relay)
+#   socassist_ssh_kex                   key exchanges, post-quantum first (OpenSSH 9.0+ clients)
+#   socassist_host_open_tcp             ports the host firewall opens to anyone (a web server's
+#                                       80 and 443); SSH is open to socassist_admin_networks only
+socassist_ssh_hardening: true
+socassist_ssh_allow_tcp_forwarding: false
+socassist_ssh_kex:
+  - sntrup761x25519-sha512@openssh.com
+  - curve25519-sha256
+  - curve25519-sha256@libssh.org
+socassist_agent_host_hardening: false
+socassist_host_open_tcp: []
+
 # Archive every event (Wazuh's archives index): socassist reads the events no Wazuh rule matched.
 # Costs indexer disk, roughly as much as the alerts again or more: size the retention for it.
 socassist_archive_events: true

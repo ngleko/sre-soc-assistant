@@ -287,6 +287,18 @@
       ansible.builtin.debug:
         msg: "{{ doctor.stdout_lines }}"
 
+    # socassist calls out (Wazuh, the model, the chat); only SSH and, with the war room on,
+    # Mattermost's button calls (from SOCA_CHAT_MATTERMOST_ADDRESS alone) come in.
+    - name: SSH | hardened
+      ansible.builtin.include_tasks: tasks/ssh-hardening.yml
+      when: socassist_ssh_hardening | bool
+
+    - name: Firewall | SSH from the administrators, Mattermost's button calls, nothing else inbound
+      ansible.builtin.include_tasks: tasks/host-firewall.yml
+      vars:
+        host_firewall_chat_source: "{{ socassist_settings.SOCA_CHAT_MATTERMOST_ADDRESS | default('') }}"
+        host_firewall_chat_port: "{{ socassist_settings.SOCA_CHAT_PORT | default(8090) }}"
+
   handlers:
     - name: Restart the services
       ansible.builtin.systemd:

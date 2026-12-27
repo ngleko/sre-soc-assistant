@@ -1,0 +1,29 @@
+# Managed by Ansible (deploy/ansible/playbooks/tasks/ssh-hardening.yml): edit the inventory,
+# not this file. sshd keeps the first value it reads and this file sorts first in
+# sshd_config.d, so these settings win over the distribution's.
+
+# Keys only, never root: administrators log in as themselves, then sudo (logged).
+PermitRootLogin no
+PubkeyAuthentication yes
+AuthenticationMethods publickey
+PasswordAuthentication no
+KbdInteractiveAuthentication no
+PermitEmptyPasswords no
+
+# The server is not a relay: no tunnels, no forwarded agents or X11 displays.
+X11Forwarding no
+AllowAgentForwarding no
+AllowTcpForwarding {{ 'yes' if socassist_ssh_allow_tcp_forwarding | bool else 'no' }}
+AllowStreamLocalForwarding no
+PermitTunnel no
+GatewayPorts no
+PermitUserEnvironment no
+
+# Fewer guesses per connection, and idle sessions closed after 10 minutes.
+MaxAuthTries 3
+LoginGraceTime 30
+ClientAliveInterval 300
+ClientAliveCountMax 2
+
+# Post-quantum key exchange first (sntrup761, OpenSSH 9.0+), then X25519 for older clients.
+KexAlgorithms {{ socassist_ssh_kex | join(',') }}

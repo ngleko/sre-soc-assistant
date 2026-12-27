@@ -103,6 +103,14 @@ back by themselves after 2 minutes unless Ansible reconnects, on a new connectio
 new ones. Refused packets are logged (`journalctl -k | grep socassist-wazuh`), ten a minute at
 most.
 
+**SSH, on every host the playbooks harden** (the Wazuh node and socassist's server always,
+agents on request, see below): a drop-in, `/etc/ssh/sshd_config.d/10-socassist.conf`, checked
+with `sshd -t` before sshd reloads. Keys only, no root login (Ansible itself must log in as an
+administrator with sudo, which the play checks first), no X11, agent or TCP forwarding
+(`socassist_ssh_allow_tcp_forwarding: true` gives `ssh -L` back), three tries per connection,
+idle sessions closed after 10 minutes, and the post-quantum key exchange first
+(`sntrup761x25519`, OpenSSH 9.0 or later; X25519 stays for older clients).
+
 ## 3. Install the agents
 
 ```bash
@@ -130,6 +138,16 @@ the same block, once the host allows it, is applied. Whoever controls the manage
 cannot run commands on a host the inventory keeps off. Leave it off on the Wazuh node, VPN servers, jump hosts and analysts'
 machines. Remove an agent from the fleet: `/var/ossec/bin/manage_agents -r <id>` on the manager,
 then uninstall the package from the host.
+
+**Hardening the host itself** (`socassist_agent_host_hardening: true`, off by default: an agent
+is someone else's server, and its owners may already manage SSH and the firewall). It applies
+the SSH settings above and a host firewall: inbound SSH from `socassist_admin_networks`, the
+ports listed in `socassist_host_open_tcp` (a web server's `[80, 443]`) from anyone, nothing
+else. The firewall is a table of its own (`inet socassist_host`), loaded at boot by
+`socassist-firewall.service` after the host's nftables: the host's own rules, Docker's and
+Wazuh's active-response blocks stay untouched, and `/etc/nftables.conf` is not rewritten. It
+can only add restrictions (a packet must pass every input chain), and it goes in with the same
+2-minute dead man's switch as the Wazuh node's.
 
 ### Agents elsewhere (over NetBird)
 
@@ -199,6 +217,11 @@ An action needs three things, owned by different decisions:
 and then a human approval of each action in the war room. The API's own certificate names only
 `localhost`; the playbook replaces it with one signed by the stack's CA for the node's address,
 which socassist checks as it checks the indexer.
+
+**Its server's host**: the SSH settings of section 2 and the host firewall of section 3 (SSH
+from `socassist_admin_networks` only). socassist calls out, to Wazuh, the model and the chat;
+the one other inbound flow is Mattermost's button calls, admitted on `SOCA_CHAT_PORT` (8090)
+from `SOCA_CHAT_MATTERMOST_ADDRESS` alone when `socassist_settings` sets that address.
 
 **Decoys** (`socassist_honeytoken_users`, `socassist_honeytoken_files`): choose names that exist
 nowhere and keep them out of any shared repository: a published decoy is no decoy.

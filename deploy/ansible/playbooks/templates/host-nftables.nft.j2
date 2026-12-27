@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+# Managed by Ansible (deploy/ansible/playbooks/tasks/host-firewall.yml): edit the inventory,
+# not this file. Loaded at boot by socassist-firewall.service, after the host's own nftables.
+#
+# Only this table is replaced: the host's other rules (its own firewall, Docker, Wazuh's active
+# response) stay as they are. A packet must pass every input chain, so this one adds a
+# restriction and can lift none. Containers' published ports go through `forward`, not here.
+table inet socassist_host
+delete table inet socassist_host
+
+table inet socassist_host {
+  set admins { type ipv4_addr; flags interval; elements = { {{ socassist_admin_networks | join(', ') }} } }
+
+  chain input {
+    type filter hook input priority filter; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iif "lo" accept
+    meta l4proto icmp accept
+    meta l4proto ipv6-icmp accept
+
+    ip saddr @admins tcp dport 22 accept                   # SSH, from the administrators only
+{% if host_firewall_chat_source | default('') | length > 0 %}
+    {{ 'ip6' if ':' in host_firewall_chat_source else 'ip' }} saddr {{ host_firewall_chat_source }} tcp dport {{ host_firewall_chat_port }} accept   # Mattermost's button calls
+{% endif %}
+{% if socassist_host_open_tcp | length > 0 %}
+    tcp dport { {{ socassist_host_open_tcp | join(', ') }} } accept   # the host's own services
+{% endif %}
+
+    limit rate 10/minute log prefix "socassist-host drop: " level info
+  }
+}

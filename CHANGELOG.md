@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- Host hardening. SSH on the Wazuh node and socassist's server (and on agents that opt in):
+  keys only, no root login, no forwarding, three tries, idle sessions closed, post-quantum key
+  exchange first, checked with `sshd -t` before it loads. A host firewall on socassist's server
+  and on opted-in agents: SSH from the administrators' networks and the host's own listed
+  ports, nothing else inbound, in a table of its own that leaves the host's other rules alone.
 - Agents outside the Wazuh node's network, over a NetBird overlay: the node joins as a plain
   peer (pinned, checksummed client; single-use key from a root-only file, then shredded; no
   routes, DNS or IPv6), and its firewall admits those agents on the event port only. Tested
@@ -229,6 +234,10 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- The firewall's dead man's switch now restores the previous rules exactly: it used to load
+  them on top of the new ones, which left a new drop policy in place, and on a first install
+  restored nothing at all. Tested: a host whose rules drop everything was reachable again 30 s
+  later.
 - The retention purge now runs from the first install, not only once the services are switched
   on: analysts' `soca` commands write data before that.
 - Dependabot waits 7 days before proposing a new release (a hijacked one is usually pulled by

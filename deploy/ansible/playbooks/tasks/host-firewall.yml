@@ -1,0 +1,63 @@
+# A host firewall for the machines socassist's playbooks run on, other than the Wazuh node:
+# inbound SSH from socassist_admin_networks, the ports in socassist_host_open_tcp, nothing else.
+# It replaces only its own table (inet socassist_host) and never touches /etc/nftables.conf,
+# which may hold the host's own rules.
+
+- name: Firewall | someone may still log in once it is on
+  ansible.builtin.assert:
+    that: socassist_admin_networks | length > 0
+    fail_msg: >-
+      socassist_admin_networks is empty: the host firewall admits SSH from those networks only,
+      so it would lock everyone out. Set it in the inventory.
+    quiet: true
+
+- name: Firewall | nftables
+  ansible.builtin.apt:
+    name: nftables
+    state: present
+
+- name: Firewall | folder of the rules
+  ansible.builtin.file:
+    path: /etc/socassist
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Firewall | write and apply the rules
+  ansible.builtin.include_tasks: firewall-apply.yml
+  vars:
+    firewall_template: host-nftables.nft.j2
+    firewall_file: /etc/socassist/host-firewall.nft
+
+# After nftables.service: its /etc/nftables.conf usually starts with `flush ruleset`.
+- name: Firewall | loaded at boot
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/socassist-firewall.service
+    owner: root
+    group: root
+    mode: "0644"
+    content: |
+      # deploy/ansible/playbooks/tasks/host-firewall.yml
+      [Unit]
+      Description=socassist host firewall (table inet socassist_host)
+      Wants=network-pre.target
+      Before=network-pre.target
+      After=nftables.service
+
+      [Service]
+      Type=oneshot
+      RemainAfterExit=yes
+      ExecStart=/usr/sbin/nft -f /etc/socassist/host-firewall.nft
+      ExecReload=/usr/sbin/nft -f /etc/socassist/host-firewall.nft
+      ExecStop=/usr/sbin/nft delete table inet socassist_host
+
+      [Install]
+      WantedBy=multi-user.target
+
+- name: Firewall | its service on, in step with the rules now loaded
+  ansible.builtin.systemd:
+    name: socassist-firewall
+    daemon_reload: true
+    enabled: true
+    state: started

@@ -127,6 +127,10 @@ alarm.
 * **The state** (`terraform.tfstate`) lists every VM and its settings; it is git-ignored. In a
   team, keep it in a remote backend that encrypts and locks it (an S3-compatible bucket with
   encryption and versioning, Terraform Cloud, GitLab), readable by the infrastructure team only.
+  On one machine, it holds secrets in clear (the Windows VMs' administrator password among
+  them) and Terraform writes it with your umask: keep it for you alone, `chmod 600
+  terraform.tfstate* terraform.tfstate.d/*/*` and `chmod 700 terraform.tfstate.d`, or run
+  Terraform with `umask 077`.
 * **The token** never goes in a `.tf` or `.tfvars` file: the environment, from a secret store.
 * **Versions**: Terraform's providers are pinned, and `.terraform.lock.hcl` (committed) records
   their checksums for Linux, macOS and Windows: `terraform init` refuses a provider that differs.
