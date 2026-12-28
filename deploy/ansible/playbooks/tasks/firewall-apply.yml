@@ -17,8 +17,10 @@
   register: firewall_rules
 
 # Not a handler: the rollback, the fresh connection and the disarm must run as one sequence.
+# Skipped under --check: the diff above already shows the change, and nothing is loaded, so
+# there is no rollback to arm nor any timer to disarm.
 - name: Firewall | apply, with a rollback in 2 minutes
-  when: firewall_rules.changed  # noqa: no-handler
+  when: firewall_rules.changed and not ansible_check_mode  # noqa: no-handler
   block:
     # The saved ruleset is loaded after a flush: loaded on top of the new rules, it would leave
     # them in place (a chain keeps its drop policy), and a first install has nothing to restore.

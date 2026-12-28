@@ -7,6 +7,7 @@
   ansible.builtin.command: netbird version
   register: netbird_installed
   changed_when: false
+  check_mode: false  # read-only: it must run under --check too
   failed_when: false
 
 - name: NetBird | the client, pinned and checked
@@ -36,6 +37,7 @@
   ansible.builtin.command: netbird status --json
   register: netbird_status
   changed_when: false
+  check_mode: false  # read-only: it must run under --check too
   failed_when: false
 
 - name: NetBird | join with the single-use setup key
@@ -76,6 +78,7 @@
   ansible.builtin.command: netbird status --json
   register: netbird_after
   changed_when: false
+  check_mode: false  # read-only: it must run under --check too
 
 - name: NetBird | where remote agents send their events
   ansible.builtin.debug:

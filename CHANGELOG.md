@@ -255,6 +255,12 @@ All notable changes to this project are documented here. The format follows
 - Variants of techniques the rules already found are no longer offered to the LLM
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
+### Fixed
+- `wazuh.yml --check` failed at the firewall and at NetBird: under `--check` the rollback timer
+  is never armed, so disarming it failed, and the read-only NetBird probes were skipped, so the
+  play tried to install a package it had not downloaded. A dry run now completes and shows the
+  rules' diff.
+
 ### Security
 - The TLS context for the Wazuh services requires TLS 1.2 or later itself, instead of relying on
   the default of the Python build: some builds allow every version their OpenSSL still knows.
