@@ -48,6 +48,7 @@ plans · guardrails against prompt injection · humans approve every risky actio
 ![Dependabot](https://img.shields.io/badge/Dependabot-025E8C?logo=dependabot&logoColor=white)
 
 **New here?** [Try it in 10 minutes](#quick-start) on the recorded attacks, no lab needed ·
+[From zero to a deployment](docs/getting-started.md) ·
 [What it does, end to end](docs/product-guide.md) · [What to read next](#documentation)
 
 </div>
@@ -425,6 +426,7 @@ Every action still goes through the policy and, when risky, through people
 
 | To... | Read |
 |---|---|
+| go from an empty machine to a running deployment, step by step, with a check after each | [docs/getting-started.md](docs/getting-started.md) |
 | learn everything from scratch, in order: SOC basics, every part, the lab, a first hour | [docs/handbook.md](docs/handbook.md) |
 | understand what the product does for a SOC, end to end, in a few pages | [docs/product-guide.md](docs/product-guide.md) |
 | deploy it in a company as services, roll it out, operate it | [docs/deployment.md](docs/deployment.md) |
@@ -435,6 +437,7 @@ Every action still goes through the policy and, when risky, through people
 | see how a response is approved and run | [docs/response.md](docs/response.md) |
 | let it act on your Wazuh agents (install, scope, break-glass) | [docs/active-response.md](docs/active-response.md) |
 | run the Mattermost war room | [docs/war-room.md](docs/war-room.md) |
+| show the product to others in 10 minutes | [docs/demo.md](docs/demo.md) |
 | know why each design choice was made | [docs/adr/](docs/adr/) |
 | check the versions of every tool in use and how they are watched, audit the project | [docs/tool-inventory.md](docs/tool-inventory.md), [docs/security-audit.md](docs/security-audit.md) |
 | follow what is done and what comes next | [docs/roadmap.md](docs/roadmap.md), [CHANGELOG.md](CHANGELOG.md) |

@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A guide from zero ([docs/getting-started.md](docs/getting-started.md)): try it on the recorded
+  attacks, build a lab of your own with Terraform and Ansible, or deploy in a company, in order,
+  with a check after each step and the usual failures; checked from a fresh clone and on a lab.
+- A 10-minute demo script ([docs/demo.md](docs/demo.md)): preparation, what to show and say,
+  likely questions, and what to do when something fails on the day.
 - A tool inventory ([docs/tool-inventory.md](docs/tool-inventory.md)): every tool the project
   builds, checks, ships and deploys with, its version, where and how it is pinned, and the update
   policy. `scripts/tool-watch.py` reads the versions where they are pinned and reports newer
