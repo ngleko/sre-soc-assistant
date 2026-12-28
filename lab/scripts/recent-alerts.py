@@ -33,6 +33,7 @@ class _IndexerConnection(http.client.HTTPSConnection):
         # Wazuh's certificate tool makes a root CA with no key-usage extension, which the X.509
         # strict mode of Python 3.13+ refuses; chain, dates and name are still checked.
         self._tls.verify_flags &= ~ssl.VERIFY_X509_STRICT
+        self._tls.minimum_version = ssl.TLSVersion.TLSv1_2  # not left to the build's default
 
     def connect(self) -> None:
         raw = socket.create_connection((self.host, self.port), self.timeout)

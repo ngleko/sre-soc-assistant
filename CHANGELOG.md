@@ -251,6 +251,9 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- The TLS context for the Wazuh services requires TLS 1.2 or later itself, instead of relying on
+  the default of the Python build: some builds allow every version their OpenSSL still knows.
+  Found when CI moved to uv 0.14.0's Python 3.12.
 - CI runs on a pinned runner image (`ubuntu-24.04`, not the moving `ubuntu-latest`), with uv
   pinned by version and checksum (setup-uv 10.4.2), and the scanners' own dependencies frozen to
   a date (`UV_EXCLUDE_NEWER`). Checkov back to 3.4.15: 3.4.17 was two days old when adopted,
