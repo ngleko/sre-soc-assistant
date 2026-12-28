@@ -15,6 +15,38 @@ plans · guardrails against prompt injection · humans approve every risky actio
 [![Ruff](https://img.shields.io/endpoint?url=https://raw.githubusercontent.com/astral-sh/ruff/main/assets/badge/v2.json)](https://github.com/astral-sh/ruff)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
+**Stack** ·
+![LangGraph](https://img.shields.io/badge/LangGraph-1C3C3C?logo=langgraph&logoColor=white)
+![Pydantic](https://img.shields.io/badge/Pydantic-E92063?logo=pydantic&logoColor=white)
+![Starlette](https://img.shields.io/badge/Starlette-4051B5)
+![Typer](https://img.shields.io/badge/Typer-000000)
+![Ollama](https://img.shields.io/badge/Ollama-000000?logo=ollama&logoColor=white)
+![Wazuh](https://img.shields.io/badge/Wazuh-3595F9?logo=wazuh&logoColor=white)
+![Mattermost](https://img.shields.io/badge/Mattermost-0058CC?logo=mattermost&logoColor=white)
+![Docker](https://img.shields.io/badge/Docker-2496ED?logo=docker&logoColor=white)
+
+**Security & supply chain** ·
+![Semgrep](https://img.shields.io/badge/Semgrep-1B2A3A?logo=semgrep&logoColor=white)
+![gitleaks](https://img.shields.io/badge/gitleaks-CC3333)
+![Trivy](https://img.shields.io/badge/Trivy-1904DA?logo=trivy&logoColor=white)
+![Checkov](https://img.shields.io/badge/Checkov-6E3FF3)
+![zizmor](https://img.shields.io/badge/zizmor-4B32C3)
+![pip-audit](https://img.shields.io/badge/pip--audit-3776AB)
+![hadolint](https://img.shields.io/badge/hadolint-2496ED)
+![Syft SBOM](https://img.shields.io/badge/Syft%20SBOM-0B5394)
+![Sigstore cosign](https://img.shields.io/badge/Sigstore%20cosign-5B5BD6?logo=sigstore&logoColor=white)
+![SLSA provenance](https://img.shields.io/badge/SLSA%20provenance-2E7D32)
+
+**Deployment & CI** ·
+![Terraform](https://img.shields.io/badge/Terraform-844FBA?logo=terraform&logoColor=white)
+![Ansible](https://img.shields.io/badge/Ansible-EE0000?logo=ansible&logoColor=white)
+![Proxmox VE](https://img.shields.io/badge/Proxmox%20VE-E57000?logo=proxmox&logoColor=white)
+![nftables](https://img.shields.io/badge/nftables-555555)
+![NetBird](https://img.shields.io/badge/NetBird-F68330)
+![Intune](https://img.shields.io/badge/Intune-0078D4)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?logo=githubactions&logoColor=white)
+![Dependabot](https://img.shields.io/badge/Dependabot-025E8C?logo=dependabot&logoColor=white)
+
 **New here?** [Try it in 10 minutes](#quick-start) on the recorded attacks, no lab needed ·
 [What it does, end to end](docs/product-guide.md) · [What to read next](#documentation)
 
@@ -404,6 +436,7 @@ Every action still goes through the policy and, when risky, through people
 | let it act on your Wazuh agents (install, scope, break-glass) | [docs/active-response.md](docs/active-response.md) |
 | run the Mattermost war room | [docs/war-room.md](docs/war-room.md) |
 | know why each design choice was made | [docs/adr/](docs/adr/) |
+| check the versions of every tool in use and how they are watched, audit the project | [docs/tool-inventory.md](docs/tool-inventory.md), [docs/security-audit.md](docs/security-audit.md) |
 | follow what is done and what comes next | [docs/roadmap.md](docs/roadmap.md), [CHANGELOG.md](CHANGELOG.md) |
 | contribute, report a vulnerability | [CONTRIBUTING.md](CONTRIBUTING.md), [SECURITY.md](SECURITY.md) |
 

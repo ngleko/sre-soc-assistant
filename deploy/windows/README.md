@@ -55,6 +55,18 @@ folder is mode 700: it holds the enrolment password. Delete it once uploaded.
 | Detection rule | Custom script: `Detect-WazuhAgent.ps1`, run as 64-bit |
 | Return codes | 0 success, 1 failure, 1618 retry (keep Intune's default entry: Windows Installer was busy) |
 
+If the wrapping is done on a Windows machine, the folder's Linux mode 700 does not follow it.
+Create the destination folder first and make it private **before** copying anything into it,
+then delete the copy once the `.intunewin` is built:
+
+```powershell
+New-Item -ItemType Directory C:\pkg\wazuh | Out-Null
+icacls C:\pkg\wazuh /inheritance:r /grant:r "${env:USERNAME}:(OI)(CI)F" "SYSTEM:(OI)(CI)F"
+```
+
+Check `IntuneWinAppUtil.exe`'s Authenticode signature before running it
+(`Get-AuthenticodeSignature`: Microsoft Corporation, status Valid).
+
 The `.intunewin` file still holds the enrolment password: keep it out of shared folders, and
 rotate the password (vault, then `wazuh.yml`) if it leaks. A stolen password only lets someone
 enrol a host, which then appears in Wazuh under its name; it gives no access to the others.

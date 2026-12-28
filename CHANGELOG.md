@@ -12,6 +12,11 @@ All notable changes to this project are documented here. The format follows
   policy. `scripts/tool-watch.py` reads the versions where they are pinned and reports newer
   releases and known advisories (OSV, GitHub's advisory database); it runs weekly in
   `security.yml` and fails on an advisory.
+- How a security audit is done ([docs/security-audit.md](docs/security-audit.md)): cadence, scope
+  (code, dependencies, tools, supply chain, IaC, real servers, model, history, docs), method and
+  severity scale.
+- The roadmap lists the next features for a SOC in production (ticketing, vulnerability context,
+  SOC metrics, Sigma and MISP, Velociraptor, learning from closed incidents, on-call paging).
 - A release chain (`.github/workflows/release.yml`): a tag `vX.Y.Z` on `main` matching the
   package version and a changelog section is tested, scanned (Trivy) and described by SBOMs
   (Syft: CycloneDX, SPDX) with read-only rights; it is published only after a maintainer

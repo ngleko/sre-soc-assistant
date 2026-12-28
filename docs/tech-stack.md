@@ -130,12 +130,24 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 - **How it works:** a workflow has *jobs* made of *steps*; steps run shell commands or reusable
   *actions* (`actions/checkout`, `astral-sh/setup-uv`). A *matrix* runs the same job on several
   Python versions.
-- **Our workflows:** `ci.yml` (lint, types, tests, Terraform and Ansible, the container image)
-  and `security.yml` (below; also weekly).
+- **Our workflows:**
+
+  | Workflow | When | Jobs |
+  |---|---|---|
+  | `ci.yml` | every push and pull request | lint and types (Ruff, mypy); tests on Python 3.12 and 3.13; Terraform (`fmt`, `validate`) and Ansible (syntax, ansible-lint); the container image (hadolint, build, smoke tests, Trivy) |
+  | `security.yml` | every push, pull request, and weekly | secrets (gitleaks, whole history); dependencies (pip-audit); SAST (Ruff's Bandit rules, Semgrep); workflows (zizmor); IaC and configuration (Checkov) |
+  | `release.yml` | a tag `vX.Y.Z`; by hand for a dry run | build, test, scan and SBOM with read-only rights; then, after a maintainer's approval, publish and sign ([below](#the-release-chain-))|
+- **Where they run:** on GitHub's runners, a fresh virtual machine per job, deleted afterwards.
+  The image is pinned (`ubuntu-24.04`): `ubuntu-latest` moves to the next Ubuntu on GitHub's
+  schedule, which would change the build environment without a commit. GitHub still patches the
+  pinned image every week; we move to the next one on purpose, before its end of support.
 - **Hardened:** every action is pinned by its commit SHA (a tag can be moved to other code; the
   version stays in a comment, which Dependabot updates), `checkout` does not leave the job's token
-  on disk, the token is read-only, and the tools the jobs download (gitleaks, hadolint, Trivy) are
-  pinned by version and checked against a SHA-256 before they run.
+  on disk, the token is read-only, and the tools the jobs download (gitleaks, hadolint, Trivy,
+  Syft, cosign, uv) are pinned by version and checked against a SHA-256 before they run. The
+  scanners run with `uvx tool==version`, and their own dependencies are frozen to a date
+  (`UV_EXCLUDE_NEWER`): the same run gives the same tools. Every version in use, and how it is
+  watched: [tool-inventory.md](tool-inventory.md).
 
 ### zizmor ✅
 - **What:** a security linter for GitHub Actions workflows.
@@ -187,6 +199,52 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 - **Role:** opens pull requests when a Python package or a GitHub Action has a new version.
 - **How it works:** configured in `.github/dependabot.yml` (weekly). The CI runs on each pull
   request, so an update that breaks something is visible before merging.
+  A new release is proposed only once it is seven days old (`cooldown`): most hijacked releases
+  are found and pulled within days. A major version is read before it is merged (its breaking
+  changes, and what it changes in where things are downloaded from).
+
+### The release chain ✅
+- **What:** `.github/workflows/release.yml`, which turns a tagged commit into files anyone can
+  check: the container image, the Python package (wheel and sdist), SBOMs and checksums.
+- **Role:** prove where a release comes from. A company installing socassist can check that the
+  image it runs was built by this workflow, from this repository, at this tag, and was not
+  swapped on the way.
+- **How it works:** two jobs. *Build* has read-only rights: it checks that the tag, the package
+  version and a CHANGELOG section agree and that the commit is on `main`, runs the tests, builds,
+  scans the image (Trivy) and describes it (Syft). *Publish* waits for a maintainer to approve
+  the GitHub environment `release` (only tags `v*` may use it), then pushes the image, signs it,
+  attaches its SBOM, records provenance and creates the GitHub release from the CHANGELOG.
+- **Delivery, not deployment:** it stops at signed files. Deploying them is Ansible's job, run by
+  a person from a control node: a workflow that deployed would need the vault and a root SSH key
+  on the SIEM in GitHub, and a compromised action would then hold the SOC's keys.
+- **How to verify a release:** [deployment.md](deployment.md#verify-a-release).
+
+### Syft ✅
+- **What:** Anchore's SBOM generator (Software Bill of Materials: the list of every component
+  inside a piece of software, with versions and licences).
+- **Role:** when a new CVE is published, the SBOM answers "are we affected?" without rebuilding
+  anything; customers and auditors ask for it (the EU Cyber Resilience Act will require one).
+- **How it works:** reads the image's package databases (Debian's, Python's metadata) and writes
+  CycloneDX and SPDX, the two standard formats. Pinned by version and checksum.
+
+### cosign and Sigstore ✅
+- **What:** cosign signs container images and files; Sigstore is the public service behind it:
+  a certificate authority (Fulcio) and a public, append-only transparency log (Rekor).
+- **Role:** sign releases **without a long-lived key**, so there is no key to protect or to steal.
+- **How it works ("keyless"):** the workflow gets a short-lived identity token from GitHub
+  (OIDC), Fulcio turns it into a ten-minute certificate naming the workflow, repository and tag,
+  cosign signs with it, and Rekor records the signature for good. Verifying means checking that
+  identity (`cosign verify --certificate-identity-regexp ...`). The image is signed by digest;
+  its SBOM is attached as a signed attestation (`cosign attest`); the release's checksum file is
+  signed too (`cosign sign-blob`). On a public repository, the log reveals nothing new.
+
+### GitHub build provenance and GHCR ✅
+- **What:** `actions/attest-build-provenance` records, signed, which workflow run built which
+  file (SLSA provenance); GHCR (`ghcr.io`) is GitHub's container registry.
+- **Role:** provenance ties an image or a wheel to the exact commit and run that produced it;
+  `gh attestation verify` checks it. GHCR hosts the image beside the code.
+- **How it works:** the attestation is signed through Sigstore and stored with the image (and
+  on GitHub); the image is pushed with the job's short-lived token, never a personal one.
 
 ## 5. AI: models & serving
 
@@ -388,6 +446,63 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   listens on a public interface.
 - **How we use it:** `make tunnel` (runs it in the background, target `SOCA_VM_SSH`), and
   `make tunnel-wazuh` for the indexer API (9200), which never leaves the lab host's localhost.
+
+### Proxmox VE ✅
+- **What:** an open-source virtualisation platform (KVM virtual machines, LXC containers) with
+  an API.
+- **Role:** hosts the test VMs: the Wazuh node, a Linux agent, socassist's server, a Windows 11
+  workstation, and the model server.
+
+### Terraform ✅
+- **What:** HashiCorp's infrastructure-as-code tool: the wanted infrastructure is described in
+  files, and `terraform plan` shows what `apply` would change before anything changes.
+- **Role:** creates the test VMs on Proxmox ([deploy/terraform/proxmox/](../deploy/terraform/proxmox/)),
+  including a Windows VM installed unattended from Microsoft's ISO, and writes Ansible's inventory.
+- **How we use it:** the `bpg/proxmox` provider, pinned, with checksums in `.terraform.lock.hcl`;
+  an API token limited to one pool; one workspace per Proxmox host; the state holds secrets and
+  stays on the operator's machine (mode 600) or in an encrypted remote backend.
+
+### Ansible ✅
+- **What:** Red Hat's configuration tool: playbooks (YAML) describe the state of each host, and
+  Ansible brings the hosts to it over SSH, with no agent to install.
+- **Role:** installs and hardens everything ([deploy/ansible/](../deploy/ansible/)): Wazuh with
+  Wazuh's official roles (pinned by commit), the Linux agents, socassist on its own server, the
+  executor's scope as code, SSH hardening and host firewalls.
+- **How we use it:** secrets in an `ansible-vault` file; a pre-flight play that refuses weak or
+  missing secrets; ansible-lint at the `production` profile in CI; `--check --diff` before a run
+  on hosts that matter. Run by a person from a control node, never by the CI.
+
+### nftables ✅
+- **What:** Linux's firewall (the successor of iptables).
+- **Role:** the Wazuh node drops everything but the flows it needs (agents' events, socassist's
+  reads, administrators); socassist's server and opted-in agents admit SSH from the
+  administrators only.
+- **How we use it:** rules written by Ansible, checked with `nft -c` before use, loaded with a
+  dead man's switch: unless Ansible reconnects through the new rules, the previous ones come back
+  by themselves after two minutes, so a mistake cannot lock the administrators out.
+
+### OpenSSH hardening ✅
+- **What:** a drop-in (`/etc/ssh/sshd_config.d/10-socassist.conf`) on every Linux host the
+  playbooks harden.
+- **Role:** keys only, no root login, no forwarding, three tries, idle sessions closed, and the
+  post-quantum key exchange (`sntrup761x25519`) first, against "record now, decrypt later".
+
+### NetBird ✅
+- **What:** an open-source WireGuard overlay network, self-hosted here.
+- **Role:** lets an agent outside the Wazuh node's network (a cloud server) send its events over
+  an encrypted overlay, with no port published on the Internet.
+- **How we use it:** the Wazuh node joins as a plain peer (no routes, no DNS, no SSH server), with
+  a single-use setup key that is shredded after use; a NetBird policy allows the event port only,
+  one way, and the node's own firewall decides anyway.
+
+### Microsoft Intune ✅
+- **What:** Microsoft's cloud service to manage a company's Windows fleet (apps, settings,
+  compliance).
+- **Role:** deploys the Wazuh agent to Windows workstations as a Win32 app
+  ([deploy/windows/](../deploy/windows/README.md)); SCCM/MECM or a GPO work the same way.
+- **How it works:** the package (wrapped with Microsoft's `IntuneWinAppUtil`) is installed as
+  SYSTEM on devices joined to Microsoft Entra ID; a detection script tells Intune whether it is in
+  place. Tested end to end on a Windows 11 VM.
 
 ## 10. Security frameworks & standards
 

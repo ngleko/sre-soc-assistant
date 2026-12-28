@@ -250,9 +250,39 @@ chain, false positives included.
   credential, never from socassist's server; `socassist agents list` shows that scope and each
   host's own consent); Windows agents through Intune, SCCM or a GPO: a package that checks the
   MSI's hash and signer, enrols only with the manager its CA signed and removes the password,
-  tested as SYSTEM on a Windows 11 VM built by Terraform ([deploy/windows/](../deploy/windows/README.md));
-  still to do: the Intune upload itself, a guide from zero, a public cloud.
+  tested as SYSTEM on a Windows 11 VM built by Terraform, then through Intune end to end
+  ([deploy/windows/](../deploy/windows/README.md)); SSH hardened on every Linux host and a
+  firewall on socassist's server ✅. Still to do: a guide from zero, a public cloud.
 - **Executor** ✅ (done early): evidence, block, isolation, account and quarantine actions on Linux
   agents, confirmed and undoable ([active-response.md](active-response.md)); still manual: Windows
   and macOS agents, directory accounts, proxy and DNS blocks.
-- **Release** on PyPI and GitHub Releases.
+- **Release chain** ✅ ([tech-stack.md](tech-stack.md#the-release-chain-)): a tag builds, tests,
+  scans and describes (SBOMs) the image and the package with read-only rights; after a
+  maintainer's approval they are published on GHCR and GitHub Releases, signed keyless with
+  cosign and with GitHub provenance ([how to verify](deployment.md#verify-a-release)). Still to
+  do: the first release, then PyPI (trusted publishing, no token).
+- **Supply-chain watch** ✅: CI on a pinned runner image, every tool pinned by version and
+  checksum, and a weekly job that reports newer releases and known advisories for each of them
+  ([tool-inventory.md](tool-inventory.md)); a security audit every week
+  ([security-audit.md](security-audit.md)).
+
+## Next: features for a SOC in production ⏳
+
+Ideas ranked by what a SOC asks for first. Each one keeps the rules of the product: deterministic
+first, the model explains and plans, people decide, and nothing leaves the company unless allowed.
+
+1. **Ticketing**: open and update the incident in TheHive, GLPI or Jira (and close it there when
+   the analyst closes it here), so the assistant fits the SOC's existing case process.
+2. **Vulnerability context**: read Wazuh's vulnerability detection for the hosts of an incident,
+   so an exploit attempt against a host that is really vulnerable rises in priority.
+3. **SOC metrics**: time to detect, to acknowledge and to close, false-positive rate per rule and
+   per host, and the time the assistant saved, in a report and `socassist metrics`.
+4. **Sigma rules and threat intelligence**: load Sigma detection rules beside the built-in ones,
+   and indicators from a MISP instance (signed feeds, never sent outside).
+5. **Endpoint forensics**: collect evidence with Velociraptor from a host under investigation,
+   with the same approval as every other action, and attach the artefacts' hashes to the case.
+6. **Learning from closed incidents**: an analyst's verdict (true or false positive, and why)
+   becomes a reviewed organisation fact or a tuned rule, measured by the purple-team evaluation
+   before it is trusted.
+7. **On-call paging**: page the person on call (PagerDuty, Opsgenie, ntfy or SMS gateway) when a
+   high-risk incident waits for approval out of hours, with escalation if nobody acknowledges.
