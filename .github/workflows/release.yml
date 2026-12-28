@@ -21,7 +21,7 @@ env:
 jobs:
   build:
     name: Build, test, scan, SBOM
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     permissions:
       contents: read
     outputs:
@@ -49,8 +49,10 @@ jobs:
               || { echo "CHANGELOG.md has no section [${version}]"; exit 1; }
           fi
 
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
+          version: "0.14.0"   # as in the Dockerfile and the servers
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
           enable-cache: false   # a release is built from nothing cached
           python-version: "3.13"
 
@@ -123,7 +125,7 @@ jobs:
     name: Publish (after approval)
     needs: build
     if: github.event_name == 'push'
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     environment: release   # a maintainer approves before this job starts
     permissions:
       contents: write       # the GitHub release

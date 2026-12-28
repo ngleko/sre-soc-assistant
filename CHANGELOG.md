@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 ## [Unreleased]
 
 ### Added
+- A tool inventory ([docs/tool-inventory.md](docs/tool-inventory.md)): every tool the project
+  builds, checks, ships and deploys with, its version, where and how it is pinned, and the update
+  policy. `scripts/tool-watch.py` reads the versions where they are pinned and reports newer
+  releases and known advisories (OSV, GitHub's advisory database); it runs weekly in
+  `security.yml` and fails on an advisory.
 - A release chain (`.github/workflows/release.yml`): a tag `vX.Y.Z` on `main` matching the
   package version and a changelog section is tested, scanned (Trivy) and described by SBOMs
   (Syft: CycloneDX, SPDX) with read-only rights; it is published only after a maintainer
@@ -241,6 +246,10 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Security
+- CI runs on a pinned runner image (`ubuntu-24.04`, not the moving `ubuntu-latest`), with uv
+  pinned by version and checksum (setup-uv 10.4.2), and the scanners' own dependencies frozen to
+  a date (`UV_EXCLUDE_NEWER`). Checkov back to 3.4.15: 3.4.17 was two days old when adopted,
+  against the project's own seven-day rule.
 - The ansible.windows collection is installed from its GitHub repository, pinned by commit, like
   Wazuh's roles: nothing comes from Ansible Galaxy any more, whose outage had stopped CI.
 - The firewall's dead man's switch now restores the previous rules exactly: it used to load

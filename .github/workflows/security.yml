@@ -13,7 +13,7 @@ permissions:
 jobs:
   secrets:
     name: Secret scanning (gitleaks)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,24 +32,37 @@ jobs:
 
   dependencies:
     name: Dependency audit (pip-audit)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"   # as in the Dockerfile and the servers
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
       - run: uv export --locked --no-hashes --no-emit-project > requirements.txt
+      # Only pip-audit's own dependencies are frozen to a date; the export above is the lock file.
       - run: uvx pip-audit==2.10.1 --strict -r requirements.txt
+        env:
+          UV_EXCLUDE_NEWER: "2026-12-21T00:00:00Z"
 
   sast:
     name: Static analysis (bandit rules, Semgrep)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      # The tools are pinned by version; their own dependencies are frozen to this date
+      # (uv ignores anything published later). Move it forward with a tool's version.
+      UV_EXCLUDE_NEWER: "2026-12-21T00:00:00Z"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
-      - run: uvx ruff==0.17.7 check --select S --output-format=github src
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"   # as in the Dockerfile and the servers
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
+      - run: uvx ruff==0.17.8 check --select S --output-format=github src
       # Rule packs from the Semgrep registry, the CLI pinned; no metrics sent. Unlike the bandit
       # rules, they follow data across lines (unverified TLS, shell commands, SQL, secrets).
       - run: >-
@@ -58,23 +71,53 @@ jobs:
 
   workflows:
     name: Workflow audit (zizmor)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      # The tools are pinned by version; their own dependencies are frozen to this date
+      # (uv ignores anything published later). Move it forward with a tool's version.
+      UV_EXCLUDE_NEWER: "2026-12-21T00:00:00Z"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"   # as in the Dockerfile and the servers
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
       # Unpinned actions, credentials left on disk, template injection, over-broad permissions.
       - run: uvx zizmor==1.33.1 --offline --format github .github/workflows
 
   iac:
     name: IaC and configuration scan (Checkov)
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    env:
+      # The tools are pinned by version; their own dependencies are frozen to this date
+      # (uv ignores anything published later). Move it forward with a tool's version.
+      UV_EXCLUDE_NEWER: "2026-12-21T00:00:00Z"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: astral-sh/setup-uv@37802adc94f370d6bfd71619e3f0bf239e1f3b78 # v7.6.0
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"   # as in the Dockerfile and the servers
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
       # Ansible, Dockerfiles, workflows, Terraform, secrets; skips and their reasons in .checkov.yaml
       # and next to each suppressed task.
-      - run: uvx checkov==3.4.17 --config-file .checkov.yaml
+      - run: uvx checkov==3.4.15 --config-file .checkov.yaml
+
+  tools:
+    name: Tool watch (pinned versions, advisories)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Every tool pinned in the repository, its latest release and the advisories known for the
+      # pinned version (OSV, GitHub's advisory database); fails if one is found. The table goes
+      # to the job summary. See docs/tool-inventory.md.
+      - name: Check the pinned tools
+        shell: bash  # with pipefail, so the script's exit code survives the tee
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: python3 -I scripts/tool-watch.py --strict | tee -a "$GITHUB_STEP_SUMMARY"
