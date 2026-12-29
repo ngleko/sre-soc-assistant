@@ -58,3 +58,6 @@ terraform.tfvars
 # Ansible: inventories written by Terraform, vault password files
 deploy/ansible/inventories/proxmox/
 .vault-pass*
+
+# SonarQube coverage report, made by the CI job
+coverage.xml

@@ -94,6 +94,8 @@ def collect() -> list[Tool]:
             add(Tool(name, rel, version, pypi=name))
         for name, version in re.findall(r"--with ([\w-]+)==([\w.]+)", text):
             add(Tool(name, rel, version, pypi=name))
+        for version in re.findall(r"scannerVersion: \"([\d.]+)\"", text):
+            add(Tool("sonar-scanner-cli", rel, version, repo="SonarSource/sonar-scanner-cli"))
 
     docker = read("Dockerfile")
     for version in re.findall(r"FROM ghcr.io/astral-sh/uv:([\d.]+)@", docker):

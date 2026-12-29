@@ -52,6 +52,45 @@ jobs:
       - run: uv sync --locked
       - run: uv run pytest -m "not live" --cov-fail-under=90   # coverage may not fall below 90 %
 
+  sonar:
+    name: SonarQube
+    # Secretless: GitHub's OIDC identity is exchanged for a Sonar token valid 30 minutes, for this
+    # project only. Not on pull requests from forks or Dependabot: GitHub gives them no identity.
+    # Informative for now: the scan reports, the quality gate does not fail the build.
+    if: >-
+      github.event_name == 'push' ||
+      (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      id-token: write   # the OIDC identity the Sonar token is exchanged for
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0   # the history tells Sonar which code is new
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: "0.14.0"   # as in the Dockerfile and the servers
+          checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
+          enable-cache: true
+          python-version: "3.12"
+      - run: uv sync --locked
+      - run: uv run pytest -q -m "not live" --cov-report=xml   # coverage.xml, for Sonar
+      - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        id: auth
+        with:
+          export-env: false   # the token goes to the scan step only
+      - uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        env:
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
+        with:
+          scannerVersion: "8.5.0.16571"   # pinned; the action checks its GPG signature
+          args: >-
+            -Dsonar.organization=${{ steps.auth.outputs.organization }}
+            -Dsonar.projectKey=${{ steps.auth.outputs.project-key }}
+
   iac:
     name: Terraform & Ansible
     runs-on: ubuntu-24.04

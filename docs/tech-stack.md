@@ -188,6 +188,21 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   `scripts/semgrep-rules.py`; the rules themselves are not copied here). The CLI is pinned and
   sends no metrics.
 
+### SonarQube Cloud ✅
+- **What:** a hosted code-quality and security analysis service (Python, shell, YAML, Actions,
+  Dockerfile, Ansible), free for public projects.
+- **Role:** a second opinion next to the scanners above: bugs, vulnerabilities, risky patterns
+  (regular expressions open to ReDoS, `curl` without HTTPS enforced...), duplication, and the
+  test coverage of the code each change adds.
+- **How it works:** the *SonarQube* job of `ci.yml` runs the tests for coverage, then the
+  scanner. **No token is stored**: GitHub's OIDC identity is exchanged for a Sonar token valid
+  30 minutes, for this project only (*secretless analysis*); pull requests from forks and
+  Dependabot get no identity and are not analysed. The settings are in
+  `sonar-project.properties`; the organization and the project key come with the token. The
+  analysis is informative for now; its quality gate is to become required once the first
+  findings are dealt with. Automatic analysis (Sonar reading the repository on its own) is off:
+  only CI analyses, with coverage.
+
 ### Checkov ✅
 - **What:** a scanner for infrastructure as code and configuration files.
 - **Role:** checks Ansible, Dockerfiles, workflows and Terraform against hundreds of security

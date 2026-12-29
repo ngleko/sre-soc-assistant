@@ -48,6 +48,7 @@ Versions as of 2026-12-28; the watch job reads the live values.
 | `hashicorp/setup-terraform` | 4.0.1 | `ci.yml` IaC |
 | `actions/upload-artifact` / `download-artifact` | 7.0.2 / 8.0.2 | `release.yml` |
 | `actions/attest-build-provenance` | 4.2.2 | `release.yml` |
+| `SonarSource/sonarqube-auth-action` / `sonarqube-scan-action` | 1.2.0 / 9.0.0 | `ci.yml` SonarQube |
 
 ### CI: binaries (pinned by version and SHA-256, checked before they run)
 
@@ -61,6 +62,7 @@ Versions as of 2026-12-28; the watch job reads the live values.
 | Syft | 1.58.0 | SBOMs | `release.yml` |
 | cosign | 3.1.7 | signatures | `release.yml` |
 | Terraform | 1.17.3 | `fmt` / `validate` | `ci.yml` |
+| SonarScanner CLI | 8.5.0.16571 | SonarQube Cloud analysis | `ci.yml` (`scannerVersion`; the scan action checks its GPG signature) |
 
 ### CI: Python tools (`uvx tool==version`, their dependencies frozen with `UV_EXCLUDE_NEWER`)
 
