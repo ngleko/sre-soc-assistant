@@ -8,7 +8,7 @@
 #        deploy/scripts/known-hosts.sh --forget INVENTORY [KNOWN_HOSTS]
 #          before `terraform destroy` (which deletes the inventory): the VMs' keys go with them.
 set -euo pipefail
-if [ "${1:-}" = "--forget" ]; then
+if [[ "${1:-}" = "--forget" ]]; then
   inventory="${2:?inventory written by Terraform}"
   known="${3:-${HOME}/.ssh/known_hosts_socassist}"
   for address in $(grep -oE 'ansible_host: [0-9a-fA-F:.]+' "${inventory}" | awk '{print $2}'); do
@@ -21,7 +21,7 @@ inventory="${1:?inventory written by Terraform}"
 jump="${2:?jump host (ssh alias or user@host)}"
 known="${3:-${HOME}/.ssh/known_hosts_socassist}"
 addresses="$(grep -oE 'ansible_host: [0-9a-fA-F:.]+' "${inventory}" | awk '{print $2}')"
-[ -n "${addresses}" ] || { echo "no ansible_host in ${inventory}" >&2; exit 1; }
+[[ -n "${addresses}" ]] || { echo "no ansible_host in ${inventory}" >&2; exit 1; }
 touch "${known}" && chmod 600 "${known}"
 for address in ${addresses}; do
   if ssh-keygen -F "${address}" -f "${known}" >/dev/null; then
@@ -31,7 +31,7 @@ for address in ${addresses}; do
   # ssh-keyscan runs ON the jump host: the scan never crosses a network an attacker could sit on
   # between this machine and the VMs' bridge.
   scanned="$(ssh "${jump}" "ssh-keyscan -T 10 -t ed25519 ${address} 2>/dev/null")"
-  [ -n "${scanned}" ] || { echo "${address}: no answer (still booting?)" >&2; exit 1; }
+  [[ -n "${scanned}" ]] || { echo "${address}: no answer (still booting?)" >&2; exit 1; }
   printf '%s\n' "${scanned}" >> "${known}"
   echo "${address}: $(printf '%s\n' "${scanned}" | ssh-keygen -lf - | awk '{print $2}')"
 done

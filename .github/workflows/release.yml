@@ -59,8 +59,9 @@ jobs:
 
       - name: Tests
         run: |
-          uv sync --locked
-          uv run pytest -q -m "not live" --cov-fail-under=90
+          uv sync --locked --no-build --no-install-project   # dependencies: wheels only
+          uv sync --locked   # then the project itself
+          uv run --locked --no-sync pytest -q -m "not live" --cov-fail-under=90
 
       - name: Python package (wheel and sdist)
         run: uv build --out-dir dist
@@ -84,7 +85,7 @@ jobs:
           TRIVY_VERSION: "0.77.0"
           TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
         run: |
-          curl -sSfL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl --proto '=https' --tlsv1.2 -sSfL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
           echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
           tar -xzf trivy.tar.gz trivy
           ./trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress "socassist:${VERSION}"
@@ -97,7 +98,7 @@ jobs:
           SYFT_SHA256: "8bf6b1b9f1cd0b9eaca595f8f4b45f5d2815850a5b0f78d31fac0023772d24e8"
         run: |
           set -eu
-          curl -sSfL -o syft.tar.gz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
+          curl --proto '=https' --tlsv1.2 -sSfL -o syft.tar.gz "https://github.com/anchore/syft/releases/download/v${SYFT_VERSION}/syft_${SYFT_VERSION}_linux_amd64.tar.gz"
           echo "${SYFT_SHA256}  syft.tar.gz" | sha256sum -c -
           tar -xzf syft.tar.gz syft
           ./syft "docker:socassist:${VERSION}" \
@@ -156,7 +157,7 @@ jobs:
           COSIGN_SHA256: "51c91de4d1a42872db0067b48518175e8cb08f6c1d53c21bdc8cb1c552f53afe"
         run: |
           set -eu
-          curl -sSfL -o cosign "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
+          curl --proto '=https' --tlsv1.2 -sSfL -o cosign "https://github.com/sigstore/cosign/releases/download/v${COSIGN_VERSION}/cosign-linux-amd64"
           echo "${COSIGN_SHA256}  cosign" | sha256sum -c -
           chmod +x cosign
 

@@ -21,7 +21,6 @@ Differences with the Ollama client, measured on NVIDIA's endpoint (2026-12-16):
 from __future__ import annotations
 
 import logging
-import re
 import time
 from collections.abc import Callable
 from typing import Any
@@ -41,7 +40,7 @@ from soc_assistant.llm.ollama import (
 logger = logging.getLogger(__name__)
 
 _RETRY_STATUS = frozenset({429, 500, 502, 503, 504})
-_FENCE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
+_FENCE = "```"
 
 
 class OpenAICompatibleClient(ChatClient):
@@ -176,5 +175,10 @@ def _retry_after(response: httpx.Response) -> float | None:
 
 def _unfence(content: str) -> str:
     """Some servers wrap JSON in a Markdown code block even when a schema is given."""
-    match = _FENCE.match(content)
-    return match.group(1) if match else content.strip()
+    # Plain string operations, linear in the answer's length. The regular expression they replace
+    # backtracked: a fence opened, then whitespace, never closed, took minutes to reject.
+    text = content.strip()
+    if len(text) < 2 * len(_FENCE) or not (text.startswith(_FENCE) and text.endswith(_FENCE)):
+        return text
+    inner = text[len(_FENCE) : -len(_FENCE)]
+    return inner.removeprefix("json").strip()

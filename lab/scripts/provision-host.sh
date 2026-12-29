@@ -49,7 +49,7 @@ SYSCTL
 sudo sysctl -q --system
 
 # --- 3. Swap: a safety net, not working memory --------------------------------------------
-if [ -z "$(swapon --noheadings)" ]; then
+if [[ -z "$(swapon --noheadings)" ]]; then
   log "Creating a ${SWAP_SIZE} swap file"
   sudo fallocate -l "${SWAP_SIZE}" /swapfile
   sudo chmod 600 /swapfile
@@ -64,7 +64,7 @@ fi
 # own settings untouched (later drop-ins win).
 command -v ollama >/dev/null || { echo "Ollama is required: https://ollama.com/download" >&2; exit 1; }
 DROPIN=/etc/systemd/system/ollama.service.d/zz-soc-assistant.conf
-if [ ! -f "${DROPIN}" ]; then
+if [[ ! -f "${DROPIN}" ]]; then
   log "Allowing Ollama to keep two models loaded (${DROPIN})"
   sudo mkdir -p "$(dirname "${DROPIN}")"
   sudo tee "${DROPIN}" >/dev/null <<'UNIT'

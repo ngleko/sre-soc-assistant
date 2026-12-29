@@ -259,12 +259,24 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Fixed
+- The host firewall's tasks set `/etc/socassist` to `root:root 0755` after the settings had set it
+  to `root:socassist 0750`: on the socassist host the folder of the secrets could be listed by
+  every local user (the files themselves stayed `0640`), and both tasks reported a change on every
+  run. They now agree on `0750`.
 - `wazuh.yml --check` failed at the firewall and at NetBird: under `--check` the rollback timer
   is never armed, so disarming it failed, and the read-only NetBird probes were skipped, so the
   play tried to install a package it had not downloaded. A dry run now completes and shows the
   rules' diff.
 
 ### Security
+- A model answer could stall the triage for minutes: the regular expression that removes a
+  Markdown code fence backtracked on a fence opened, then whitespace, never closed (8,000 spaces:
+  105 s). It is replaced by string operations, linear, with a regression test. Found by
+  SonarQube; the two other backtracking expressions, in scripts, are made linear too.
+- CI installs no dependency from source: the locked dependencies come from wheels only
+  (`--no-build`), then the project itself, the only package built; `uv run` installs nothing
+  (`--no-sync`); the scanners run with `uvx --no-build`; the image's dependency layer too.
+  Every download in CI refuses anything but HTTPS (`curl --proto =https --tlsv1.2`).
 - CI review: the release tests Python 3.12, the version the image ships; tests fail below 90 %
   coverage; pip-audit reads the hashed lock export with pip disabled, so no package's build code
   runs; the Semgrep rule packs are pinned (their rule files, from `semgrep/semgrep-rules` at a

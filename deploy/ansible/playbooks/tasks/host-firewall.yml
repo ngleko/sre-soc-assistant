@@ -16,13 +16,14 @@
     name: nftables
     state: present
 
+# The same folder as socassist's settings (socassist.yml: root:socassist 0750): the group is left
+# as it is and the mode is the same, so neither task undoes the other on every run.
 - name: Firewall | folder of the rules
   ansible.builtin.file:
     path: /etc/socassist
     state: directory
     owner: root
-    group: root
-    mode: "0755"
+    mode: "0750"
 
 - name: Firewall | write and apply the rules
   ansible.builtin.include_tasks: firewall-apply.yml

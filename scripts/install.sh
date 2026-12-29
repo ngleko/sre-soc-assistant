@@ -28,7 +28,7 @@ MAN_PAGE="${DATA}/man/man1/socassist.1"
 say() { printf '\033[1;34m[socassist]\033[0m %s\n' "$*"; }
 die() { printf '\033[1;31m[socassist]\033[0m %s\n' "$*" >&2; exit 1; }
 
-while [ $# -gt 0 ]; do
+while [[ $# -gt 0 ]]; do
   case "$1" in
     --home) HOME_DIR="$(cd "${2:?--home needs a folder}" && pwd)"; shift 2 ;;
     --shell) SHELL_NAME="${2:?--shell needs bash, zsh or fish}"; shift 2 ;;
@@ -48,7 +48,7 @@ esac
 COMPLETION="${DATA}/socassist/completion.${SHELL_NAME}"
 
 remove_block() {  # the marked block only, wherever it is in the file
-  [ -f "${RC}" ] || return 0
+  [[ -f "${RC}" ]] || return 0
   local tmp
   tmp="$(mktemp)"
   awk -v b="${MARK_BEGIN}" -v e="${MARK_END}" \
@@ -57,12 +57,12 @@ remove_block() {  # the marked block only, wherever it is in the file
   rm -f "${tmp}"
 }
 
-if [ "${ACTION}" = uninstall ]; then
+if [[ "${ACTION}" = uninstall ]]; then
   command -v uv >/dev/null && uv tool uninstall "${PACKAGE}" >/dev/null 2>&1 || true
   rm -f "${MAN_PAGE}" "${COMPLETION}"
-  if [ "${PROFILE}" = 1 ]; then
+  if [[ "${PROFILE}" = 1 ]]; then
     remove_block
-    [ "${SHELL_NAME}" = fish ] && rm -f "${RC}"
+    [[ "${SHELL_NAME}" = fish ]] && rm -f "${RC}"
   fi
   say "Removed. Open a new terminal; ${HOME_DIR}/.env and .data are left as they were."
   exit 0
@@ -76,7 +76,7 @@ command -v uv >/dev/null || die "uv is required: https://docs.astral.sh/uv/getti
 say "Installing the socassist command (uv tool, editable: follows this repository)"
 uv tool install --force --editable "${REPO}" >/dev/null
 BIN="$(uv tool dir --bin)"
-[ -x "${BIN}/socassist" ] || die "uv installed no ${BIN}/socassist"
+[[ -x "${BIN}/socassist" ]] || die "uv installed no ${BIN}/socassist"
 
 # --- 3. Man page and completion ------------------------------------------------------------------
 install -Dm644 "${REPO}/man/man1/socassist.1" "${MAN_PAGE}"
@@ -85,22 +85,22 @@ mkdir -p "$(dirname "${COMPLETION}")"
 # trailing `true` stops the shell from exec-ing the command, which would hide it).
 if command -v "${SHELL_NAME}" >/dev/null \
   && (cd / && "${SHELL_NAME}" -c "'${BIN}/socassist' --show-completion; true") > "${COMPLETION}" 2>/dev/null \
-  && [ -s "${COMPLETION}" ]; then :; else
+  && [[ -s "${COMPLETION}" ]]; then :; else
   rm -f "${COMPLETION}"
   say "No Tab completion for ${SHELL_NAME} (skipped)"
 fi
 
 # --- 4. Start-up file ----------------------------------------------------------------------------
-if [ "${PROFILE}" = 1 ]; then
+if [[ "${PROFILE}" = 1 ]]; then
   mkdir -p "$(dirname "${RC}")"
   touch "${RC}"
   remove_block
-  if [ "${SHELL_NAME}" = fish ]; then
+  if [[ "${SHELL_NAME}" = fish ]]; then
     {
       echo "${MARK_BEGIN}"
       echo "set -gx SOCA_HOME '${HOME_DIR}'"
       echo "fish_add_path -g '${BIN}'"
-      [ -f "${COMPLETION}" ] && echo "source '${COMPLETION}'"
+      [[ -f "${COMPLETION}" ]] && echo "source '${COMPLETION}'"
       echo "${MARK_END}"
     } >> "${RC}"
   else
@@ -108,7 +108,7 @@ if [ "${PROFILE}" = 1 ]; then
       echo "${MARK_BEGIN}"
       echo "export SOCA_HOME='${HOME_DIR}'"
       echo "case \":\${PATH}:\" in *':${BIN}:'*) ;; *) export PATH='${BIN}':\"\${PATH}\" ;; esac"
-      [ -f "${COMPLETION}" ] && echo "[ -f '${COMPLETION}' ] && . '${COMPLETION}'"
+      [[ -f "${COMPLETION}" ]] && echo "[ -f '${COMPLETION}' ] && . '${COMPLETION}'"
       echo "${MARK_END}"
     } >> "${RC}"
   fi
@@ -118,5 +118,5 @@ fi
 # --- 5. Check, from another folder ---------------------------------------------------------------
 version="$(cd / && SOCA_HOME="${HOME_DIR}" "${BIN}/socassist" version)"
 say "Installed: ${version} (${BIN}/socassist)"
-[ -f "${HOME_DIR}/.env" ] || say "No ${HOME_DIR}/.env yet: copy .env.example there and fill it in"
+[[ -f "${HOME_DIR}/.env" ]] || say "No ${HOME_DIR}/.env yet: copy .env.example there and fill it in"
 say "Open a new terminal (or: source ${RC}), then: socassist doctor"

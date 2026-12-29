@@ -13,7 +13,7 @@
 set -euo pipefail
 
 usage() { sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//'; exit 2; }
-[ $# -eq 2 ] || usage
+[[ $# -eq 2 ]] || usage
 action=$1 name=$2
 case $name in *[!A-Za-z0-9-]* | "") echo "bad VM name: $name" >&2; exit 2 ;; esac
 
@@ -34,7 +34,7 @@ vmid() {
 case $action in
 upload)
   for f in autounattend.xml firstlogon.ps1; do
-    [ -s "$src/$f" ] || { echo "missing $src/$f: run terraform apply -target=local_sensitive_file.autounattend -target=local_file.firstlogon first" >&2; exit 1; }
+    [[ -s "$src/$f" ]] || { echo "missing $src/$f: run terraform apply -target=local_sensitive_file.autounattend -target=local_file.firstlogon first" >&2; exit 1; }
   done
   work=$(mktemp -d); trap 'rm -rf "$work"' EXIT
   xorriso -as mkisofs -quiet -J -r -V ANSWER -o "$work/$iso" \
@@ -43,12 +43,12 @@ upload)
   # Root-only on the host; written under a temporary name, then moved, so Proxmox never sees half.
   scp -q "$work/$iso" "$host:$iso_dir/.$iso.part"
   ssh "$host" "chmod 600 '$iso_dir/.$iso.part' && mv '$iso_dir/.$iso.part' '$iso_dir/$iso'"
-  id=$(vmid); [ -n "$id" ] || { echo "no VM named $name: terraform apply first" >&2; exit 1; }
+  id=$(vmid); [[ -n "$id" ]] || { echo "no VM named $name: terraform apply first" >&2; exit 1; }
   ssh "$host" "qm set $id --ide0 '$windows,media=cdrom' --ide1 '$virtio,media=cdrom' --ide2 'local:iso/$iso,media=cdrom' --boot 'order=ide0;scsi0' >/dev/null"
   echo "uploaded $iso_dir/$iso; VM $id has $windows, $virtio and it attached"
   ;;
 boot)
-  id=$(vmid); [ -n "$id" ] || { echo "no VM named $name" >&2; exit 1; }
+  id=$(vmid); [[ -n "$id" ]] || { echo "no VM named $name" >&2; exit 1; }
   # A CD drive cannot be hot-plugged: the VM must stop for the attached ISOs to appear. Then
   # the firmware's prompt lasts about 5 s: press Enter for 6 s from the start, no longer:
   # Setup's first screen has Cancel focused.
@@ -56,7 +56,7 @@ boot)
   echo "VM $id booting from the installation DVD; watch it on the Proxmox console"
   ;;
 remove)
-  id=$(vmid); [ -n "$id" ] || { echo "no VM named $name" >&2; exit 1; }
+  id=$(vmid); [[ -n "$id" ]] || { echo "no VM named $name" >&2; exit 1; }
   ssh "$host" "qm set $id --delete ide0,ide1,ide2 --boot order=scsi0 >/dev/null"
   ssh "$host" "shred -u '$iso_dir/$iso' 2>/dev/null || rm -f '$iso_dir/$iso'"
   echo "VM $id: installation media detached, $iso deleted"

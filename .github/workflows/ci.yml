@@ -26,10 +26,11 @@ jobs:
           version: "0.14.0"   # as in the Dockerfile and the servers
           checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
           enable-cache: true
-      - run: uv sync --locked
-      - run: uv run ruff check --output-format=github .
-      - run: uv run ruff format --check .
-      - run: uv run mypy src
+      - run: uv sync --locked --no-build --no-install-project   # dependencies: wheels only, no install script runs
+      - run: uv sync --locked   # then the project itself, the only package built
+      - run: uv run --locked --no-sync ruff check --output-format=github .
+      - run: uv run --locked --no-sync ruff format --check .
+      - run: uv run --locked --no-sync mypy src
 
   test:
     name: Tests (Python ${{ matrix.python }})
@@ -49,8 +50,9 @@ jobs:
           checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
           enable-cache: true
           python-version: ${{ matrix.python }}
-      - run: uv sync --locked
-      - run: uv run pytest -m "not live" --cov-fail-under=90   # coverage may not fall below 90 %
+      - run: uv sync --locked --no-build --no-install-project   # dependencies: wheels only, no install script runs
+      - run: uv sync --locked   # then the project itself, the only package built
+      - run: uv run --locked --no-sync pytest -m "not live" --cov-fail-under=90   # coverage may not fall below 90 %
 
   sonar:
     name: SonarQube
@@ -76,8 +78,9 @@ jobs:
           checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
           enable-cache: true
           python-version: "3.12"
-      - run: uv sync --locked
-      - run: uv run pytest -q -m "not live" --cov-report=xml   # coverage.xml, for Sonar
+      - run: uv sync --locked --no-build --no-install-project   # dependencies: wheels only, no install script runs
+      - run: uv sync --locked   # then the project itself, the only package built
+      - run: uv run --locked --no-sync pytest -q -m "not live" --cov-report=xml   # coverage.xml, for Sonar
       - uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
         id: auth
         with:
@@ -118,12 +121,12 @@ jobs:
           terraform validate
       - working-directory: deploy/ansible
         run: |
-          uvx --from ansible-core==2.22.1 ansible-galaxy role install -r requirements.yml -p vendor
-          uvx --from ansible-core==2.22.1 ansible-galaxy collection install -r requirements.yml -p vendor/collections
+          uvx --no-build --from ansible-core==2.22.1 ansible-galaxy role install -r requirements.yml -p vendor
+          uvx --no-build --from ansible-core==2.22.1 ansible-galaxy collection install -r requirements.yml -p vendor/collections
           for p in playbooks/*.yml; do
-            uvx --from ansible-core==2.22.1 ansible-playbook --syntax-check -i inventories/example/hosts.yml "$p"
+            uvx --no-build --from ansible-core==2.22.1 ansible-playbook --syntax-check -i inventories/example/hosts.yml "$p"
           done
-          uvx --from ansible-lint==26.11.1 --with ansible-core==2.22.1 ansible-lint playbooks/
+          uvx --no-build --from ansible-lint==26.11.1 --with ansible-core==2.22.1 ansible-lint playbooks/
 
   image:
     name: Container image
@@ -138,7 +141,7 @@ jobs:
           HADOLINT_VERSION: "2.17.0"
           HADOLINT_SHA256: "f6b18723466c74b16396a3d9a7018a7822592978a7246ddb6f4e2de1357706b3"
         run: |
-          curl -sSfL -o hadolint "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
+          curl --proto '=https' --tlsv1.2 -sSfL -o hadolint "https://github.com/hadolint/hadolint/releases/download/v${HADOLINT_VERSION}/hadolint-linux-x86_64"
           echo "${HADOLINT_SHA256}  hadolint" | sha256sum -c -
           chmod +x hadolint && ./hadolint Dockerfile
       - run: docker build -t socassist:ci .
@@ -157,7 +160,7 @@ jobs:
           TRIVY_VERSION: "0.77.0"
           TRIVY_SHA256: "c9504e6ff8184b91e8e7266c84ad8538f76347f1e5488e07cb083855883cd9a6"
         run: |
-          curl -sSfL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
+          curl --proto '=https' --tlsv1.2 -sSfL -o trivy.tar.gz "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz"
           echo "${TRIVY_SHA256}  trivy.tar.gz" | sha256sum -c -
           tar -xzf trivy.tar.gz trivy
           ./trivy image --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 --no-progress socassist:ci

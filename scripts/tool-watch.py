@@ -74,8 +74,8 @@ def collect() -> list[Tool]:
         uses = r"uses: ([\w.-]+/[\w.-]+)@[0-9a-f]{40} # v?([\w.]+)"
         for owner_repo, version in re.findall(uses, text):
             add(Tool(owner_repo, rel, version, repo=owner_repo, action=owner_repo))
-        for var, version in re.findall(r"(\w+_VERSION): \"([\w.]+)\"", text):
-            if var in BINARIES:
+        for var, version in re.findall(r"(\w+): \"([\w.]+)\"", text):
+            if var in BINARIES:  # the *_VERSION variables, by name
                 repo, go = BINARIES[var]
                 add(Tool(repo.split("/")[1], rel, version, repo=repo, go=go))
         for version in re.findall(r"terraform_version: ([\d.]+)", text):
@@ -90,7 +90,8 @@ def collect() -> list[Tool]:
             )
         for version in re.findall(r"version: \"([\d.]+)\"\s+# as in the Dockerfile", text):
             add(Tool("uv", rel, version, repo="astral-sh/uv", pypi="uv"))
-        for name, version in re.findall(r"uvx (?:--from )?([\w-]+)==([\w.]+)", text):
+        uvx = r"uvx (?:--no-build )?(?:--from )?([\w-]+)==([\w.]+)"
+        for name, version in re.findall(uvx, text):
             add(Tool(name, rel, version, pypi=name))
         for name, version in re.findall(r"--with ([\w-]+)==([\w.]+)", text):
             add(Tool(name, rel, version, pypi=name))

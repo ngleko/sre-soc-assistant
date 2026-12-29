@@ -12,7 +12,7 @@ log() { printf '\033[1;34m[bootstrap]\033[0m %s\n' "$*"; }
 
 # --- 0. Pre-flight -------------------------------------------------------------------
 command -v docker >/dev/null || { echo "docker is required" >&2; exit 1; }
-if [ "$(sysctl -n vm.max_map_count)" -lt 262144 ]; then
+if [[ "$(sysctl -n vm.max_map_count)" -lt 262144 ]]; then
   log "Raising vm.max_map_count for the indexer (OpenSearch requirement)"
   echo "vm.max_map_count=262144" | sudo tee /etc/sysctl.d/99-wazuh.conf >/dev/null
   sudo sysctl -q -p /etc/sysctl.d/99-wazuh.conf
@@ -28,7 +28,7 @@ core = "".join(secrets.choice(alphabet) for _ in range(20))
 print("Aa1." + core + secrets.choice("._-") + secrets.choice(string.digits))
 PY
 }
-if [ ! -f "${ENV_FILE}" ]; then
+if [[ ! -f "${ENV_FILE}" ]]; then
   log "Generating lab secrets in lab/.env"
   umask 077
   cat > "${ENV_FILE}" <<ENV
@@ -55,7 +55,7 @@ hash_password() {
     bash /usr/share/wazuh-indexer/plugins/opensearch-security/tools/hash.sh -p "$1" 2>/dev/null | tail -n 1
 }
 USERS_FILE="${WAZUH_DIR}/config/wazuh_indexer/internal_users.yml"
-if [ ! -f "${USERS_FILE}" ]; then
+if [[ ! -f "${USERS_FILE}" ]]; then
   log "Hashing indexer passwords (bcrypt)"
   ADMIN_HASH="$(hash_password "${WAZUH_INDEXER_PASSWORD}")"
   KIBANA_HASH="$(hash_password "${WAZUH_DASHBOARD_PASSWORD}")"
@@ -80,7 +80,7 @@ chmod 600 "${USERS_FILE}" "${WAZUH_DIR}/config/wazuh_dashboard/wazuh.yml"
 # test for the files themselves: a marker file records that generation already happened.
 # (Regenerating certificates under running containers breaks TLS between the services.)
 CERTS_MARKER="${WAZUH_DIR}/config/.certs-generated"
-if [ ! -f "${CERTS_MARKER}" ]; then
+if [[ ! -f "${CERTS_MARKER}" ]]; then
   log "Generating TLS certificates"
   docker compose -f "${WAZUH_DIR}/generate-certs.yml" run --rm generator
   date -u +%FT%TZ > "${CERTS_MARKER}"
@@ -99,6 +99,6 @@ log "Starting Wazuh ${WAZUH_VERSION} (first start takes a few minutes)"
 log "Starting lab targets"
 docker compose -f "${LAB_DIR}/targets/docker-compose.yml" up -d
 for ip in "${LAB_DASHBOARD_IP_1:-}" "${LAB_DASHBOARD_IP_2:-}"; do
-  [ -n "${ip}" ] && log "Dashboard: https://${ip} (user: admin)"
+  [[ -n "${ip}" ]] && log "Dashboard: https://${ip} (user: admin)"
 done
 log "Done. Dashboard through SSH: make tunnel-wazuh on the laptop, then https://localhost:8443 (user: admin)"

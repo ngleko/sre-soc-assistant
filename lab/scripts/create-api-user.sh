@@ -14,7 +14,7 @@ ENV_FILE="${LAB_DIR}/.env"
 API=https://127.0.0.1:55000
 USER_NAME=soc-assistant
 AGENTS=("$@")
-[ ${#AGENTS[@]} -gt 0 ] || AGENTS=(001 002)
+[[ ${#AGENTS[@]} -gt 0 ]] || AGENTS=(001 002)
 for id in "${AGENTS[@]}"; do
   [[ "${id}" =~ ^[0-9]{3,}$ && "${id}" != 000 ]] || { echo "not an agent id: ${id} (never 000)" >&2; exit 1; }
 done
@@ -40,7 +40,7 @@ for spec in "soc_assistant_active_response:active-response:command" "soc_assista
   action="${spec#*:}"
   id="$(api GET "/security/policies?search=${name}" | first_id)"
   body="{\"name\":\"${name}\",\"policy\":{\"actions\":[\"${action}\"],\"resources\":${resources},\"effect\":\"allow\"}}"
-  if [ -z "${id}" ]; then
+  if [[ -z "${id}" ]]; then
     id="$(api POST /security/policies "${body}" | first_id)"
   else
     api PUT "/security/policies/${id}" "${body}" >/dev/null
@@ -49,11 +49,11 @@ for spec in "soc_assistant_active_response:active-response:command" "soc_assista
 done
 
 role_id="$(api GET "/security/roles?search=soc_assistant" | first_id)"
-[ -n "${role_id}" ] || role_id="$(api POST /security/roles '{"name":"soc_assistant"}' | first_id)"
+[[ -n "${role_id}" ]] || role_id="$(api POST /security/roles '{"name":"soc_assistant"}' | first_id)"
 api POST "/security/roles/${role_id}/policies?policy_ids=$(IFS=,; echo "${policy_ids[*]}")" >/dev/null || true
 
 user_id="$(api GET "/security/users?search=${USER_NAME}" | first_id)"
-if [ -z "${user_id}" ]; then
+if [[ -z "${user_id}" ]]; then
   user_id="$(api POST /security/users "{\"username\":\"${USER_NAME}\",\"password\":\"${password}\"}" | first_id)"
 else
   api PUT "/security/users/${user_id}" "{\"password\":\"${password}\"}" >/dev/null

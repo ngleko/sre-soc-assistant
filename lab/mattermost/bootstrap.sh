@@ -26,7 +26,7 @@ touch "${ENV_FILE}"
 chmod 600 "${ENV_FILE}"
 for name in MM_DB_PASSWORD MM_PASSWORD_ADMIN MM_PASSWORD_ALICE MM_PASSWORD_BOB MM_PASSWORD_CAROL \
   SOC_ACTION_KEY; do
-  [ -n "$(get_env "${name}")" ] || set_env "${name}" "$(secret)"
+  [[ -n "$(get_env "${name}")" ]] || set_env "${name}" "$(secret)"
 done
 
 "${COMPOSE[@]}" up -d
@@ -59,20 +59,20 @@ API=http://127.0.0.1:8065/api/v4
 session="$(curl -sf -i -X POST "${API}/users/login" -H 'Content-Type: application/json' \
   -d "{\"login_id\":\"admin\",\"password\":\"$(get_env MM_PASSWORD_ADMIN)\"}" |
   tr -d '\r' | sed -n 's/^[Tt]oken: //p')"
-[ -n "${session}" ] || { echo "Could not sign in as admin" >&2; exit 1; }
+[[ -n "${session}" ]] || { echo "Could not sign in as admin" >&2; exit 1; }
 api() { curl -sf -H "Authorization: Bearer ${session}" -H 'Content-Type: application/json' "$@"; }
 field() { python3 -c "import json,sys; print(json.load(sys.stdin).get('$1', ''))"; }
 bot_id="$(api "${API}/users/username/socassist" 2>/dev/null | field id 2>/dev/null || true)"
-if [ -z "${bot_id}" ]; then
+if [[ -z "${bot_id}" ]]; then
   bot_id="$(api -X POST "${API}/bots" -d '{"username":"socassist","display_name":"SOC assistant",
     "description":"Triage, proposed actions and approvals for each incident"}' | field user_id)"
 fi
 quiet mm team users add soc socassist
 quiet mm channel users add soc:soc-incidents socassist
 quiet mm channel users add soc:soc-leads socassist   # to read who the leads are
-if [ -z "$(get_env MM_BOT_TOKEN)" ]; then
+if [[ -z "$(get_env MM_BOT_TOKEN)" ]]; then
   token="$(api -X POST "${API}/users/${bot_id}/tokens" -d '{"description":"assistant"}' | field token)"
-  [ -n "${token}" ] || { echo "Could not create the bot token" >&2; exit 1; }
+  [[ -n "${token}" ]] || { echo "Could not create the bot token" >&2; exit 1; }
   set_env MM_BOT_TOKEN "${token}"
 fi
 api -X POST "${API}/users/logout" >/dev/null || true

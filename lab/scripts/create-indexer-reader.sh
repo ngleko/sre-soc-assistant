@@ -18,7 +18,7 @@ USER_NAME=socassist-reader
 ROLE=socassist_reader
 
 admin_password="$(sed -n 's/^WAZUH_INDEXER_PASSWORD=//p' "${ENV_FILE}")"
-[ -n "${admin_password}" ] || { echo "WAZUH_INDEXER_PASSWORD missing from ${ENV_FILE}" >&2; exit 1; }
+[[ -n "${admin_password}" ]] || { echo "WAZUH_INDEXER_PASSWORD missing from ${ENV_FILE}" >&2; exit 1; }
 api() {  # method path [json on stdin]: credentials through a curl config on a file descriptor
   curl -sS -f -k -X "$1" -H 'Content-Type: application/json' \
     -K <(printf 'user = "admin:%s"\n' "${admin_password}") "${INDEXER}$2" ${3:+--data-binary @-}

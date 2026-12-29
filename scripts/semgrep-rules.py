@@ -28,7 +28,10 @@ def main() -> int:
     if len(sys.argv) != 2:
         print(__doc__)
         return 2
-    rules = Path(sys.argv[1])
+    rules = Path(sys.argv[1]).resolve()  # absolute: git cannot read it as an option
+    if not (rules / ".git").is_dir():
+        print(f"{rules} is not a checkout of semgrep-rules")
+        return 2
     commit = subprocess.run(  # noqa: S603 (git, on the checkout the operator names)
         ["git", "-C", str(rules), "rev-parse", "HEAD"],  # noqa: S607
         capture_output=True,

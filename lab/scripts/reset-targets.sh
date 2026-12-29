@@ -8,7 +8,7 @@ LAB_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 COMPOSE=(docker compose -f "${LAB_DIR}/targets/docker-compose.yml")
 
 "${COMPOSE[@]}" stop
-if [ -d "${LAB_DIR}/runtime" ]; then
+if [[ -d "${LAB_DIR}/runtime" ]]; then
   mkdir -p "${LAB_DIR}/runtime.archive"
   ARCHIVE="${LAB_DIR}/runtime.archive/$(date -u +%Y%m%dT%H%M%SZ)"
   mv "${LAB_DIR}/runtime" "${ARCHIVE}"

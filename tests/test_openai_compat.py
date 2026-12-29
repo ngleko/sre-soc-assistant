@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import time
 
 import httpx
 import pytest
@@ -17,6 +18,7 @@ from soc_assistant.llm import (
     OpenAICompatibleClient,
     chat_client,
 )
+from soc_assistant.llm.openai_compat import _unfence
 
 BASE = "https://llm.test/v1"
 USER = [ChatMessage(role="user", content="classify")]
@@ -87,6 +89,28 @@ def test_guided_json_mode_and_extra_fields() -> None:
 def test_json_wrapped_in_a_code_block_is_accepted() -> None:
     respx.post(f"{BASE}/chat/completions").respond(json=_answer('```json\n{"verdict": "x"}\n```'))
     assert _client().structured(USER, Verdict).value.verdict == "x"
+
+
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ('```json\n{"a": 1}\n```', '{"a": 1}'),
+        ('  ```\n{"a": 1}\n```  \n', '{"a": 1}'),
+        ('{"a": 1}', '{"a": 1}'),
+        ("```", "```"),  # a lone fence is not a code block
+        ('```json {"a": 1}', '```json {"a": 1}'),  # opened, never closed: left as is
+    ],
+)
+def test_code_fences_are_removed(content: str, expected: str) -> None:
+    assert _unfence(content) == expected
+
+
+def test_an_unclosed_fence_is_rejected_in_linear_time() -> None:
+    # The regular expression this replaced took minutes on this answer (a fence, then whitespace).
+    hostile = "```" + " " * 200_000 + "x"
+    start = time.perf_counter()
+    assert _unfence(hostile) == hostile.strip()
+    assert time.perf_counter() - start < 0.5
 
 
 @respx.mock

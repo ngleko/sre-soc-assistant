@@ -20,12 +20,12 @@ name="${1:-}"
 
 key_line() { docker exec "${MANAGER}" awk -v n="${name}" '$2 == n' "${KEYS}"; }
 
-if [ -z "$(key_line)" ]; then
+if [[ -z "$(key_line)" ]]; then
   # "any": the agent may connect from any source address (VPN addresses can change).
   docker exec "${MANAGER}" /var/ossec/bin/manage_agents -a any -n "${name}" >/dev/null
 fi
 line="$(key_line)"
-[ "$(wc -l <<<"${line}")" -eq 1 ] && [ -n "${line}" ] || {
+[[ "$(wc -l <<<"${line}")" -eq 1 ]] && [[ -n "${line}" ]] || {
   echo "could not find exactly one key for ${name} in the manager's ${KEYS}" >&2; exit 1; }
 echo "agent $(cut -d' ' -f1 <<<"${line}") ${name}: key printed to stdout" >&2
 printf '%s\n' "${line}"

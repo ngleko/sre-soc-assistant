@@ -9,7 +9,7 @@ COMPOSE=(docker compose -f "${LAB_DIR}/targets/docker-compose.yml")
 
 for host in srv-ssh-01 srv-web-01; do
   keys="${LAB_DIR}/agent-keys/${host}/client.keys"
-  if [ ! -s "${keys}" ]; then
+  if [[ ! -s "${keys}" ]]; then
     mkdir -p "$(dirname "${keys}")"
     docker cp "soc-targets-${host}-1:/var/ossec/etc/client.keys" "${keys}"
     chmod 600 "${keys}"
