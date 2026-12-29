@@ -259,6 +259,10 @@ All notable changes to this project are documented here. The format follows
   (`SOCA_TRIAGE_OFFER_RULE_VARIANTS`).
 
 ### Fixed
+- `socassist.yml --check` stopped on the manager and on any new release: the log-in to the Wazuh
+  API and the read-only queries did not run under `--check`, and a release not yet on the host
+  could not be unpacked into a folder `--check` does not create. They now run, or say what they
+  would do; checked on a lab, where a second `--check` after the run reports no change.
 - The host firewall's tasks set `/etc/socassist` to `root:root 0755` after the settings had set it
   to `root:socassist 0750`: on the socassist host the folder of the secrets could be listed by
   every local user (the files themselves stayed `0640`), and both tasks reported a change on every

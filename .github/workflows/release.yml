@@ -60,7 +60,7 @@ jobs:
       - name: Tests
         run: |
           uv sync --locked --no-build --no-install-project   # dependencies: wheels only
-          uv sync --locked   # then the project itself
+          uv sync --locked   # NOSONAR then the project itself, built from this checkout
           uv run --locked --no-sync pytest -q -m "not live" --cov-fail-under=90
 
       - name: Python package (wheel and sdist)

@@ -74,7 +74,7 @@ def collect() -> list[Tool]:
         uses = r"uses: ([\w.-]+/[\w.-]+)@[0-9a-f]{40} # v?([\w.]+)"
         for owner_repo, version in re.findall(uses, text):
             add(Tool(owner_repo, rel, version, repo=owner_repo, action=owner_repo))
-        for var, version in re.findall(r"(\w+): \"([\w.]+)\"", text):
+        for var, version in re.findall(r"^\s*(\w+): \"([\w.]+)\"", text, re.M):
             if var in BINARIES:  # the *_VERSION variables, by name
                 repo, go = BINARIES[var]
                 add(Tool(repo.split("/")[1], rel, version, repo=repo, go=go))

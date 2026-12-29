@@ -12,7 +12,8 @@ WORKDIR /opt/socassist
 COPY pyproject.toml uv.lock README.md ./
 RUN uv sync --frozen --no-dev --no-install-project --no-build
 COPY src ./src
-RUN uv sync --frozen --no-dev --no-editable
+# The project itself, from src/; its dependencies came from wheels only, in the layer above.
+RUN uv sync --frozen --no-dev --no-editable  # NOSONAR
 
 FROM python:3.12-slim-bookworm@sha256:632b142d1919e68b62ff253ce73cec78dc0ea7ae7809f096f50e36311ac3d0b2
 LABEL org.opencontainers.image.title="socassist" \

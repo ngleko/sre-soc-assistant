@@ -25,6 +25,7 @@
     ca_path: /etc/wazuh-indexer/certs/root-ca.pem
   register: admin_login
   no_log: true
+  check_mode: false  # a token, nothing changed: the reads below need it under --check too
 
 - name: Scope | the API's answers
   ansible.builtin.set_fact:
@@ -40,6 +41,7 @@
     ca_path: /etc/wazuh-indexer/certs/root-ca.pem
   register: agents_api
   when: scope_names | length > 0
+  check_mode: false  # read-only
 
 - name: Scope | every agent in scope is known to the manager
   ansible.builtin.assert:
@@ -59,6 +61,7 @@
   loop: [policies, roles]
   register: existing
   no_log: true
+  check_mode: false  # read-only
 
 - name: Scope | the account itself
   # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)
@@ -68,6 +71,7 @@
     ca_path: /etc/wazuh-indexer/certs/root-ca.pem
   register: existing_user
   no_log: true
+  check_mode: false  # read-only
 
 - name: Scope | ids
   ansible.builtin.set_fact:
@@ -85,8 +89,18 @@
       {{ existing_user.json.data.affected_items | selectattr('username', 'equalto', 'soc-assistant')
          | map(attribute='id') | list }}
 
+# Each write below uses the answer of the one before (policy ids, role id): under --check, where
+# no write runs, they are replaced by what they would do.
+- name: Scope | what the grant would do (--check)
+  ansible.builtin.debug:
+    msg: >-
+      would {{ 'update' if policy_ids else 'create' }} the policies on agent ids
+      {{ scope_ids | join(', ') }}, {{ 'keep' if role_ids else 'create' }} the role,
+      {{ 'update' if user_ids else 'create' }} the soc-assistant account
+  when: scope_ids | length > 0 and ansible_check_mode
+
 - name: Scope | grant (read and run active responses, on those agents only)
-  when: scope_ids | length > 0
+  when: scope_ids | length > 0 and not ansible_check_mode
   block:
     - name: Scope | the two policies, on exactly these agents
       # checkov:skip=CKV2_ANSIBLE_1: the URL is https:// (a variable Checkov cannot read)

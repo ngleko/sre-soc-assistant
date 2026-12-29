@@ -32,9 +32,18 @@ DESCRIPTIONS = DATA / "attack-descriptions.json"
 MAX_DESCRIPTION = 900  # characters: enough to recognise a technique, small enough to retrieve
 
 
+def _without_citations(text: str) -> str:
+    """Drop each "(Citation: ...)" and the spaces before it, in one pass (no regex backtracking)."""
+    parts, rest = [], text
+    while (start := rest.find("(Citation: ")) != -1 and (end := rest.find(")", start)) != -1:
+        parts.append(rest[:start].rstrip())
+        rest = rest[end + 1 :]
+    return "".join([*parts, rest])
+
+
 def summary(text: str) -> str:
     """First two paragraphs, without citations or markdown links, cut on a sentence boundary."""
-    text = re.sub(r"(?<!\s)\s*\(Citation: [^)]*\)", "", " ".join(text.split("\n\n")[:2]))
+    text = _without_citations(" ".join(text.split("\n\n")[:2]))
     text = re.sub(r"\[([^\]]+)\]\([^)]*\)", r"\1", text)
     text = re.sub(r"\s+", " ", text)
     text = re.sub(r"<code>|</code>", "`", text).strip()

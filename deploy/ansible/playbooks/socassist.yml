@@ -98,6 +98,7 @@
       ansible.builtin.command: git -C "{{ playbook_dir }}/../../.." rev-parse --verify "{{ socassist_git_ref }}^{commit}"
       register: release_commit
       changed_when: false  # noqa: command-instead-of-module (rev-parse: the git module clones)
+      check_mode: false  # read-only
       delegate_to: localhost
       run_once: true
 
@@ -108,6 +109,7 @@
         "{{ release_commit.stdout }}"
       args:  # noqa: command-instead-of-module (git archive has no module)
         creates: "{{ socassist_artifacts }}/socassist-{{ release_commit.stdout }}.tar.gz"
+      check_mode: false  # on the control node only; --check compares the hosts against it
       delegate_to: localhost
       run_once: true
 
@@ -165,6 +167,12 @@
         group: root
         mode: "0755"
 
+    - name: Release | already on the host?
+      ansible.builtin.stat:
+        path: "{{ release_dir }}"
+      register: release_present
+
+    # Under --check a new release's folder is not created, so it cannot be unpacked into: say so.
     - name: Release | the code
       ansible.builtin.unarchive:
         src: "{{ socassist_artifacts }}/socassist-{{ release }}.tar.gz"
@@ -172,6 +180,12 @@
         owner: root
         group: root
         creates: "{{ release_dir }}/pyproject.toml"
+      when: release_present.stat.exists or not ansible_check_mode
+
+    - name: Release | would be installed (--check)
+      ansible.builtin.debug:
+        msg: "new release {{ release }}: unpacked, its dependencies installed and made active"
+      when: not release_present.stat.exists and ansible_check_mode
 
     - name: Release | its locked dependencies, with the system's Python
       ansible.builtin.command: >-
@@ -183,6 +197,7 @@
       environment:
         UV_PYTHON_DOWNLOADS: never
         UV_CACHE_DIR: /root/.cache/uv
+      when: release_present.stat.exists or not ansible_check_mode
 
     - name: Settings | folder, readable by the service only
       ansible.builtin.file:
