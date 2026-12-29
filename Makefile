@@ -20,7 +20,7 @@ lint:  ## Static checks
 	uv run mypy src
 
 test:  ## Unit tests (no LLM needed)
-	uv run pytest -m "not live"
+	uv run pytest -m "not live" --cov-fail-under=90
 
 test-live:  ## Tests against the real model configured in .env (slow on CPU)
 	uv run pytest -m live --no-cov -v

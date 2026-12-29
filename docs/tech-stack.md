@@ -137,7 +137,10 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   | `ci.yml` | every push and pull request | lint and types (Ruff, mypy); tests on Python 3.12 and 3.13; Terraform (`fmt`, `validate`) and Ansible (syntax, ansible-lint); the container image (hadolint, build, smoke tests, Trivy) |
   | `security.yml` | every push, pull request, and weekly | secrets (gitleaks, whole history); dependencies (pip-audit); SAST (Ruff's Bandit rules, Semgrep); workflows (zizmor); IaC and configuration (Checkov) |
   | `release.yml` | a tag `vX.Y.Z`; by hand for a dry run | build, test, scan and SBOM with read-only rights; then, after a maintainer's approval, publish and sign ([below](#the-release-chain-))|
-- **Where they run:** on GitHub's runners, a fresh virtual machine per job, deleted afterwards.
+- **Where they run:** on GitHub's runners, a fresh virtual machine per job, deleted afterwards,
+  stopped after 15 to 30 minutes if it hangs (GitHub's own limit is 6 hours). The tests must
+  keep at least 90 % of the code covered, and the release tests the Python version the image
+  ships (3.12).
   The image is pinned (`ubuntu-24.04`): `ubuntu-latest` moves to the next Ubuntu on GitHub's
   schedule, which would change the build environment without a commit. GitHub still patches the
   pinned image every week; we move to the next one on purpose, before its end of support.
@@ -179,8 +182,11 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 - **What:** a static analyser that matches code patterns and follows data across lines.
 - **Role:** finds what the Bandit rules miss: its first run found the lab's alert script talking
   to the indexer, with the admin password, over TLS that checked no certificate.
-- **How it works:** rule packs from its registry (Python, secrets, Dockerfile, Actions); the CLI
-  is pinned and sends no metrics.
+- **How it works:** the registry's packs for Python, secrets, Dockerfiles and Actions, **pinned**:
+  a pack can change without notice, so CI fetches the official `semgrep-rules` repository at a
+  commit and runs only the pack's rule files, listed in `.github/semgrep/rules.txt` (rewritten by
+  `scripts/semgrep-rules.py`; the rules themselves are not copied here). The CLI is pinned and
+  sends no metrics.
 
 ### Checkov ✅
 - **What:** a scanner for infrastructure as code and configuration files.
@@ -192,7 +198,9 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 ### pip-audit ✅
 - **What:** a scanner for known vulnerabilities (CVEs) in Python dependencies.
 - **Role:** warns when a library we depend on has a published vulnerability.
-- **How it works:** compares the locked versions against the PyPI/OSV advisory databases.
+- **How it works:** compares the locked versions against the PyPI/OSV advisory databases. It
+  reads the lock file's export, hashes included, with pip disabled: nothing is installed, so no
+  package's build code runs during the audit.
 
 ### Dependabot ✅
 - **What:** GitHub's bot that keeps dependencies up to date.
@@ -214,6 +222,9 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   scans the image (Trivy) and describes it (Syft). *Publish* waits for a maintainer to approve
   the GitHub environment `release` (only tags `v*` may use it), then pushes the image, signs it,
   attaches its SBOM, records provenance and creates the GitHub release from the CHANGELOG.
+  Administrators cannot skip the approval. With a single maintainer it is a deliberate second
+  look by the same person, not a review by two: a team should add a second reviewer and forbid
+  self-approval.
 - **Delivery, not deployment:** it stops at signed files. Deploying them is Ansible's job, run by
   a person from a control node: a workflow that deployed would need the vault and a root SSH key
   on the SIEM in GitHub, and a compromised action would then hold the SOC's keys.

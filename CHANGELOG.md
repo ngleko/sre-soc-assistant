@@ -262,6 +262,12 @@ All notable changes to this project are documented here. The format follows
   rules' diff.
 
 ### Security
+- CI review: the release tests Python 3.12, the version the image ships; tests fail below 90 %
+  coverage; pip-audit reads the hashed lock export with pip disabled, so no package's build code
+  runs; the Semgrep rule packs are pinned (their rule files, from `semgrep/semgrep-rules` at a
+  commit); every job has a time limit; the image passed between the release's jobs is checked
+  against its own checksum; the tool watch runs weekly and by hand, no longer on every pull
+  request; administrators can no longer skip the release approval.
 - The TLS context for the Wazuh services requires TLS 1.2 or later itself, instead of relying on
   the default of the Python build: some builds allow every version their OpenSSL still knows.
   Found when CI moved to uv 0.14.0's Python 3.12.

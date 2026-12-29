@@ -6,6 +6,7 @@ on:
   pull_request:
   schedule:
     - cron: "0 6 * * 1"  # weekly, catches newly disclosed CVEs
+  workflow_dispatch:     # run the tool watch by hand
 
 permissions:
   contents: read
@@ -14,6 +15,7 @@ jobs:
   secrets:
     name: Secret scanning (gitleaks)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +35,7 @@ jobs:
   dependencies:
     name: Dependency audit (pip-audit)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -41,15 +44,18 @@ jobs:
         with:
           version: "0.14.0"   # as in the Dockerfile and the servers
           checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
-      - run: uv export --locked --no-hashes --no-emit-project > requirements.txt
+      - run: uv export --locked --no-emit-project > requirements.txt
       # Only pip-audit's own dependencies are frozen to a date; the export above is the lock file.
-      - run: uvx pip-audit==2.10.1 --strict -r requirements.txt
+      # The export lists every dependency, pinned and hashed: --disable-pip audits that list as
+      # is, without installing anything (a source package would run its build code).
+      - run: uvx pip-audit==2.10.1 --strict --disable-pip --require-hashes -r requirements.txt
         env:
           UV_EXCLUDE_NEWER: "2026-12-21T00:00:00Z"
 
   sast:
     name: Static analysis (bandit rules, Semgrep)
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       # The tools are pinned by version; their own dependencies are frozen to this date
       # (uv ignores anything published later). Move it forward with a tool's version.
@@ -63,15 +69,30 @@ jobs:
           version: "0.14.0"   # as in the Dockerfile and the servers
           checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
       - run: uvx ruff==0.17.8 check --select S --output-format=github src
-      # Rule packs from the Semgrep registry, the CLI pinned; no metrics sent. Unlike the bandit
-      # rules, they follow data across lines (unverified TLS, shell commands, SQL, secrets).
-      - run: >-
-          uvx semgrep==1.190.0 scan --metrics=off --error --quiet
-          --config p/python --config p/secrets --config p/dockerfile --config p/github-actions .
+      # The registry packs p/python, p/secrets, p/dockerfile and p/github-actions, pinned: their
+      # rule files (.github/semgrep/rules.txt, scripts/semgrep-rules.py) from the official rules
+      # repository at a commit. Unlike the bandit rules, they follow data across lines
+      # (unverified TLS, shell commands, SQL, secrets). The CLI is pinned; no metrics sent.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: semgrep/semgrep-rules
+          ref: bcee624f7732fd29d7fea9a3256a4aa9d3a9bbe3   # 2026-12-14
+          path: .semgrep-rules
+          persist-credentials: false
+      - name: Semgrep, with the pinned rules
+        run: |
+          set -eu
+          mkdir .semgrep-config
+          grep -v '^#' .github/semgrep/rules.txt | while read -r f; do
+            cp ".semgrep-rules/${f}" ".semgrep-config/${f//\//__}"
+          done
+          uvx semgrep==1.190.0 scan --metrics=off --error --quiet --config .semgrep-config \
+            --exclude .semgrep-rules --exclude .semgrep-config .
 
   workflows:
     name: Workflow audit (zizmor)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       # The tools are pinned by version; their own dependencies are frozen to this date
       # (uv ignores anything published later). Move it forward with a tool's version.
@@ -90,6 +111,7 @@ jobs:
   iac:
     name: IaC and configuration scan (Checkov)
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       # The tools are pinned by version; their own dependencies are frozen to this date
       # (uv ignores anything published later). Move it forward with a tool's version.
@@ -108,7 +130,11 @@ jobs:
 
   tools:
     name: Tool watch (pinned versions, advisories)
+    # Weekly and by hand only: an advisory against a pinned tool is news to act on, not a reason
+    # to fail every pull request whatever it contains.
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:

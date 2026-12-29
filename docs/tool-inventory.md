@@ -11,7 +11,7 @@ The product's own Python dependencies (LangGraph, FastAPI...) are not listed her
 
 | What | How | When |
 |---|---|---|
-| Newer releases and known advisories for every tool below | `scripts/tool-watch.py --strict` (the *Tool watch* job of `security.yml`): reads the versions where they are pinned, asks GitHub and PyPI for the latest release, and OSV and GitHub's advisory database for advisories against the pinned version; fails if one is found | every push, every Monday |
+| Newer releases and known advisories for every tool below | `scripts/tool-watch.py --strict` (the *Tool watch* job of `security.yml`): reads the versions where they are pinned, asks GitHub and PyPI for the latest release, and OSV and GitHub's advisory database for advisories against the pinned version; fails if one is found | every Monday, and by hand (`workflow_dispatch`): an advisory is news to act on, not a reason to fail unrelated pull requests |
 | Python dependencies | pip-audit on `uv.lock` | every push, every Monday |
 | Actions and Python dependencies | Dependabot pull requests, seven days after a release | weekly |
 | CVEs in the container image (Debian packages, Python libraries) | Trivy, HIGH/CRITICAL with a fix fails | every push, every release |
@@ -67,7 +67,7 @@ Versions as of 2026-12-28; the watch job reads the live values.
 | Tool | Version | Role |
 |---|---|---|
 | Ruff | 0.17.8 (scan, as in `uv.lock`) / from `uv.lock` (lint) | lint, Bandit rules |
-| Semgrep | 1.190.0 | SAST |
+| Semgrep | 1.190.0; rules: the registry packs as files of `semgrep/semgrep-rules` at a commit (`.github/semgrep/rules.txt`, `scripts/semgrep-rules.py`) | SAST |
 | zizmor | 1.33.1 | workflow audit |
 | Checkov | 3.4.15 | IaC and configuration scan |
 | pip-audit | 2.10.1 | dependency CVEs |

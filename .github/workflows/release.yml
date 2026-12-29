@@ -22,6 +22,7 @@ jobs:
   build:
     name: Build, test, scan, SBOM
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     permissions:
       contents: read
     outputs:
@@ -54,12 +55,12 @@ jobs:
           version: "0.14.0"   # as in the Dockerfile and the servers
           checksum: "5ef099434875a9c9178db4c6d058b829f9b0619aaf9258ee38dec848acc216b9"  # uv-x86_64-unknown-linux-gnu.tar.gz
           enable-cache: false   # a release is built from nothing cached
-          python-version: "3.13"
+          python-version: "3.12"   # the version the image ships (CI tests 3.13 on the same commit)
 
       - name: Tests
         run: |
           uv sync --locked
-          uv run pytest -q -m "not live"
+          uv run pytest -q -m "not live" --cov-fail-under=90
 
       - name: Python package (wheel and sdist)
         run: uv build --out-dir dist
@@ -109,6 +110,7 @@ jobs:
         run: |
           set -eu
           docker save "socassist:${VERSION}" -o image.tar
+          sha256sum image.tar > image.tar.sha256   # between the jobs only: the image is published by digest
           (cd dist && sha256sum -- * > SHA256SUMS)
           cat dist/SHA256SUMS
 
@@ -118,6 +120,7 @@ jobs:
           path: |
             dist/
             image.tar
+            image.tar.sha256
           retention-days: 7
           if-no-files-found: error
 
@@ -126,6 +129,7 @@ jobs:
     needs: build
     if: github.event_name == 'push'
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     environment: release   # a maintainer approves before this job starts
     permissions:
       contents: write       # the GitHub release
@@ -144,7 +148,7 @@ jobs:
           name: release
 
       - name: The files are the ones the build made
-        run: (cd dist && sha256sum -c SHA256SUMS)
+        run: (cd dist && sha256sum -c SHA256SUMS) && sha256sum -c image.tar.sha256
 
       - name: Cosign
         env:

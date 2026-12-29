@@ -16,6 +16,7 @@ jobs:
   lint:
     name: Lint & type-check
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -33,6 +34,7 @@ jobs:
   test:
     name: Tests (Python ${{ matrix.python }})
     runs-on: ubuntu-24.04
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -48,11 +50,12 @@ jobs:
           enable-cache: true
           python-version: ${{ matrix.python }}
       - run: uv sync --locked
-      - run: uv run pytest -m "not live" --cov-report=xml
+      - run: uv run pytest -m "not live" --cov-fail-under=90   # coverage may not fall below 90 %
 
   iac:
     name: Terraform & Ansible
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     env:
       # The tools are pinned by version; their own dependencies are frozen to this date
       # (uv ignores anything published later). Move it forward with a tool's version.
@@ -86,6 +89,7 @@ jobs:
   image:
     name: Container image
     runs-on: ubuntu-24.04
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
