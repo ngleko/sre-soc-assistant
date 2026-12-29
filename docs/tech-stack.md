@@ -198,9 +198,9 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
   scanner. **No token is stored**: GitHub's OIDC identity is exchanged for a Sonar token valid
   30 minutes, for this project only (*secretless analysis*); pull requests from forks and
   Dependabot get no identity and are not analysed. The settings are in
-  `sonar-project.properties`; the organization and the project key come with the token. The
-  analysis is informative for now; its quality gate is to become required once the first
-  findings are dealt with. Automatic analysis (Sonar reading the repository on its own) is off:
+  `sonar-project.properties`; the organization and the project key come with the token. Its
+  quality gate is required: the job fails when a change brings a new issue or new code covered
+  below 80 %. Automatic analysis (Sonar reading the repository on its own) is off:
   only CI analyses, with coverage. Coverage is measured on the package (the scripts are operator
   tools); a finding reviewed and kept is listed with its reason in `sonar-project.properties`,
   never dismissed in the web interface only.

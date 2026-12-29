@@ -9,7 +9,8 @@ All notable changes to this project are documented here. The format follows
 ### Added
 - SonarQube Cloud analysis in CI (job *SonarQube*), with test coverage, and no stored token:
   GitHub's OIDC identity is exchanged for a Sonar token valid 30 minutes, for this project only.
-  Informative for now. The tool watch now follows the SonarScanner CLI too.
+  Its quality gate is required: a change that brings a new issue, or new code covered below
+  80 %, fails CI. The tool watch now follows the SonarScanner CLI too.
 - A guide from zero ([docs/getting-started.md](docs/getting-started.md)): try it on the recorded
   attacks, build a lab of your own with Terraform and Ansible, or deploy in a company, in order,
   with a check after each step and the usual failures; checked from a fresh clone and on a lab.

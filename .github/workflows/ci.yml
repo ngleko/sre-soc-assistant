@@ -58,7 +58,7 @@ jobs:
     name: SonarQube
     # Secretless: GitHub's OIDC identity is exchanged for a Sonar token valid 30 minutes, for this
     # project only. Not on pull requests from forks or Dependabot: GitHub gives them no identity.
-    # Informative for now: the scan reports, the quality gate does not fail the build.
+    # Required: the job fails when the quality gate does (a new issue, new code under 80 % covered).
     if: >-
       github.event_name == 'push' ||
       (github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]')
