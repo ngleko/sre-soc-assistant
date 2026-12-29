@@ -119,10 +119,31 @@ jobs:
           terraform fmt -check -recursive
           terraform init -backend=false -input=false
           terraform validate
+      # Ansible content only from Git, pinned to a full commit: never a Galaxy name, a tag or a
+      # branch (Galaxy's own servers were broken into in December 2026; a tag can be moved).
+      - name: Ansible content is pinned to Git commits
+        working-directory: deploy/ansible
+        run: |
+          uvx --no-build --from ansible-core==2.22.1 python - <<'EOF'
+          import re, sys, yaml
+          req = yaml.safe_load(open("requirements.yml"))
+          bad = [
+              str(item.get("name") or item.get("src"))
+              for item in (req.get("roles") or []) + (req.get("collections") or [])
+              if not (
+                  (item.get("scm") == "git" or item.get("type") == "git")
+                  and str(item.get("src") or item.get("name", "")).startswith("https://github.com/")
+                  and re.fullmatch(r"[0-9a-f]{40}", str(item.get("version", "")))
+              )
+          ]
+          if bad:
+              sys.exit(f"not a GitHub repository pinned to a commit: {', '.join(bad)}")
+          print("every role and collection: a GitHub repository at a pinned commit")
+          EOF
       - working-directory: deploy/ansible
         run: |
-          uvx --no-build --from ansible-core==2.22.1 ansible-galaxy role install -r requirements.yml -p vendor
-          uvx --no-build --from ansible-core==2.22.1 ansible-galaxy collection install -r requirements.yml -p vendor/collections
+          uvx --no-build --from ansible-core==2.22.1 ansible-galaxy role install --no-deps -r requirements.yml -p vendor
+          uvx --no-build --from ansible-core==2.22.1 ansible-galaxy collection install --no-deps -r requirements.yml -p vendor/collections
           for p in playbooks/*.yml; do
             uvx --no-build --from ansible-core==2.22.1 ansible-playbook --syntax-check -i inventories/example/hosts.yml "$p"
           done

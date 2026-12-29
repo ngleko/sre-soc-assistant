@@ -3,8 +3,8 @@
 # Both come straight from their GitHub repositories, never from Ansible Galaxy: a tag or a
 # Galaxy release can be replaced, a commit cannot, and an install no longer depends on Galaxy
 # being up.
-# Install: ansible-galaxy role install -r requirements.yml -p vendor
-#          ansible-galaxy collection install -r requirements.yml -p vendor/collections
+# Install: ansible-galaxy role install --no-deps -r requirements.yml -p vendor
+#          ansible-galaxy collection install --no-deps -r requirements.yml -p vendor/collections
 roles:
   - name: wazuh-ansible
     src: https://github.com/wazuh/wazuh-ansible.git

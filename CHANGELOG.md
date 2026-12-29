@@ -274,6 +274,11 @@ All notable changes to this project are documented here. The format follows
   rules' diff.
 
 ### Security
+- Nothing is fetched from Ansible Galaxy, whose servers were broken into in December 2026:
+  `ansible.cfg` points Galaxy at a server that does not exist, installs use `--no-deps`, and CI
+  refuses a requirement that is not a GitHub repository pinned to a full commit. The copies of
+  `ansible.windows` and of Wazuh's roles in use were compared with their GitHub sources:
+  identical.
 - A model answer could stall the triage for minutes: the regular expression that removes a
   Markdown code fence backtracked on a fence opened, then whitespace, never closed (8,000 spaces:
   105 s). It is replaced by string operations, linear, with a regression test. Found by

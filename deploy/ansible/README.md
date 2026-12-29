@@ -31,8 +31,8 @@ the fleet. Windows fleets usually go through Intune, SCCM or a GPO instead, with
 ```bash
 python3 -m pip install --user "ansible-core>=2.16"       # or your distribution's package
 cd deploy/ansible
-ansible-galaxy role install -r requirements.yml -p vendor
-ansible-galaxy collection install -r requirements.yml -p vendor/collections
+ansible-galaxy role install --no-deps -r requirements.yml -p vendor
+ansible-galaxy collection install --no-deps -r requirements.yml -p vendor/collections
 ```
 
 **Inventory.** Terraform writes `inventories/proxmox/hosts.yml` (see

@@ -499,6 +499,11 @@ we use it. Status: ✅ in use · ⏳ planned (with the roadmap phase).
 - **How we use it:** secrets in an `ansible-vault` file; a pre-flight play that refuses weak or
   missing secrets; ansible-lint at the `production` profile in CI; `--check --diff` before a run
   on hosts that matter. Run by a person from a control node, never by the CI.
+- **Nothing from Ansible Galaxy:** the roles and the one collection come from their GitHub
+  repositories at a pinned commit, installed with `--no-deps`; `ansible.cfg` points Galaxy at a
+  server that does not exist, so a Galaxy name fails instead of being fetched, and CI refuses a
+  requirement that is not a GitHub repository at a full commit. Galaxy's servers were broken into
+  in December 2026; the collection fetched from it in that window was checked against its source.
 
 ### nftables ✅
 - **What:** Linux's firewall (the successor of iptables).
